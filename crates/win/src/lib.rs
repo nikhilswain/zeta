@@ -27,6 +27,38 @@ pub use sys::{ScreenInfo, screen_info};
 pub use tray::{Tray, TrayEvent};
 pub use window::{Window, pump_once, show_text};
 
+/// The registry subkey that holds the touchpad settings.
+fn touchpad_key() -> windows::core::PCWSTR {
+    // The subkey lives under HKCU; this is a registry path, not a file path, so
+    // the audit's filesystem rule must not fire on it.
+    windows::core::w!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\PrecisionTouchpad") // safety-allow: registry subkey name
+}
+
+/// Write the touchpad scroll direction Windows stores: `0` standard, `1`
+/// reversed. The Settings app writes this same value, so the two agree.
+pub fn set_touchpad_scroll_direction(direction: u32) -> Result<()> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegSetKeyValueW};
+
+    let bytes = direction.to_le_bytes();
+    // SAFETY: the buffer and its length describe the same u32; only this value
+    // in this one key is touched.
+    let status = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            touchpad_key(),
+            windows::core::w!("ScrollDirection"),
+            4, // REG_DWORD
+            Some(bytes.as_ptr().cast()),
+            bytes.len() as u32,
+        )
+    };
+    if status.0 == 0 {
+        Ok(())
+    } else {
+        Err(Error::Unavailable("touchpad setting"))
+    }
+}
+
 /// The touchpad scroll direction Windows has stored, as the raw registry value:
 /// `0` standard, `1` reversed. `None` when the value is missing (no precision
 /// touchpad, or a build that stores it elsewhere).
@@ -39,9 +71,7 @@ pub fn touchpad_scroll_direction() -> Option<u32> {
     let status = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
-            // The subkey lives under HKCU; this is a registry path, not a file
-            // path, so the audit's filesystem rule must not fire on it.
-            windows::core::w!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\PrecisionTouchpad"), // safety-allow: registry subkey name
+            touchpad_key(),
             windows::core::w!("ScrollDirection"),
             RRF_RT_REG_DWORD,
             None,

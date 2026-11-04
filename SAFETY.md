@@ -93,6 +93,8 @@ Conditions attached to that approval:
 - the hook exists only while the feature is enabled — off means no hook;
 - a per-application exclusion list must exist before any default-on.
 
+| 2026-11-04 | Touchpad scroll direction: `RegSetValueExW`-equivalent write of `HKCU\...\PrecisionTouchpad\ScrollDirection` (0 standard, 1 reversed), the same value the Settings app writes | that one value under HKCU; no admin, no restart of the driver, no other key | the panel reads the current value before writing and flips it back on the next press; "standard" is 0 | approved ("go ahdead i gaive you permission for this") |
+
 ## Enforcement
 
 `cargo xtask audit` scans `crates/`, `apps/`, `xtask/` and `tools/` for tokens

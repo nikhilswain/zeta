@@ -60,6 +60,8 @@
 - 20:04 — Panel Layout gains a touchpad row; Change on it opens ms-settings:devices-touchpad through zed_win::open_settings.
 - 20:15 — Panel touchpad row now shows the direction Windows has stored (standard/reversed), read from HKCU PrecisionTouchpad ScrollDirection, instead of only offering a link.
 - 20:15 — zed_win::touchpad_scroll_direction() reads the Windows value; nothing writes it.
+- 20:29 — Panel touchpad row now flips the Windows setting instead of only linking to it: reads HKCU PrecisionTouchpad ScrollDirection, writes the opposite, and reports 'reversed (was standard)'.
+- 20:29 — zed_win::set_touchpad_scroll_direction writes the same DWORD the Settings app writes; the row reads the value first so it always flips from the real state.
 
 ## Changed
 
@@ -154,6 +156,7 @@
 - 19:57 — cargo xtask all: 123 tests, exit 0.
 - 20:04 — Probe verified both ways: no input -> 0 events with the touchpad explanation; one synthetic notch -> 1 event, delta -120, decision logged.
 - 20:15 — Verified: the row reads 'Windows: standard' on this machine, matching the unchecked Windows setting.
+- 20:29 — Verified: registry 0x0 -> 0x1 through the panel, label flipped to 'Windows: reversed', status reported the previous value; second press restored 0x0.
 
 ## Open
 

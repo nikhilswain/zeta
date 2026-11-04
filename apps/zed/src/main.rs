@@ -844,7 +844,7 @@ impl zed_win::PanelModel for PanelUi {
                         }
                     ),
                     format!(
-                        "touchpad       Windows: {} (Change opens it)",
+                        "touchpad       Windows: {}",
                         match zed_win::touchpad_scroll_direction() {
                             Some(0) => "standard",
                             Some(1) => "reversed",
@@ -852,6 +852,7 @@ impl zed_win::PanelModel for PanelUi {
                             None => "not found",
                         }
                     ),
+                    "open touchpad settings".to_string(),
                 ]
             }
         }
@@ -1130,7 +1131,21 @@ impl zed_win::PanelModel for PanelUi {
                                 _ => 2,
                             }
                     }
-                    13 => return open_touchpad_settings(),
+                    13 => {
+                        let Some(current) = zed_win::touchpad_scroll_direction() else {
+                            return "Windows has no touchpad setting to change".to_string();
+                        };
+                        let next = if current == 0 { 1 } else { 0 };
+                        return match zed_win::set_touchpad_scroll_direction(next) {
+                            Ok(()) => format!(
+                                "touchpad: {} (was {})",
+                                if next == 1 { "reversed" } else { "standard" },
+                                if current == 1 { "reversed" } else { "standard" }
+                            ),
+                            Err(err) => format!("cannot change the touchpad setting: {err}"),
+                        };
+                    }
+                    14 => return open_touchpad_settings(),
                     _ => {
                         return "type an app name, then Exclude".to_string();
                     }
