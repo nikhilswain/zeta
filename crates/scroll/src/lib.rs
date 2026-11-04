@@ -10,12 +10,50 @@
 /// One wheel notch, the unit Windows uses for `WHEEL_DELTA`.
 pub const NOTCH: i32 = 120;
 
+/// Frames a smooth tick is spread over, capped so one spin cannot flood input.
+pub const DEFAULT_FRAMES_PER_NOTCH: u32 = 8;
+pub const MAX_FRAMES: u32 = 30;
+
+/// Which key turns a vertical wheel into horizontal scrolling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModifierKey {
+    Ctrl,
+    Alt,
+    Shift,
+    Win,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub win: bool,
+}
+
+impl Modifiers {
+    pub fn has(self, key: ModifierKey) -> bool {
+        match key {
+            ModifierKey::Ctrl => self.ctrl,
+            ModifierKey::Alt => self.alt,
+            ModifierKey::Shift => self.shift,
+            ModifierKey::Win => self.win,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Preferences {
     pub invert_vertical: bool,
     pub invert_horizontal: bool,
     /// Every notch scrolls the same amount, however fast the wheel spins.
     pub linear: bool,
+    /// Spread one notch over several injected frames.
+    pub smooth: bool,
+    /// Frames per notch when smoothing; clamped by [`MAX_FRAMES`].
+    pub frames_per_notch: u32,
+    /// Held key that turns a vertical wheel into horizontal scrolling.
+    pub horizontal_modifier: Option<ModifierKey>,
     /// Executable names (with or without `.exe`) left untouched.
     pub excluded: Vec<String>,
 }
@@ -23,7 +61,11 @@ pub struct Preferences {
 impl Preferences {
     /// True when this feature would change nothing.
     pub fn is_neutral(&self) -> bool {
-        !self.invert_vertical && !self.invert_horizontal && !self.linear
+        !self.invert_vertical
+            && !self.invert_horizontal
+            && !self.linear
+            && !self.smooth
+            && self.horizontal_modifier.is_none()
     }
 
     pub fn excludes(&self, app: &str) -> bool {
@@ -47,6 +89,8 @@ pub struct WheelEvent {
     pub horizontal: bool,
     /// Executable that owns the foreground window, if it could be read.
     pub app: String,
+    /// Modifiers held at the moment of the event.
+    pub modifiers: Modifiers,
     /// True only for events this app synthesised itself (tagged in
     /// `dwExtraInfo`), which must never be processed twice. Events synthesised
     /// by other tools are ordinary input and are handled normally.
@@ -57,8 +101,15 @@ pub struct WheelEvent {
 pub enum Action {
     /// Leave the event exactly as it arrived.
     Pass,
-    /// Replace the wheel distance; everything else is untouched.
+    /// Replace the wheel distance in place; no input is synthesised.
     Replace { delta: i32 },
+    /// Swallow the event and inject `frames` small ones (smooth, or a change of
+    /// axis which a hook cannot do in place).
+    Emit {
+        horizontal: bool,
+        delta: i32,
+        frames: u32,
+    },
 }
 
 pub fn decide(event: &WheelEvent, prefs: &Preferences) -> Action {
@@ -70,8 +121,14 @@ pub fn decide(event: &WheelEvent, prefs: &Preferences) -> Action {
         return Action::Pass;
     }
 
+    // A held key turns the vertical wheel into horizontal scrolling.
+    let wants_horizontal = prefs
+        .horizontal_modifier
+        .is_some_and(|key| event.modifiers.has(key));
+    let horizontal = event.horizontal || wants_horizontal;
+
     let mut delta = event.delta;
-    let invert = if event.horizontal {
+    let invert = if horizontal {
         prefs.invert_horizontal
     } else {
         prefs.invert_vertical
@@ -84,11 +141,54 @@ pub fn decide(event: &WheelEvent, prefs: &Preferences) -> Action {
         delta = delta.signum() * NOTCH;
     }
 
+    // A hook can rewrite a distance but not a message type, so a change of axis
+    // has to be swallowed and re-sent.
+    if horizontal != event.horizontal {
+        return Action::Emit {
+            horizontal,
+            delta,
+            frames: 1,
+        };
+    }
+
+    if prefs.smooth && delta.abs() >= NOTCH {
+        return Action::Emit {
+            horizontal,
+            delta,
+            frames: frame_count(delta, prefs.frames_per_notch),
+        };
+    }
+
     if delta == event.delta {
         Action::Pass
     } else {
         Action::Replace { delta }
     }
+}
+
+/// How many frames one event is spread over.
+pub fn frame_count(delta: i32, frames_per_notch: u32) -> u32 {
+    let per_notch = u64::from(frames_per_notch.max(1));
+    let scaled = per_notch * u64::from(delta.unsigned_abs()) / NOTCH as u64;
+    (scaled as u32).clamp(1, MAX_FRAMES)
+}
+
+/// Split `delta` into `frames` pieces that sum back to it, largest first so the
+/// motion starts at full speed.
+pub fn frame_deltas(delta: i32, frames: u32) -> Vec<i32> {
+    let frames = frames.max(1) as i32;
+    let base = delta / frames;
+    let remainder = delta - base * frames;
+    let mut out = vec![base; frames as usize];
+    let step = remainder.signum();
+    let mut left = remainder;
+    let mut index = 0;
+    while left != 0 {
+        out[index] += step;
+        left -= step;
+        index += 1;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -100,6 +200,7 @@ mod tests {
             delta,
             horizontal,
             app: "notepad.exe".into(),
+            modifiers: Modifiers::default(),
             own_event: false,
         }
     }
@@ -180,6 +281,84 @@ mod tests {
             decide(&event(120, false), &prefs),
             Action::Replace { delta: -120 }
         );
+    }
+
+    #[test]
+    fn a_held_key_converts_the_axis_by_emitting() {
+        let prefs = Preferences {
+            horizontal_modifier: Some(ModifierKey::Ctrl),
+            ..Preferences::default()
+        };
+        let mut with_ctrl = event(120, false);
+        with_ctrl.modifiers.ctrl = true;
+        assert_eq!(
+            decide(&with_ctrl, &prefs),
+            Action::Emit {
+                horizontal: true,
+                delta: 120,
+                frames: 1
+            }
+        );
+        // Without the key the vertical wheel is untouched.
+        assert_eq!(decide(&event(120, false), &prefs), Action::Pass);
+        // A horizontal wheel is already horizontal.
+        assert_eq!(decide(&event(120, true), &prefs), Action::Pass);
+    }
+
+    #[test]
+    fn smooth_spreads_a_notch_over_frames() {
+        let prefs = Preferences {
+            smooth: true,
+            frames_per_notch: 8,
+            ..Preferences::default()
+        };
+        assert_eq!(
+            decide(&event(-120, false), &prefs),
+            Action::Emit {
+                horizontal: false,
+                delta: -120,
+                frames: 8
+            }
+        );
+        // Below one notch there is nothing to spread.
+        assert_eq!(decide(&event(-60, false), &prefs), Action::Pass);
+        // Linear caps the distance first, then smoothing splits it.
+        let prefs = Preferences {
+            smooth: true,
+            linear: true,
+            frames_per_notch: 4,
+            ..Preferences::default()
+        };
+        assert_eq!(
+            decide(&event(480, false), &prefs),
+            Action::Emit {
+                horizontal: false,
+                delta: 120,
+                frames: 4
+            }
+        );
+    }
+
+    #[test]
+    fn frames_sum_to_the_delta_and_stay_bounded() {
+        for delta in [120, -120, 240, -480, 60, -1] {
+            for frames in [1u32, 3, 8, 30] {
+                let pieces = frame_deltas(delta, frames);
+                assert_eq!(pieces.len(), frames as usize);
+                assert_eq!(
+                    pieces.iter().sum::<i32>(),
+                    delta,
+                    "delta {delta} frames {frames}"
+                );
+            }
+        }
+        assert_eq!(frame_count(120, 8), 8);
+        assert_eq!(frame_count(-240, 8), 16);
+        assert_eq!(frame_count(240, 8), 16);
+        assert_eq!(frame_count(1200, 8), MAX_FRAMES);
+        // Half a notch scales down; `decide` only smooths whole notches.
+        assert_eq!(frame_count(60, 8), 4);
+        assert_eq!(frame_count(0, 8), 1);
     }
 
     #[test]

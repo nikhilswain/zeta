@@ -8,5 +8,6 @@ description = "Typed settings with sandbox-first storage and sanitizers"
 
 [dependencies]
 zed-core.workspace = true
+zed-scroll.workspace = true
 serde.workspace = true
 serde_json.workspace = true

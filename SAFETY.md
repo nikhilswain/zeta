@@ -83,7 +83,8 @@ Conditions attached to that approval:
 - a chord another app already owns is reported and skipped, never forced;
 - no new chord outside `Ctrl+Alt` without asking again.
 
-| 2026-11-04 | Wheel observation: `SetWindowsHookExW(WH_MOUSE_LL)` on a dedicated thread; rewrite `mouseData` in place; exclusions by executable name | wheel messages only, no keyboard, no clicks, no synthesis; hook removed on disable, on quit and on drop | `UnhookWindowsHookEx` on the hook thread's exit; a killed process releases the hook | approved ("yeha approved go ahead") |
+| 2026-11-04 | Wheel observation: `SetWindowsHookExW(WH_MOUSE_LL)` on a dedicated thread; rewrite `mouseData` in place; exclusions by executable name | wheel messages only, no keyboard, no clicks; hook removed on disable, on quit and on drop | `UnhookWindowsHookEx` on the hook thread's exit; a killed process releases the hook | approved ("yeha approved go ahead"); the no-synthesis clause was lifted by the row below |
+| 2026-11-04 | Wheel frame emission: `SendInput` with `MOUSEEVENTF_WHEEL`/`MOUSEEVENTF_HWHEEL`, every event tagged `0x5A454453` in `dwExtraInfo`, swallowed original only after the frame queue and timer are in place | wheel only, ≤30 frames per notch, queue capped at 48, per-app exclusions honoured | disabling unhooks, clears the queue and kills the timer; two consecutive emission failures stop emission until settings change | approved ("Go ahead, but make sure not to break anything") |
 
 Conditions attached to that approval:
 

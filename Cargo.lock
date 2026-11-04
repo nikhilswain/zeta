@@ -275,6 +275,7 @@ dependencies = [
  "serde",
  "serde_json",
  "zed-core",
+ "zed-scroll",
 ]
 
 [[package]]

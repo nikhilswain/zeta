@@ -57,7 +57,7 @@ USAGE:
     zed --rules-reset        drop every rule you added or changed
     zed --clean-clipboard    clean the link currently on the clipboard, in place
     zed --settings            print the window-layout options in use
-    zed --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle|autoClean|scroll|scrollV|scrollH|scrollLinear on/off, scrollExclude list
+    zed --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle|autoClean|scroll|scrollV|scrollH|scrollLinear|scrollSmooth on/off, scrollFrames N, scrollMod key, scrollExclude list
     zed --help
 
 STATE:
@@ -271,10 +271,25 @@ const CLEAN_CLIPBOARD_HOTKEY: u32 = 15;
 
 fn scroll_preferences(settings: &Settings) -> zed_scroll::Preferences {
     let scroll = &settings.scroll;
+    let horizontal_modifier = match scroll
+        .horizontal_modifier
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "ctrl" => Some(zed_scroll::ModifierKey::Ctrl),
+        "alt" => Some(zed_scroll::ModifierKey::Alt),
+        "shift" => Some(zed_scroll::ModifierKey::Shift),
+        "win" => Some(zed_scroll::ModifierKey::Win),
+        _ => None,
+    };
     zed_scroll::Preferences {
         invert_vertical: scroll.invert_vertical,
         invert_horizontal: scroll.invert_horizontal,
         linear: scroll.linear,
+        smooth: scroll.smooth,
+        frames_per_notch: scroll.frames_per_notch.clamp(1, zed_scroll::MAX_FRAMES),
+        horizontal_modifier,
         excluded: scroll
             .excluded
             .split(',')
@@ -1131,6 +1146,19 @@ fn show_settings() -> i32 {
         scroll.invert_horizontal
     );
     out!("  linear       {}", scroll.linear);
+    out!(
+        "  smooth       {} ({} frames)",
+        scroll.smooth,
+        scroll.frames_per_notch
+    );
+    out!(
+        "  h modifier   {:?}",
+        if scroll.horizontal_modifier.is_empty() {
+            "off".to_string()
+        } else {
+            scroll.horizontal_modifier.clone()
+        }
+    );
     out!("  excluded     {:?}", scroll.excluded);
     0
 }
@@ -1183,6 +1211,34 @@ fn set_setting(key: Option<&String>, value: Option<&String>) -> i32 {
             settings.scroll.excluded = value.clone();
             Ok(())
         }
+        "scrollSmooth" => match value.as_str() {
+            "on" | "true" | "1" => {
+                settings.scroll.smooth = true;
+                Ok(())
+            }
+            "off" | "false" | "0" => {
+                settings.scroll.smooth = false;
+                Ok(())
+            }
+            _ => Err("scrollSmooth takes on or off"),
+        },
+        "scrollFrames" => value
+            .parse::<u32>()
+            .map(|frames| {
+                settings.scroll.frames_per_notch = frames.clamp(1, zed_scroll::MAX_FRAMES)
+            })
+            .map_err(|_| "scrollFrames takes a number"),
+        "scrollMod" => match value.as_str() {
+            "off" | "" => {
+                settings.scroll.horizontal_modifier.clear();
+                Ok(())
+            }
+            "ctrl" | "alt" | "shift" | "win" => {
+                settings.scroll.horizontal_modifier = value.clone();
+                Ok(())
+            }
+            _ => Err("scrollMod takes ctrl, alt, shift, win or off"),
+        },
         "autoClean" => match value.as_str() {
             "on" | "true" | "1" => {
                 settings.url_cleaner.auto_clean = true;

@@ -47,6 +47,11 @@
 - 18:52 — zed-scroll: pure wheel decisions — vertical/horizontal inversion, linear (one notch per event), per-app exclusions, and a tag so our own synthetic events are skipped. Six tests.
 - 18:52 — zed-win hook: WH_MOUSE_LL on its own thread with its own pump, rewrites mouseData in place, resolves the foreground executable with a pid cache, and unhooks on drop. Debug logging behind ZED_SCROLL_DEBUG.
 - 18:52 — Settings gain scroll {enabled, invert_vertical, invert_horizontal, linear, excluded}; --set scroll/scrollV/scrollH/scrollLinear/scrollExclude; panel Layout rows for the same; a 2s tray timer reloads settings so panel changes apply to the running hook.
+- 19:26 — Smooth scrolling: one notch is swallowed and re-emitted as up to 30 tagged frames over ~130 ms, paced by deadlines rather than tick counts so a slow tick cannot lose frames.
+- 19:26 — Horizontal scrolling while a chosen key is held (ctrl/alt/shift/win): a hook cannot change a message type, so the vertical event is swallowed and re-emitted as MOUSEEVENTF_HWHEEL.
+- 19:26 — zed-scroll: Emit action, modifiers, frame_count/frame_deltas with tests that assert the frames sum to the original delta.
+- 19:26 — Emitter safety: every frame tagged 0x5A454453, queue capped at 48, the original is swallowed only after the frames are queued and the timer is running, a failed frame is retried, and two consecutive failures stop emission until the settings change.
+- 19:26 — Settings: scroll.smooth, frames_per_notch (1-30), horizontal_modifier; --set scrollSmooth/scrollFrames/scrollMod; panel rows for smooth and the modifier.
 
 ## Changed
 
@@ -68,6 +73,8 @@
 - 18:31 — Panel calls section_changed on open and on every switch, so 'This link' always reflects the current clipboard.
 - 18:47 — Fixed: sanitize dropped image entries because their text is empty, and the dedupe pass collapsed all pictures into one; images are kept and keyed by hash.
 - 18:52 — Narrowed the skip rule: only events tagged with our own dwExtraInfo are ignored, so wheel input synthesised by other tools still inverts. Found live when mouse_event input passed untouched.
+- 19:26 — Fixed live: dwExtraInfo reaches a low-level hook truncated to 32 bits, so a 64-bit tag never matched and frames were re-inverted; a 32-bit tag fixes it.
+- 19:26 — Fixed live: WM_TIMER coalesces ticks and frames were lost; pumping now emits every frame whose deadline passed. Also: frames sent from inside the hook callback were coalesced, so all emission happens on the timer.
 
 ## Decided
 
@@ -124,6 +131,8 @@
 - 18:47 — cargo xtask all: 111 tests, exit 0.
 - 18:52 — Live: ZED_SCROLL_DEBUG log shows 'app="Arc.exe" delta=-120 -> Replace { delta: 120 }' and the reverse for +120; after --set scrollExclude arc.exe the same event logs Pass; the tray printed 'scroll settings updated' from the tick reload. Hook install/reinstall covered by a test.
 - 18:52 — cargo xtask all: 118 tests, audit 48 files, exit 0.
+- 19:26 — Live checks: smooth 8/8 frames delivered, all tagged and skipped, summing to the original 120; Ctrl held + vertical wheel produced Emit{horizontal:true}; an excluded executable passed untouched.
+- 19:26 — cargo xtask all: 122 tests, audit 48 files, exit 0.
 
 ## Open
 

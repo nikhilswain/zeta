@@ -39,15 +39,36 @@ pub struct Settings {
 
 /// The wheel hook's switches. Off by default: it observes every wheel event in
 /// every application, so it is a deliberate choice.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ScrollSettings {
     pub enabled: bool,
     pub invert_vertical: bool,
     pub invert_horizontal: bool,
     pub linear: bool,
+    /// Spread one notch over several frames.
+    pub smooth: bool,
+    /// Frames per notch when smoothing (1-30).
+    pub frames_per_notch: u32,
+    /// Held key that turns the vertical wheel horizontal: off|ctrl|alt|shift|win.
+    pub horizontal_modifier: String,
     /// Comma-separated executable names left untouched.
     pub excluded: String,
+}
+
+impl Default for ScrollSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            invert_vertical: false,
+            invert_horizontal: false,
+            linear: false,
+            smooth: false,
+            frames_per_notch: zed_scroll::DEFAULT_FRAMES_PER_NOTCH,
+            horizontal_modifier: String::new(),
+            excluded: String::new(),
+        }
+    }
 }
 
 /// Link cleaning. Upstream ships its switch off; here it is on, because the
@@ -255,6 +276,16 @@ impl Settings {
             });
         }
         self.scroll.excluded.retain(|c| !c.is_control());
+        if !(1..=zed_scroll::MAX_FRAMES).contains(&self.scroll.frames_per_notch) {
+            self.scroll.frames_per_notch = self
+                .scroll
+                .frames_per_notch
+                .clamp(1, zed_scroll::MAX_FRAMES);
+            warnings.push(Warning::ClampedField {
+                field: "scroll.frames_per_notch",
+                max: zed_scroll::MAX_FRAMES,
+            });
+        }
 
         if let Some(floor) = self.keep_awake.battery_floor
             && !(1..=100).contains(&floor)
