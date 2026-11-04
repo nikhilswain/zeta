@@ -52,6 +52,7 @@
 - 19:26 — zed-scroll: Emit action, modifiers, frame_count/frame_deltas with tests that assert the frames sum to the original delta.
 - 19:26 — Emitter safety: every frame tagged 0x5A454453, queue capped at 48, the original is swallowed only after the frames are queued and the timer is running, a failed frame is retried, and two consecutive failures stop emission until the settings change.
 - 19:26 — Settings: scroll.smooth, frames_per_notch (1-30), horizontal_modifier; --set scrollSmooth/scrollFrames/scrollMod; panel rows for smooth and the modifier.
+- 19:38 — Panel Layout now shows every scroll setting: hook, invert v/h, linear, smooth, frames, horizontal modifier and the exclusion list, with an Exclude button that uses the text field.
 
 ## Changed
 
@@ -75,6 +76,9 @@
 - 18:52 — Narrowed the skip rule: only events tagged with our own dwExtraInfo are ignored, so wheel input synthesised by other tools still inverts. Found live when mouse_event input passed untouched.
 - 19:26 — Fixed live: dwExtraInfo reaches a low-level hook truncated to 32 bits, so a 64-bit tag never matched and frames were re-inverted; a 32-bit tag fixes it.
 - 19:26 — Fixed live: WM_TIMER coalesces ticks and frames were lost; pumping now emits every frame whose deadline passed. Also: frames sent from inside the hook callback were coalesced, so all emission happens on the timer.
+- 19:38 — Fixed: the panel's Change handler still mapped the old five rows, so the scroll rows toggled auto clean. Each row now has its own action.
+- 19:38 — Fixed: panel button clicks were only handled when another message happened to arrive, because commands are queued during GetMessage; the window proc now posts a wake-up so the loop drains them immediately.
+- 19:38 — Fixed: linear scrolling turned precision-touchpad deltas (1-60) into a full 120 notch; it now only normalises real notches, so touchpads pass through untouched.
 
 ## Decided
 
@@ -133,6 +137,8 @@
 - 18:52 — cargo xtask all: 118 tests, audit 48 files, exit 0.
 - 19:26 — Live checks: smooth 8/8 frames delivered, all tagged and skipped, summing to the original 120; Ctrl held + vertical wheel produced Emit{horizontal:true}; an excluded executable passed untouched.
 - 19:26 — cargo xtask all: 122 tests, audit 48 files, exit 0.
+- 19:38 — Panel toggle verified end to end: turning the scroll hook off stopped the running hook within the 2s tick ('scroll hook: removed'), turning it on installed it.
+- 19:38 — cargo xtask all: 123 tests, exit 0.
 
 ## Open
 

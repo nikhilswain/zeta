@@ -82,6 +82,10 @@ thread_local! {
     static RESIZE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Posted right after a command is queued: a sent message is handled inside
+/// `GetMessage`, so the loop needs one queued message to return and drain.
+const WAKE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 1;
+
 const BN_CLICKED: u32 = 0;
 const EN_CHANGE: u32 = 0x0300;
 const LBN_SELCHANGE: u32 = 1;
@@ -383,6 +387,12 @@ impl Panel {
     }
 
     fn handle_command(&mut self, model: &mut impl PanelModel, id: i32, event: u32) {
+        if std::env::var_os("ZED_PANEL_DEBUG").is_some() {
+            eprintln!(
+                "panel: command id={id} event=0x{event:04x} section={}",
+                self.section
+            );
+        }
         if let Some(index) = id
             .checked_sub(ID_SECTION)
             .filter(|index| (*index as usize) < self.sections.len())
@@ -432,10 +442,28 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             let id = (wparam.0 & 0xFFFF) as i32;
             let event = ((wparam.0 >> 16) & 0xFFFF) as u32;
             COMMANDS.with(|queue| queue.borrow_mut().push((id, event)));
+            // SAFETY: a wake-up for our own loop; ignoring the result is fine.
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                    hwnd,
+                    WAKE,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
             return LRESULT(0);
         }
         WM_SIZE => {
             RESIZE.set(true);
+            // SAFETY: as above; the loop lays out when it wakes.
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                    hwnd,
+                    WAKE,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
             return LRESULT(0);
         }
         WM_DESTROY => {

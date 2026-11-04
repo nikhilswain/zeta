@@ -136,8 +136,9 @@ pub fn decide(event: &WheelEvent, prefs: &Preferences) -> Action {
     if invert {
         delta = -delta;
     }
-    if prefs.linear {
-        // One notch per event, keeping the direction.
+    if prefs.linear && delta.abs() >= NOTCH {
+        // One notch per event, keeping the direction. Precision touchpads send
+        // many small deltas already; scaling those up would make them jump.
         delta = delta.signum() * NOTCH;
     }
 
@@ -251,6 +252,23 @@ mod tests {
         );
         // Already one notch: nothing to change.
         assert_eq!(decide(&event(120, false), &prefs), Action::Pass);
+    }
+
+    #[test]
+    fn linear_leaves_touchpad_deltas_alone() {
+        let prefs = Preferences {
+            linear: true,
+            ..Preferences::default()
+        };
+        // A precision touchpad sends small deltas; they must pass untouched.
+        for delta in [1, 3, 40, 60, -60] {
+            assert_eq!(decide(&event(delta, false), &prefs), Action::Pass);
+        }
+        // A notched wheel is normalised.
+        assert_eq!(
+            decide(&event(240, false), &prefs),
+            Action::Replace { delta: NOTCH }
+        );
     }
 
     #[test]

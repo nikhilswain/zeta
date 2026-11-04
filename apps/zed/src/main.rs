@@ -721,6 +721,68 @@ impl zed_win::PanelModel for PanelUi {
                             "off"
                         }
                     ),
+                    format!(
+                        "scroll hook     {}",
+                        if self.settings.scroll.enabled {
+                            "on"
+                        } else {
+                            "off"
+                        }
+                    ),
+                    format!(
+                        "  invert v      {}",
+                        if self.settings.scroll.invert_vertical {
+                            "on"
+                        } else {
+                            "off"
+                        }
+                    ),
+                    format!(
+                        "  invert h      {}",
+                        if self.settings.scroll.invert_horizontal {
+                            "on"
+                        } else {
+                            "off"
+                        }
+                    ),
+                    format!(
+                        "  linear        {}",
+                        if self.settings.scroll.linear {
+                            "on"
+                        } else {
+                            "off"
+                        }
+                    ),
+                    format!(
+                        "  smooth        {}{}",
+                        if self.settings.scroll.smooth {
+                            "on"
+                        } else {
+                            "off"
+                        },
+                        if self.settings.scroll.smooth {
+                            format!(" ({} frames)", self.settings.scroll.frames_per_notch)
+                        } else {
+                            String::new()
+                        }
+                    ),
+                    format!(
+                        "  h modifier    {}",
+                        if self.settings.scroll.horizontal_modifier.is_empty() {
+                            "off".to_string()
+                        } else {
+                            self.settings.scroll.horizontal_modifier.clone()
+                        }
+                    ),
+                    format!("  frames        {}", self.settings.scroll.frames_per_notch),
+                    format!(
+                        "  excluded      {}",
+                        if self.settings.scroll.excluded.is_empty() {
+                            "(none)".to_string()
+                        } else {
+                            self.settings.scroll.excluded.clone()
+                        }
+                    ),
                 ]
             }
         }
@@ -731,12 +793,12 @@ impl zed_win::PanelModel for PanelUi {
             0 => vec!["Copy", "Pin", "Delete", "Clear"],
             1 => vec!["Add", "Toggle"],
             2 => vec!["Strip", "Always strip"],
-            _ => vec!["Change", "Reset"],
+            _ => vec!["Change", "Exclude", "Reset"],
         }
     }
 
     fn needs_text(&self, section: usize) -> bool {
-        section <= 1
+        section != 2
     }
 
     fn section_changed(&mut self, section: usize) {
@@ -749,6 +811,7 @@ impl zed_win::PanelModel for PanelUi {
         match section {
             0 => "search",
             1 => "name, or site|name",
+            3 => "app.exe to exclude",
             _ => "",
         }
     }
@@ -895,6 +958,33 @@ impl zed_win::PanelModel for PanelUi {
                 format!("{name}: {}", if enabled { "off" } else { "on" })
             }
             _ if button == 1 => {
+                let name = text.trim();
+                if name.is_empty() {
+                    return "type an app name first".to_string();
+                }
+                let mut excluded: Vec<String> = self
+                    .settings
+                    .scroll
+                    .excluded
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|entry| !entry.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                if excluded
+                    .iter()
+                    .any(|entry| entry.eq_ignore_ascii_case(name))
+                {
+                    return format!("{name} is already excluded");
+                }
+                excluded.push(name.to_string());
+                self.settings.scroll.excluded = excluded.join(", ");
+                if let Err(err) = self.store.save(&self.settings) {
+                    return format!("cannot save: {err}");
+                }
+                format!("excluded {name}")
+            }
+            _ if button == 2 => {
                 self.settings.window_layout = Default::default();
                 self.settings.url_cleaner.auto_clean = true;
                 if let Err(err) = self.store.save(&self.settings) {
@@ -918,8 +1008,42 @@ impl zed_win::PanelModel for PanelUi {
                         }
                     }
                     3 => layout.side_repeat_cycles_thirds = !layout.side_repeat_cycles_thirds,
-                    _ => {
+                    4 => {
                         self.settings.url_cleaner.auto_clean = !self.settings.url_cleaner.auto_clean
+                    }
+                    5 => self.settings.scroll.enabled = !self.settings.scroll.enabled,
+                    6 => {
+                        self.settings.scroll.invert_vertical = !self.settings.scroll.invert_vertical
+                    }
+                    7 => {
+                        self.settings.scroll.invert_horizontal =
+                            !self.settings.scroll.invert_horizontal
+                    }
+                    8 => self.settings.scroll.linear = !self.settings.scroll.linear,
+                    9 => self.settings.scroll.smooth = !self.settings.scroll.smooth,
+                    10 => {
+                        self.settings.scroll.horizontal_modifier =
+                            match self.settings.scroll.horizontal_modifier.as_str() {
+                                "" => "ctrl".to_string(),
+                                "ctrl" => "alt".to_string(),
+                                "alt" => "shift".to_string(),
+                                "shift" => "win".to_string(),
+                                _ => String::new(),
+                            }
+                    }
+                    11 => {
+                        self.settings.scroll.frames_per_notch =
+                            match self.settings.scroll.frames_per_notch {
+                                2 => 4,
+                                4 => 8,
+                                8 => 12,
+                                12 => 16,
+                                16 => 24,
+                                _ => 2,
+                            }
+                    }
+                    _ => {
+                        return "type an app name, then Exclude".to_string();
                     }
                 }
                 self.settings.window_layout = layout;
