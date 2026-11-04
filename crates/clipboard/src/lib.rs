@@ -28,10 +28,49 @@ pub const DEFAULT_CAPACITY: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
+    /// Text payload; empty for an image entry.
     pub text: String,
     /// Unix seconds, for ordering and display.
     pub at: u64,
     pub pinned: bool,
+    /// Image payload, when this entry came from a copy of a picture.
+    #[serde(default)]
+    pub image: Option<ImageMeta>,
+}
+
+impl Entry {
+    /// One line for a list: the text, or what the picture is.
+    pub fn label(&self, max_chars: usize) -> String {
+        match &self.image {
+            None => self
+                .text
+                .chars()
+                .take(max_chars)
+                .collect::<String>()
+                .replace(['\r', '\n'], " "),
+            Some(image) => format!(
+                "[image {}x{} - {:.1} MB]",
+                image.width,
+                image.height,
+                image.bytes as f64 / 1_000_000.0
+            ),
+        }
+    }
+}
+
+/// Where an image entry's bytes live, beside the history file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageMeta {
+    /// File name inside `clipboard-images/` (raw `CF_DIB` bytes).
+    pub file: String,
+    /// Same picture as PNG, when the source offered it.
+    #[serde(default)]
+    pub png: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: usize,
+    /// Content hash, so copying the same picture twice does not duplicate it.
+    pub hash: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,6 +80,10 @@ pub struct History {
     /// Newest first.
     #[serde(default)]
     pub entries: Vec<Entry>,
+    /// Directory holding image payloads; set by [`History::load`] and never
+    /// persisted.
+    #[serde(skip)]
+    image_dir: Option<std::path::PathBuf>,
 }
 
 const fn default_capacity() -> usize {
@@ -52,6 +95,7 @@ impl Default for History {
         Self {
             capacity: DEFAULT_CAPACITY,
             entries: Vec::new(),
+            image_dir: None,
         }
     }
 }
@@ -74,6 +118,32 @@ impl History {
                 text: text.to_string(),
                 at,
                 pinned: false,
+                image: None,
+            },
+        );
+        self.trim();
+        true
+    }
+
+    /// Record a picture. Repeating the same copy is ignored.
+    pub fn push_image(&mut self, image: ImageMeta, at: u64) -> bool {
+        if self
+            .entries
+            .first()
+            .and_then(|entry| entry.image.as_ref())
+            .is_some_and(|newest| newest.hash == image.hash)
+        {
+            return false;
+        }
+        self.entries
+            .retain(|entry| entry.image.as_ref().map(|other| other.hash) != Some(image.hash));
+        self.entries.insert(
+            0,
+            Entry {
+                text: String::new(),
+                at,
+                pinned: false,
+                image: Some(image),
             },
         );
         self.trim();
@@ -94,7 +164,29 @@ impl History {
     }
 
     pub fn clear(&mut self) {
-        self.entries.retain(|entry| entry.pinned);
+        let mut kept = Vec::with_capacity(self.entries.len());
+        let mut dropped = Vec::new();
+        for entry in self.entries.drain(..) {
+            if entry.pinned {
+                kept.push(entry);
+            } else {
+                dropped.push(entry);
+            }
+        }
+        self.entries = kept;
+        for entry in &dropped {
+            self.forget_files(entry);
+        }
+    }
+
+    /// FNV-1a of the payload, used to recognise the same picture twice.
+    pub fn content_hash(bytes: &[u8]) -> u64 {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x100_0000_01b3);
+        }
+        hash
     }
 
     /// Pin or unpin one entry. Returns true when it changed.
@@ -108,13 +200,25 @@ impl History {
         }
     }
 
-    /// Drop one entry. Returns true when the index existed.
+    /// Drop one entry, and its image files. Returns true when it existed.
     pub fn remove(&mut self, index: usize) -> bool {
         if index < self.entries.len() {
-            self.entries.remove(index);
+            let entry = self.entries.remove(index);
+            self.forget_files(&entry);
             true
         } else {
             false
+        }
+    }
+
+    /// Delete the payload files of an entry that is leaving the history.
+    fn forget_files(&self, entry: &Entry) {
+        let (Some(dir), Some(image)) = (&self.image_dir, &entry.image) else {
+            return;
+        };
+        let _ = fs::remove_file(dir.join(&image.file));
+        if let Some(png) = &image.png {
+            let _ = fs::remove_file(dir.join(png));
         }
     }
 
@@ -134,7 +238,8 @@ impl History {
         while self.entries.len() > self.capacity {
             match self.entries.iter().rposition(|entry| !entry.pinned) {
                 Some(index) => {
-                    self.entries.remove(index);
+                    let entry = self.entries.remove(index);
+                    self.forget_files(&entry);
                 }
                 None => break,
             }
@@ -145,15 +250,22 @@ impl History {
     pub fn sanitize(&mut self) -> usize {
         let before = self.entries.len();
         self.capacity = self.capacity.clamp(1, 10_000);
+        // An image entry carries no text, which is not the same as being empty.
         self.entries.retain(|entry| {
-            !entry.text.trim().is_empty() && entry.text.chars().count() <= MAX_TEXT_CHARS
+            entry.image.is_some()
+                || (!entry.text.trim().is_empty() && entry.text.chars().count() <= MAX_TEXT_CHARS)
         });
 
-        // Collapse duplicates, keeping the most recent occurrence.
+        // Collapse duplicates, keeping the most recent occurrence. Pictures are
+        // keyed by content hash, text by its text.
         let mut seen = std::collections::HashSet::new();
         let mut keep = Vec::with_capacity(self.entries.len());
         for entry in self.entries.drain(..) {
-            if seen.insert(entry.text.clone()) {
+            let key = match &entry.image {
+                Some(image) => format!("image:{}", image.hash),
+                None => format!("text:{}", entry.text),
+            };
+            if seen.insert(key) {
                 keep.push(entry);
             }
         }
@@ -163,14 +275,17 @@ impl History {
     }
 
     pub fn load(path: &Path) -> Self {
-        match fs::read_to_string(path) {
+        let image_dir = path.parent().map(|parent| parent.join("clipboard-images"));
+        let mut history: Self = match fs::read_to_string(path) {
             Ok(text) => {
                 let mut history: Self = serde_json::from_str(&text).unwrap_or_default();
                 history.sanitize();
                 history
             }
             Err(_) => Self::default(),
-        }
+        };
+        history.image_dir = image_dir;
+        history
     }
 
     /// Atomic replace, so a crash cannot truncate history.
@@ -247,21 +362,25 @@ mod tests {
 
         let mut loaded = History {
             capacity: 5000,
+            image_dir: None,
             entries: vec![
                 Entry {
                     text: String::new(),
                     at: 0,
                     pinned: false,
+                    image: None,
                 },
                 Entry {
                     text: "fine".into(),
                     at: 1,
                     pinned: false,
+                    image: None,
                 },
                 Entry {
                     text: "fine".into(),
                     at: 2,
                     pinned: false,
+                    image: None,
                 },
             ],
         };
@@ -300,6 +419,97 @@ mod tests {
     }
 
     #[test]
+    fn an_image_survives_a_save_and_load() {
+        let directory =
+            std::env::temp_dir().join(format!("zed-image-roundtrip-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("clipboard.json");
+
+        let mut history = History::load(&path);
+        history.push_image(
+            ImageMeta {
+                file: "a.dib".into(),
+                png: None,
+                width: 4,
+                height: 3,
+                bytes: 64,
+                hash: 42,
+            },
+            7,
+        );
+        history.save(&path).unwrap();
+
+        let loaded = History::load(&path);
+        assert_eq!(loaded.entries.len(), 1, "an image is not an empty entry");
+        assert_eq!(loaded.entries[0].image.as_ref().map(|i| i.hash), Some(42));
+        assert_eq!(loaded.entries[0].label(40), "[image 4x3 - 0.0 MB]");
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn images_dedupe_and_drop_their_files() {
+        let directory = std::env::temp_dir().join(format!("zed-images-{}", std::process::id()));
+        let images = directory.join("clipboard-images");
+        fs::create_dir_all(&images).unwrap();
+        let path = directory.join("clipboard.json");
+
+        let meta = |hash: u64| ImageMeta {
+            file: format!("{hash}.dib"),
+            png: Some(format!("{hash}.png")),
+            width: 800,
+            height: 600,
+            bytes: 1_152_000,
+            hash,
+        };
+        fs::write(images.join("7.dib"), b"dib").unwrap();
+        fs::write(images.join("7.png"), b"png").unwrap();
+
+        let mut history = History::load(&path);
+        assert!(history.push_image(meta(7), 1));
+        assert!(!history.push_image(meta(7), 2), "same picture twice");
+        assert_eq!(history.len(), 1);
+        assert_eq!(history.entries[0].label(40), "[image 800x600 - 1.2 MB]");
+
+        history.remove(0);
+        assert!(
+            !images.join("7.dib").exists(),
+            "payload removed with the entry"
+        );
+        assert!(!images.join("7.png").exists());
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn image_capacity_eviction_removes_files() {
+        let directory =
+            std::env::temp_dir().join(format!("zed-images-evict-{}", std::process::id()));
+        let images = directory.join("clipboard-images");
+        fs::create_dir_all(&images).unwrap();
+        let path = directory.join("clipboard.json");
+
+        let mut history = History::load(&path);
+        history.capacity = 1;
+        for hash in 1..=2u64 {
+            fs::write(images.join(format!("{hash}.dib")), b"dib").unwrap();
+            history.push_image(
+                ImageMeta {
+                    file: format!("{hash}.dib"),
+                    png: None,
+                    width: 10,
+                    height: 10,
+                    bytes: 40,
+                    hash,
+                },
+                hash,
+            );
+        }
+        assert_eq!(history.len(), 1);
+        assert!(!images.join("1.dib").exists(), "evicted payload removed");
+        assert!(images.join("2.dib").exists());
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
     fn save_then_load_round_trips() {
         let directory = std::env::temp_dir().join(format!("zed-clipboard-{}", std::process::id()));
         let path = directory.join("clipboard.json");
@@ -307,11 +517,21 @@ mod tests {
         history.entries[0].pinned = true;
 
         history.save(&path).expect("save");
-        assert_eq!(History::load(&path), history);
+        let loaded = History::load(&path);
+        assert_eq!(loaded.entries, history.entries);
+        assert_eq!(loaded.capacity, history.capacity);
+        assert!(
+            loaded.image_dir.is_some(),
+            "loading sets the payload directory"
+        );
 
         // Corrupt file means an empty history, not a crash.
         fs::write(&path, b"{not json").unwrap();
-        assert_eq!(History::load(&path), History::default());
+        let recovered = History::load(&path);
+        assert!(
+            recovered.entries.is_empty(),
+            "corrupt file means an empty history"
+        );
 
         let _ = fs::remove_dir_all(&directory);
     }

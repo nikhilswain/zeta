@@ -317,6 +317,39 @@ fn clean_url(
     }
 }
 
+/// Store the picture on the clipboard beside the history file.
+fn record_image(history: &mut History) -> Option<String> {
+    let image = zed_win::clipboard::read_image()?;
+    let hash = History::content_hash(&image.dib);
+    let directory = clipboard_path().parent()?.join("clipboard-images");
+    std::fs::create_dir_all(&directory).ok()?;
+
+    let file = format!("{hash:016x}.dib");
+    std::fs::write(directory.join(&file), &image.dib).ok()?;
+    let png = image.png.as_ref().and_then(|bytes| {
+        let name = format!("{hash:016x}.png");
+        std::fs::write(directory.join(&name), bytes)
+            .ok()
+            .map(|_| name)
+    });
+
+    let meta = zed_clipboard::ImageMeta {
+        file,
+        png,
+        width: image.width,
+        height: image.height,
+        bytes: image.dib.len(),
+        hash,
+    };
+    if history.push_image(meta, now_secs()) {
+        let path = clipboard_path();
+        if let Err(err) = history.save(&path) {
+            elog!("clipboard save failed: {err}");
+        }
+    }
+    Some(format!("image {}x{}", image.width, image.height))
+}
+
 /// Clean whatever link is on the clipboard, in place. Returns the removed names
 /// when it changed, `None` when there was nothing to do.
 fn clean_clipboard(rules: &zed_urlcleaner::Rules) -> Option<Vec<String>> {
@@ -445,7 +478,10 @@ fn record_clipboard(
     auto_clean: bool,
     rules: &zed_urlcleaner::Rules,
 ) -> Option<String> {
-    let mut text = zed_win::clipboard::read_text()?;
+    let Some(text) = zed_win::clipboard::read_text() else {
+        return record_image(history);
+    };
+    let mut text = text;
 
     if auto_clean
         && let Some(cleaned) = zed_urlcleaner::clean_with(&text, rules)
@@ -579,17 +615,11 @@ impl zed_win::PanelModel for PanelUi {
                 .enumerate()
                 .filter_map(|(row, index)| {
                     self.history.iter().nth(*index).map(|entry| {
-                        let preview: String = entry
-                            .text
-                            .chars()
-                            .take(90)
-                            .collect::<String>()
-                            .replace(['\r', '\n'], " ");
                         format!(
                             "{}{}. {}",
                             if entry.pinned { "* " } else { "" },
                             row + 1,
-                            preview
+                            entry.label(90)
                         )
                     })
                 })
@@ -704,15 +734,32 @@ impl zed_win::PanelModel for PanelUi {
                 let Some(index) = self.selected_entry(selected) else {
                     return "select an entry first".to_string();
                 };
-                let text = self
-                    .history
-                    .iter()
-                    .nth(index)
-                    .map(|entry| entry.text.clone())
-                    .unwrap_or_default();
-                match zed_win::clipboard::write_text(&text) {
-                    Ok(()) => "copied".to_string(),
-                    Err(err) => format!("cannot copy: {err}"),
+                let Some(entry) = self.history.iter().nth(index).cloned() else {
+                    return "select an entry first".to_string();
+                };
+                match &entry.image {
+                    Some(image) => {
+                        let directory = clipboard_path()
+                            .parent()
+                            .map(|parent| parent.join("clipboard-images"))
+                            .unwrap_or_default();
+                        let dib = match std::fs::read(directory.join(&image.file)) {
+                            Ok(bytes) => bytes,
+                            Err(err) => return format!("cannot read the picture: {err}"),
+                        };
+                        let png = image
+                            .png
+                            .as_ref()
+                            .and_then(|name| std::fs::read(directory.join(name)).ok());
+                        match zed_win::clipboard::write_image(&dib, png.as_deref()) {
+                            Ok(()) => "copied the picture".to_string(),
+                            Err(err) => format!("cannot copy: {err}"),
+                        }
+                    }
+                    None => match zed_win::clipboard::write_text(&entry.text) {
+                        Ok(()) => "copied".to_string(),
+                        Err(err) => format!("cannot copy: {err}"),
+                    },
                 }
             }
             0 if button == 1 => {
@@ -924,8 +971,7 @@ fn clipboard_list(limit: Option<&String>) -> i32 {
         clipboard_path().display()
     );
     for (index, entry) in history.iter().take(limit).enumerate() {
-        let preview: String = entry.text.chars().take(72).collect();
-        let preview = preview.replace('\n', " ");
+        let preview = entry.label(72);
         out!(
             "{:>3} {}{}",
             index + 1,
@@ -996,20 +1042,47 @@ fn clipboard_smoke(wait_ms: Option<&String>) -> i32 {
             == Some(expected)
         && zed_win::clipboard::read_text().as_deref() == Some(expected);
 
+    // Third: a picture is captured and stored beside the history.
+    let image_ok = zed_win::clipboard::write_image(&smoke_dib(), None).is_ok()
+        && tray
+            .run_for(Duration::from_millis(200))
+            .iter()
+            .any(|event| matches!(event, TrayEvent::Clipboard))
+        && record_clipboard(&mut history, false, &rules).is_some()
+        && history
+            .iter()
+            .next()
+            .is_some_and(|entry| entry.image.is_some());
+
     out!("listener event: {saw_update}");
     out!("history captured: {}", captured.is_some());
     out!("auto-clean: {auto_cleaned}");
+    out!("image captured: {image_ok}");
     out!(
         "newest entry: {:?}",
         history.iter().next().map(|e| e.text.as_str())
     );
-    if saw_update && captured.is_some() && auto_cleaned {
+    if saw_update && captured.is_some() && auto_cleaned && image_ok {
         out!("clipboard smoke: ok");
         0
     } else {
         elog!("clipboard smoke: failed");
         1
     }
+}
+
+/// A 2x2 24-bit `CF_DIB`, enough to prove the image path without a picture.
+fn smoke_dib() -> Vec<u8> {
+    let mut dib = Vec::new();
+    dib.extend_from_slice(&40u32.to_le_bytes());
+    dib.extend_from_slice(&2i32.to_le_bytes());
+    dib.extend_from_slice(&2i32.to_le_bytes());
+    dib.extend_from_slice(&1u16.to_le_bytes());
+    dib.extend_from_slice(&24u16.to_le_bytes());
+    dib.extend_from_slice(&0u32.to_le_bytes());
+    dib.extend_from_slice(&16u32.to_le_bytes());
+    dib.resize(40 + 16, 0);
+    dib
 }
 
 fn layout_options(settings: &Settings) -> zed_layout::Options {

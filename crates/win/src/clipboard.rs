@@ -12,12 +12,122 @@ use windows::Win32::System::DataExchange::{
     GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW, RemoveClipboardFormatListener, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
 
 use crate::{Error, Result};
 
 /// `CF_UNICODETEXT`; the constant is not in this feature set on windows 0.58.
 const CF_UNICODETEXT: u32 = 13;
+/// `CF_DIB`: a `BITMAPINFOHEADER` followed by the pixels.
+const CF_DIB: u32 = 8;
+
+/// A picture from the clipboard, in the two formats worth keeping.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardImage {
+    /// Raw `CF_DIB` bytes, exactly as another application would expect them.
+    pub dib: Vec<u8>,
+    /// The same picture as PNG, when the source offered it.
+    pub png: Option<Vec<u8>>,
+    pub width: u32,
+    pub height: u32,
+}
+
+fn png_format() -> u32 {
+    // SAFETY: registering a format name is a pure lookup.
+    unsafe { RegisterClipboardFormatW(windows::core::w!("PNG")) }
+}
+
+/// Copy every byte of one clipboard format.
+fn read_format(format: u32) -> Option<Vec<u8>> {
+    // SAFETY: the handle is borrowed from the clipboard, which stays open for
+    // the call; the buffer is copied before unlocking.
+    unsafe {
+        let handle = GetClipboardData(format).ok()?;
+        let global = HGLOBAL(handle.0);
+        let size = GlobalSize(global);
+        if size == 0 {
+            return None;
+        }
+        let pointer = GlobalLock(global) as *const u8;
+        if pointer.is_null() {
+            return None;
+        }
+        let bytes = std::slice::from_raw_parts(pointer, size).to_vec();
+        let _ = GlobalUnlock(global);
+        Some(bytes)
+    }
+}
+
+/// The picture on the clipboard, if there is one.
+pub fn read_image() -> Option<ClipboardImage> {
+    open()?;
+    // SAFETY: reading formats while the clipboard is open; closed below.
+    let (dib, png) = unsafe {
+        let dib = read_format(CF_DIB);
+        let png = read_format(png_format()).filter(|bytes| !bytes.is_empty());
+        let _ = CloseClipboard();
+        (dib, png)
+    };
+    let result = dib?;
+
+    // BITMAPINFOHEADER: biSize, biWidth, biHeight as little-endian i32.
+    if result.len() < 16 {
+        return None;
+    }
+    let width = i32::from_le_bytes(result[4..8].try_into().ok()?) as i64;
+    let height = i32::from_le_bytes(result[8..12].try_into().ok()?) as i64;
+    if width <= 0 || height == 0 {
+        return None;
+    }
+    Some(ClipboardImage {
+        dib: result,
+        png,
+        width: width as u32,
+        height: height.unsigned_abs() as u32,
+    })
+}
+
+/// Put a picture on the clipboard, in `CF_DIB` and optionally as PNG.
+pub fn write_image(dib: &[u8], png: Option<&[u8]>) -> Result<()> {
+    let format = png_format();
+    if open().is_none() {
+        return Err(Error::Unavailable("clipboard"));
+    }
+
+    // SAFETY: every block is handed to the clipboard on success, or freed.
+    unsafe {
+        let replaced = (|| {
+            EmptyClipboard().map_err(Error::Win)?;
+            let dib_block = copy_block(dib)?;
+            SetClipboardData(CF_DIB, HANDLE(dib_block.0)).map_err(Error::Win)?;
+            if let (Some(png), true) = (png, format != 0) {
+                let png_block = copy_block(png)?;
+                SetClipboardData(format, HANDLE(png_block.0)).map_err(Error::Win)?;
+            }
+            Ok::<_, Error>(())
+        })();
+        let _ = CloseClipboard();
+        replaced
+    }
+}
+
+/// A `GMEM_MOVEABLE` copy of `bytes`, ready for `SetClipboardData`.
+unsafe fn copy_block(bytes: &[u8]) -> Result<HGLOBAL> {
+    // SAFETY: as documented by the caller.
+    unsafe {
+        let global = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).map_err(Error::Win)?;
+        let pointer = GlobalLock(global) as *mut u8;
+        if pointer.is_null() {
+            let _ = GlobalFree(global);
+            return Err(Error::Unavailable("clipboard buffer"));
+        }
+        pointer.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+        let _ = GlobalUnlock(global);
+        Ok(global)
+    }
+}
 
 /// True when the clipboard is marked as not-for-history by its owner.
 pub fn viewer_ignored() -> bool {
@@ -171,6 +281,52 @@ mod tests {
         let sample = "zed — ünïcode ✓ 日本語";
         write_when_free(sample);
         assert_eq!(read_when_ready(), sample);
+    }
+
+    /// A 2x2 24-bit `CF_DIB`: header plus padded pixel rows.
+    fn test_dib() -> Vec<u8> {
+        let mut dib = Vec::new();
+        dib.extend_from_slice(&40u32.to_le_bytes()); // biSize
+        dib.extend_from_slice(&2i32.to_le_bytes()); // biWidth
+        dib.extend_from_slice(&2i32.to_le_bytes()); // biHeight
+        dib.extend_from_slice(&1u16.to_le_bytes()); // biPlanes
+        dib.extend_from_slice(&24u16.to_le_bytes()); // biBitCount
+        dib.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+        dib.extend_from_slice(&16u32.to_le_bytes()); // biSizeImage
+        dib.resize(40 + 16, 0); // two rows of 8 bytes (4 pixels + padding)
+        dib
+    }
+
+    #[test]
+    fn an_image_round_trips_with_its_size() {
+        let _guard = exclusive();
+        let dib = test_dib();
+        write_when_free_image(&dib);
+
+        let image = read_when_ready_image();
+        assert_eq!(image.width, 2);
+        assert_eq!(image.height, 2);
+        assert_eq!(image.dib, dib);
+    }
+
+    fn write_when_free_image(dib: &[u8]) {
+        for _ in 0..40 {
+            if write_image(dib, None).is_ok() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("clipboard stayed busy for an image write");
+    }
+
+    fn read_when_ready_image() -> ClipboardImage {
+        for _ in 0..40 {
+            if let Some(image) = read_image() {
+                return image;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("clipboard never exposed an image");
     }
 
     #[test]

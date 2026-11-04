@@ -41,6 +41,9 @@
 - 18:29 — zed-clipboard: set_pinned, remove and matching (newest-first index search) with tests.
 - 18:31 — zed-urlcleaner: LinkParts splits a link into host, raw parameters and fragment, and rebuilds it without any chosen parameter.
 - 18:31 — New panel section 'This link': shows the link on the clipboard with every parameter, marks the ones the current rules would strip, and offers Strip (rewrite the clipboard without the selected one) and Always strip (add a host|name rule).
+- 18:47 — Clipboard images: copied pictures are stored as raw CF_DIB bytes (plus PNG when the source offers one) under clipboard-images/, deduped by content hash, listed as [image WxH - MB], and Copy puts the picture back on the clipboard.
+- 18:47 — zed-win: CF_DIB and PNG reading with size from the bitmap header, and writing both formats back; tested with a 2x2 DIB round trip.
+- 18:47 — Image payload files are deleted with their entry (remove, clear, eviction).
 
 ## Changed
 
@@ -60,6 +63,7 @@
 - 18:18 — Fixed while testing the panel: WM_COMMAND is sent synchronously by controls, so handling it in the message loop never fired; the window proc now queues commands and the loop drains them.
 - 18:29 — Panel supports up to four buttons per section and notifies the model when the text field changes; the list refreshes without clearing what was typed.
 - 18:31 — Panel calls section_changed on open and on every switch, so 'This link' always reflects the current clipboard.
+- 18:47 — Fixed: sanitize dropped image entries because their text is empty, and the dedupe pass collapsed all pictures into one; images are kept and keyed by hash.
 
 ## Decided
 
@@ -112,6 +116,8 @@
 - 18:29 — cargo xtask all: 104 tests, exit 0.
 - 18:31 — Verified with a YouTube link: rows showed + v / - si / + t / - utm_source; Strip removed si from the clipboard itself (re-read: v, t, utm_source); Always strip reported 'will strip si on www.youtube.com'.
 - 18:31 — cargo xtask all: 107 tests, exit 0.
+- 18:47 — Real copy of a 64x48 bitmap from PowerShell was captured by the tray (18 entries, file on disk); the panel listed [image 64x48 - 0.0 MB] and Copy restored it (Clipboard.ContainsImage true, 64x48). --clipboard-smoke reports image captured: true.
+- 18:47 — cargo xtask all: 111 tests, exit 0.
 
 ## Open
 
