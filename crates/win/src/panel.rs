@@ -54,6 +54,10 @@ pub trait PanelModel {
     fn text_changed(&mut self, section: usize, text: &str) {
         let _ = (section, text);
     }
+    /// A different section became active; reload anything that section shows.
+    fn section_changed(&mut self, section: usize) {
+        let _ = section;
+    }
 }
 
 pub const MAX_BUTTONS: usize = 4;
@@ -96,6 +100,8 @@ struct Panel {
 /// Run the panel on this thread until the window closes.
 pub fn run(model: &mut impl PanelModel) -> Result<()> {
     let mut panel = Panel::create(model)?;
+    // The opening section gets the same reload hook a switch would get.
+    model.section_changed(panel.section);
     panel.layout();
     panel.refresh(model, true);
     // SAFETY: showing our own window.
@@ -383,6 +389,7 @@ impl Panel {
         {
             self.section = index as usize;
             model.selected(self.section, None);
+            model.section_changed(self.section);
             self.refresh(model, true);
         } else if let Some(button) = id
             .checked_sub(ID_BUTTON)

@@ -347,6 +347,103 @@ pub fn parameter_name(text: &str) -> Option<String> {
     Some(value)
 }
 
+/// One `name=value` pair of a link, as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Param {
+    pub raw: String,
+    pub name: String,
+}
+
+impl Param {
+    /// The value after `=`, or empty for a bare flag.
+    pub fn value(&self) -> &str {
+        self.raw.split_once('=').map_or("", |(_, value)| value)
+    }
+}
+
+/// A link split into the parts the per-link picker shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkParts {
+    /// Everything before `?`, verbatim.
+    pub prefix: String,
+    pub host: String,
+    pub params: Vec<Param>,
+    /// From `#` to the end, verbatim.
+    pub fragment: String,
+}
+
+impl LinkParts {
+    pub fn parse(text: &str) -> Option<Self> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
+            return None;
+        }
+        let (scheme, rest) = trimmed.split_once("://")?;
+        if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+            return None;
+        }
+        let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let host = host_of(&rest[..authority_end])?;
+
+        let fragment_start = trimmed.find('#').unwrap_or(trimmed.len());
+        let fragment = trimmed[fragment_start..].to_string();
+        let before_fragment = &trimmed[..fragment_start];
+
+        let Some(query_start) = before_fragment.find('?') else {
+            return Some(Self {
+                prefix: before_fragment.to_string(),
+                host,
+                params: Vec::new(),
+                fragment,
+            });
+        };
+
+        let params = before_fragment[query_start + 1..]
+            .split('&')
+            .filter(|pair| !pair.is_empty())
+            .map(|pair| Param {
+                raw: pair.to_string(),
+                name: decoded_name(pair),
+            })
+            .collect();
+
+        Some(Self {
+            prefix: trimmed[..query_start].to_string(),
+            host,
+            params,
+            fragment,
+        })
+    }
+
+    /// The link without one parameter, in the original order.
+    pub fn without(&self, index: usize) -> String {
+        let kept: Vec<&str> = self
+            .params
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| *position != index)
+            .map(|(_, param)| param.raw.as_str())
+            .collect();
+        rebuild(&self.prefix, &kept, &self.fragment)
+    }
+
+    /// The link as written.
+    pub fn text(&self) -> String {
+        let kept: Vec<&str> = self.params.iter().map(|param| param.raw.as_str()).collect();
+        rebuild(&self.prefix, &kept, &self.fragment)
+    }
+}
+
+fn rebuild(prefix: &str, kept: &[&str], fragment: &str) -> String {
+    let mut url = String::from(prefix);
+    if !kept.is_empty() {
+        url.push('?');
+        url.push_str(&kept.join("&"));
+    }
+    url.push_str(fragment);
+    url
+}
+
 /// A cleaned link and what was taken out of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cleaned {
@@ -732,6 +829,52 @@ mod tests {
         let youtube = groups.iter().find(|g| g.site == "youtube.com").unwrap();
         let si = youtube.entries.iter().find(|e| e.name == "si").unwrap();
         assert!(si.built_in && !si.enabled);
+    }
+
+    #[test]
+    fn link_parts_expose_every_parameter() {
+        let parts =
+            LinkParts::parse("https://www.youtube.com/watch?v=abc&si=share&t=30#x").unwrap();
+        assert_eq!(parts.host, "www.youtube.com");
+        assert_eq!(parts.prefix, "https://www.youtube.com/watch");
+        assert_eq!(
+            parts
+                .params
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>(),
+            ["v", "si", "t"]
+        );
+        assert_eq!(parts.params[0].value(), "abc");
+        assert_eq!(parts.fragment, "#x");
+        assert_eq!(
+            parts.text(),
+            "https://www.youtube.com/watch?v=abc&si=share&t=30#x"
+        );
+    }
+
+    #[test]
+    fn link_parts_drop_one_parameter_and_keep_the_rest() {
+        let parts = LinkParts::parse("https://x.com/a?keep=1&s=2&t=3").unwrap();
+        assert_eq!(parts.without(1), "https://x.com/a?keep=1&t=3");
+        assert_eq!(parts.without(0), "https://x.com/a?s=2&t=3");
+        assert_eq!(
+            LinkParts::parse("https://x.com/a?only=1")
+                .unwrap()
+                .without(0),
+            "https://x.com/a"
+        );
+    }
+
+    #[test]
+    fn link_parts_handle_links_without_a_query_or_a_scheme() {
+        let plain = LinkParts::parse("https://example.com/path").unwrap();
+        assert!(plain.params.is_empty());
+        assert_eq!(plain.without(0), "https://example.com/path");
+        assert_eq!(plain.text(), "https://example.com/path");
+
+        assert!(LinkParts::parse("not a link").is_none());
+        assert!(LinkParts::parse("ftp://example.com/?a=1").is_none());
     }
 
     #[test]

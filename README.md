@@ -85,7 +85,7 @@ cargo xtask all          # fmt check, clippy -D warnings, tests, selftest, audit
 cargo xtask test         # workspace tests in the sandbox
 cargo xtask selftest     # catalog + settings + screen + execution-state probes
 cargo xtask tray-smoke   # create the tray for ~1.5s and remove it (visible)
-zed --ui [0|1|2]          # open the panel: clipboard, links, layout
+zed --ui [0|1|2|3]        # panel: clipboard, links, this link, layout
 zed --layout-smoke        # place our own window through every action (visible)
 zed --hotkeys             # print the layout shortcut table
 cargo xtask audit        # fail on elevation / system-directory references

@@ -41,7 +41,7 @@ USAGE:
     zed --clipboard-clear    drop every unpinned entry
     zed --clipboard-smoke    copy a marker ourselves and prove the listener saw it
     zed --clean URL [--strip a,b]   strip tracking parameters from a link
-    zed --ui [0|1|2]        open the panel on clipboard, links or layout
+    zed --ui [0|1|2|3]     panel: clipboard, links, this link, layout
     zed --rules              list the cleaning rules (built-in and yours)
     zed --rules-add TOKEN    add a name globally, or host|name for one site
     zed --rules-disable TOKEN   switch a built-in name (or |utm_*) off
@@ -49,7 +49,7 @@ USAGE:
     zed --rules-reset        drop every rule you added or changed
     zed --clean-clipboard    clean the link currently on the clipboard, in place
     zed --clean URL [--strip a,b]   strip tracking parameters from a link
-    zed --ui [0|1|2]        open the panel on clipboard, links or layout
+    zed --ui [0|1|2|3]     panel: clipboard, links, this link, layout
     zed --rules              list the cleaning rules (built-in and yours)
     zed --rules-add TOKEN    add a name globally, or host|name for one site
     zed --rules-disable TOKEN   switch a built-in name (or |utm_*) off
@@ -480,6 +480,8 @@ struct PanelUi {
     clipboard_query: String,
     /// Indices into `history` that the current filter shows, newest first.
     clipboard_rows: Vec<usize>,
+    /// The link currently on the clipboard, split for the per-link picker.
+    link: Option<zed_urlcleaner::LinkParts>,
     start_section: usize,
 }
 
@@ -490,7 +492,7 @@ struct LinkRow {
     enabled: bool,
 }
 
-const PANEL_SECTIONS: [&str; 3] = ["Clipboard", "Links", "Layout"];
+const PANEL_SECTIONS: [&str; 4] = ["Clipboard", "Links", "This link", "Layout"];
 const GAP_PRESETS: [f64; 6] = [0.0, 8.0, 16.0, 32.0, 64.0, 128.0];
 
 impl PanelUi {
@@ -509,11 +511,17 @@ impl PanelUi {
             link_rows: Vec::new(),
             clipboard_query: String::new(),
             clipboard_rows: Vec::new(),
+            link: None,
             start_section: 0,
         };
         panel.rebuild_links();
         panel.rebuild_clipboard();
         panel
+    }
+
+    fn reload_link(&mut self) {
+        self.link = zed_win::clipboard::read_text()
+            .and_then(|text| zed_urlcleaner::LinkParts::parse(&text));
     }
 
     fn rebuild_clipboard(&mut self) {
@@ -604,6 +612,32 @@ impl zed_win::PanelModel for PanelUi {
                     )
                 })
                 .collect(),
+            2 => match &self.link {
+                None => vec!["the clipboard holds no link".to_string()],
+                Some(parts) => {
+                    if parts.params.is_empty() {
+                        return vec![format!("{} (no parameters)", parts.host)];
+                    }
+                    parts
+                        .params
+                        .iter()
+                        .map(|param| {
+                            let stripped = zed_urlcleaner::is_tracking_with(
+                                &param.name,
+                                &parts.host,
+                                &self.rules,
+                            );
+                            format!(
+                                "{} {:<20} {:<24} {}",
+                                if stripped { "-" } else { "+" },
+                                param.name,
+                                param.value(),
+                                if stripped { "will be stripped" } else { "kept" }
+                            )
+                        })
+                        .collect()
+                }
+            },
             _ => {
                 let layout = &self.settings.window_layout;
                 vec![
@@ -635,12 +669,19 @@ impl zed_win::PanelModel for PanelUi {
         match section {
             0 => vec!["Copy", "Pin", "Delete", "Clear"],
             1 => vec!["Add", "Toggle"],
+            2 => vec!["Strip", "Always strip"],
             _ => vec!["Change", "Reset"],
         }
     }
 
     fn needs_text(&self, section: usize) -> bool {
         section <= 1
+    }
+
+    fn section_changed(&mut self, section: usize) {
+        if section == 2 {
+            self.reload_link();
+        }
     }
 
     fn text_hint(&self, section: usize) -> &'static str {
@@ -711,6 +752,43 @@ impl zed_win::PanelModel for PanelUi {
                 self.rebuild_links();
                 self.save_settings();
                 format!("added {name}")
+            }
+            2 if button == 0 => {
+                let Some(parts) = &self.link else {
+                    return "the clipboard holds no link".to_string();
+                };
+                let Some(index) = selected else {
+                    return "select a parameter first".to_string();
+                };
+                let Some(param) = parts.params.get(index) else {
+                    return "select a parameter first".to_string();
+                };
+                let name = param.name.clone();
+                let stripped = parts.without(index);
+                match zed_win::clipboard::write_text(&stripped) {
+                    Ok(()) => {
+                        self.reload_link();
+                        format!("stripped {name} from the link")
+                    }
+                    Err(err) => format!("cannot rewrite the clipboard: {err}"),
+                }
+            }
+            2 => {
+                let Some(parts) = &self.link else {
+                    return "the clipboard holds no link".to_string();
+                };
+                let Some(index) = selected else {
+                    return "select a parameter first".to_string();
+                };
+                let Some(param) = parts.params.get(index) else {
+                    return "select a parameter first".to_string();
+                };
+                let (host, name) = (parts.host.clone(), param.name.clone());
+                self.rules.add(&host, &name);
+                self.rebuild_links();
+                self.save_settings();
+                self.reload_link();
+                format!("will strip {name} on {host}")
             }
             1 => {
                 let Some(row) = selected.and_then(|index| self.link_rows.get(index)) else {

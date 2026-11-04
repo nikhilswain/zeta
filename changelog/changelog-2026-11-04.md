@@ -39,6 +39,8 @@
 - 18:18 — Panel actions: copy an entry back to the clipboard, clear history, add or toggle a URL rule, cycle gaps/margin, toggle side-cycle and auto-clean, reset layout defaults. Every change is saved immediately.
 - 18:29 — Clipboard panel: search box filters entries as you type, plus Pin/Unpin, Delete one entry and Clear (pinned entries survive).
 - 18:29 — zed-clipboard: set_pinned, remove and matching (newest-first index search) with tests.
+- 18:31 — zed-urlcleaner: LinkParts splits a link into host, raw parameters and fragment, and rebuilds it without any chosen parameter.
+- 18:31 — New panel section 'This link': shows the link on the clipboard with every parameter, marks the ones the current rules would strip, and offers Strip (rewrite the clipboard without the selected one) and Always strip (add a host|name rule).
 
 ## Changed
 
@@ -57,6 +59,7 @@
 - 18:18 — The tray spawns the panel with CREATE_NO_WINDOW and focuses an already-open one instead of stacking windows.
 - 18:18 — Fixed while testing the panel: WM_COMMAND is sent synchronously by controls, so handling it in the message loop never fired; the window proc now queues commands and the loop drains them.
 - 18:29 — Panel supports up to four buttons per section and notifies the model when the text field changes; the list refreshes without clearing what was typed.
+- 18:31 — Panel calls section_changed on open and on every switch, so 'This link' always reflects the current clipboard.
 
 ## Decided
 
@@ -107,6 +110,8 @@
 - 18:18 — cargo xtask all: 103 tests, audit 45 files, exit 0.
 - 18:29 — Verified by simulated input: typing 'youtube' filtered 17 entries to 4, Pin marked the row and reported 'pinned', Delete removed the row and reported 'deleted'.
 - 18:29 — cargo xtask all: 104 tests, exit 0.
+- 18:31 — Verified with a YouTube link: rows showed + v / - si / + t / - utm_source; Strip removed si from the clipboard itself (re-read: v, t, utm_source); Always strip reported 'will strip si on www.youtube.com'.
+- 18:31 — cargo xtask all: 107 tests, exit 0.
 
 ## Open
 
