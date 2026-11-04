@@ -62,6 +62,7 @@
 - 20:15 — zed_win::touchpad_scroll_direction() reads the Windows value; nothing writes it.
 - 20:29 — Panel touchpad row now flips the Windows setting instead of only linking to it: reads HKCU PrecisionTouchpad ScrollDirection, writes the opposite, and reports 'reversed (was standard)'.
 - 20:29 — zed_win::set_touchpad_scroll_direction writes the same DWORD the Settings app writes; the row reads the value first so it always flips from the real state.
+- 20:36 — Layout rows are pinned by a test that asserts each index still holds its label, so a reordered row fails instead of doing the wrong thing.
 
 ## Changed
 
@@ -89,6 +90,7 @@
 - 19:38 — Fixed: panel button clicks were only handled when another message happened to arrive, because commands are queued during GetMessage; the window proc now posts a wake-up so the loop drains them immediately.
 - 19:38 — Fixed: linear scrolling turned precision-touchpad deltas (1-60) into a full 120 notch; it now only normalises real notches, so touchpads pass through untouched.
 - 19:55 — Fixed: tools/env.ps1 forced ZED_DATA_DIR at the repo sandbox, so normal runs read test fixtures (where the hook was left disabled) instead of %LOCALAPPDATA%\zed. Real state is now the default; -Sandbox is opt-in.
+- 20:36 — Fixed: the Change handler was mapped one row behind the list, so selecting touchpad opened Settings and only the 'zed running' row flipped the setting. Rows are now addressed by named constants.
 
 ## Decided
 
@@ -157,6 +159,7 @@
 - 20:04 — Probe verified both ways: no input -> 0 events with the touchpad explanation; one synthetic notch -> 1 event, delta -120, decision logged.
 - 20:15 — Verified: the row reads 'Windows: standard' on this machine, matching the unchecked Windows setting.
 - 20:29 — Verified: registry 0x0 -> 0x1 through the panel, label flipped to 'Windows: reversed', status reported the previous value; second press restored 0x0.
+- 20:36 — Verified from the live panel: row 14 (touchpad) flips 0x0 -> 0x1 with status 'reversed (was standard)', row 13 (zed running) now reports instead of flipping, and a second press restored 0x0.
 
 ## Open
 

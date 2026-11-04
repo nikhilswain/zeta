@@ -612,6 +612,26 @@ struct LinkRow {
 }
 
 const PANEL_SECTIONS: [&str; 4] = ["Clipboard", "Links", "This link", "Layout"];
+
+// Layout rows, in display order. Named so the Change handler cannot drift from
+// the list; `rows(3)` asserts the count in debug builds.
+const ROW_WINDOW_GAP: usize = 0;
+const ROW_SCREEN_GAP: usize = 1;
+const ROW_MARGIN: usize = 2;
+const ROW_SIDE_CYCLE: usize = 3;
+const ROW_AUTO_CLEAN: usize = 4;
+const ROW_SCROLL_HOOK: usize = 5;
+const ROW_INVERT_V: usize = 6;
+const ROW_INVERT_H: usize = 7;
+const ROW_LINEAR: usize = 8;
+const ROW_SMOOTH: usize = 9;
+const ROW_H_MODIFIER: usize = 10;
+const ROW_FRAMES: usize = 11;
+const ROW_EXCLUDED: usize = 12;
+const ROW_ZED_RUNNING: usize = 13;
+const ROW_TOUCHPAD: usize = 14;
+const ROW_TOUCHPAD_LINK: usize = 15;
+const LAYOUT_ROWS: usize = 16;
 const GAP_PRESETS: [f64; 6] = [0.0, 8.0, 16.0, 32.0, 64.0, 128.0];
 
 impl PanelUi {
@@ -753,7 +773,7 @@ impl zed_win::PanelModel for PanelUi {
             },
             _ => {
                 let layout = &self.settings.window_layout;
-                vec![
+                let rows = vec![
                     format!("window gap      {:.0} px", layout.window_gap),
                     format!("screen gap      {:.0} px", layout.screen_gap),
                     format!("margin          {:.0} %", layout.margin_percent),
@@ -853,7 +873,9 @@ impl zed_win::PanelModel for PanelUi {
                         }
                     ),
                     "open touchpad settings".to_string(),
-                ]
+                ];
+                debug_assert_eq!(rows.len(), LAYOUT_ROWS, "layout rows drifted");
+                rows
             }
         }
     }
@@ -1087,30 +1109,32 @@ impl zed_win::PanelModel for PanelUi {
                 };
                 let mut layout = self.settings.window_layout.clone();
                 match index {
-                    0 => layout.window_gap = next_gap(layout.window_gap),
-                    1 => layout.screen_gap = next_gap(layout.screen_gap),
-                    2 => {
+                    ROW_WINDOW_GAP => layout.window_gap = next_gap(layout.window_gap),
+                    ROW_SCREEN_GAP => layout.screen_gap = next_gap(layout.screen_gap),
+                    ROW_MARGIN => {
                         layout.margin_percent = if layout.margin_percent >= 20.0 {
                             0.0
                         } else {
                             layout.margin_percent + 5.0
                         }
                     }
-                    3 => layout.side_repeat_cycles_thirds = !layout.side_repeat_cycles_thirds,
-                    4 => {
+                    ROW_SIDE_CYCLE => {
+                        layout.side_repeat_cycles_thirds = !layout.side_repeat_cycles_thirds
+                    }
+                    ROW_AUTO_CLEAN => {
                         self.settings.url_cleaner.auto_clean = !self.settings.url_cleaner.auto_clean
                     }
-                    5 => self.settings.scroll.enabled = !self.settings.scroll.enabled,
-                    6 => {
+                    ROW_SCROLL_HOOK => self.settings.scroll.enabled = !self.settings.scroll.enabled,
+                    ROW_INVERT_V => {
                         self.settings.scroll.invert_vertical = !self.settings.scroll.invert_vertical
                     }
-                    7 => {
+                    ROW_INVERT_H => {
                         self.settings.scroll.invert_horizontal =
                             !self.settings.scroll.invert_horizontal
                     }
-                    8 => self.settings.scroll.linear = !self.settings.scroll.linear,
-                    9 => self.settings.scroll.smooth = !self.settings.scroll.smooth,
-                    10 => {
+                    ROW_LINEAR => self.settings.scroll.linear = !self.settings.scroll.linear,
+                    ROW_SMOOTH => self.settings.scroll.smooth = !self.settings.scroll.smooth,
+                    ROW_H_MODIFIER => {
                         self.settings.scroll.horizontal_modifier =
                             match self.settings.scroll.horizontal_modifier.as_str() {
                                 "" => "ctrl".to_string(),
@@ -1120,7 +1144,7 @@ impl zed_win::PanelModel for PanelUi {
                                 _ => String::new(),
                             }
                     }
-                    11 => {
+                    ROW_FRAMES => {
                         self.settings.scroll.frames_per_notch =
                             match self.settings.scroll.frames_per_notch {
                                 2 => 4,
@@ -1131,7 +1155,7 @@ impl zed_win::PanelModel for PanelUi {
                                 _ => 2,
                             }
                     }
-                    13 => {
+                    ROW_TOUCHPAD => {
                         let Some(current) = zed_win::touchpad_scroll_direction() else {
                             return "Windows has no touchpad setting to change".to_string();
                         };
@@ -1145,10 +1169,18 @@ impl zed_win::PanelModel for PanelUi {
                             Err(err) => format!("cannot change the touchpad setting: {err}"),
                         };
                     }
-                    14 => return open_touchpad_settings(),
-                    _ => {
+                    ROW_TOUCHPAD_LINK => return open_touchpad_settings(),
+                    ROW_ZED_RUNNING => {
+                        return if zed_win::tray_running() {
+                            "zed is running; its hook follows these settings".to_string()
+                        } else {
+                            "press Start zed".to_string()
+                        };
+                    }
+                    ROW_EXCLUDED => {
                         return "type an app name, then Exclude".to_string();
                     }
+                    _ => return "no action for this row".to_string(),
                 }
                 self.settings.window_layout = layout;
                 if let Err(err) = self.store.save(&self.settings) {
@@ -1890,6 +1922,41 @@ fn tray_main() -> i32 {
 
 #[cfg(test)]
 mod tests {
+    /// The Change handler addresses rows by constant; if a row moves, the wrong
+    /// control is pressed. This pins label to index.
+    #[test]
+    fn layout_rows_match_their_constants() {
+        use zed_win::PanelModel as _;
+        let panel = PanelUi::load();
+        let rows = panel.rows(3);
+        assert_eq!(rows.len(), LAYOUT_ROWS);
+        let expected = [
+            (ROW_WINDOW_GAP, "window gap"),
+            (ROW_SCREEN_GAP, "screen gap"),
+            (ROW_MARGIN, "margin"),
+            (ROW_SIDE_CYCLE, "side cycle"),
+            (ROW_AUTO_CLEAN, "auto clean"),
+            (ROW_SCROLL_HOOK, "scroll hook"),
+            (ROW_INVERT_V, "  invert v"),
+            (ROW_INVERT_H, "  invert h"),
+            (ROW_LINEAR, "  linear"),
+            (ROW_SMOOTH, "  smooth"),
+            (ROW_H_MODIFIER, "  h modifier"),
+            (ROW_FRAMES, "  frames"),
+            (ROW_EXCLUDED, "  excluded"),
+            (ROW_ZED_RUNNING, "zed running"),
+            (ROW_TOUCHPAD, "touchpad"),
+            (ROW_TOUCHPAD_LINK, "open touchpad settings"),
+        ];
+        for (index, label) in expected {
+            assert!(
+                rows[index].starts_with(label),
+                "row {index} is {:?}, expected it to start with {label:?}",
+                rows[index]
+            );
+        }
+    }
+
     use super::*;
 
     #[test]
