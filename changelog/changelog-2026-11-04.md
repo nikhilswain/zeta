@@ -56,6 +56,8 @@
 - 19:55 — zed --scroll-probe [SECS]: installs the hook and logs every wheel event with app, axis, delta and decision, so 'does my input reach the hook' is answerable without guessing.
 - 19:57 — Panel Layout is now self-sufficient: a 'zed running' row, a Start zed button that launches the tray without a console window, and scroll-row changes that say 'saved - press Start zed to apply' when nothing is running.
 - 19:57 — zed-win::tray_running() probes the named mutex without taking it, so the panel can report whether a tray is running without blocking one from starting.
+- 20:04 — Probe now counts events: 'probe finished: 0 wheel event(s) seen' plus the reason and the Windows Settings path, so an empty result explains itself.
+- 20:04 — Panel Layout gains a touchpad row; Change on it opens ms-settings:devices-touchpad through zed_win::open_settings.
 
 ## Changed
 
@@ -97,6 +99,7 @@
 - 17:13 — Placement targets are the foreground window only, never our own process, never hidden or non-resizable windows; every write is SWP_NOACTIVATE|SWP_NOZORDER so a placement cannot raise or reorder someone else's window.
 - 17:13 — The frame journal restores the pre-placement frame; a repeated side key crosses displays (or cycles sizes when enabled), matching upstream's repeat rules.
 - 18:18 — egui/eframe was rejected: winit pulls parking_lot_core with raw-dylib, which needs mingw binutils this toolchain does not have.
+- 20:04 — Determined from the user's own probe run: precision touchpad scrolling produced zero wheel events, so WH_MOUSE_LL cannot see or invert it. The wheel hook covers physical wheels only; touchpad direction stays a Windows setting.
 
 ## Verified
 
@@ -147,6 +150,7 @@
 - 19:55 — cargo xtask all: 123 tests, exit 0.
 - 19:57 — Verified from the panel alone: Start zed spawned the tray (1 -> 2 processes), the row flipped to 'yes', toggling scroll hook saved and the tray installed the hook on its next tick.
 - 19:57 — cargo xtask all: 123 tests, exit 0.
+- 20:04 — Probe verified both ways: no input -> 0 events with the touchpad explanation; one synthetic notch -> 1 event, delta -120, decision logged.
 
 ## Open
 

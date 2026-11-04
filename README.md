@@ -92,6 +92,10 @@ cargo xtask audit        # fail on elevation / system-directory references
 cargo xtask gen          # regenerate the feature enum and Windows scope listing
 ```
 
+Note on scrolling: the wheel hook sees physical mouse wheels and injected wheel
+input. Windows delivers precision-touchpad scrolling to the target window without
+a low-level mouse event, so touchpad direction is a Windows setting, not this app's.
+
 ## What to read first
 
 1. **[00-executive-summary.md](analysis/00-executive-summary.md)** — the shape of

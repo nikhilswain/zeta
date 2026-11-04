@@ -294,14 +294,31 @@ fn scroll_probe(seconds: Option<&String>) -> i32 {
     out!("hook installed; scroll now for {seconds}s (touchpad or wheel)");
     out!("  columns: app | axis | delta | decision");
 
+    let baseline = hook.event_count();
     let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
     while std::time::Instant::now() < deadline {
         // Keep this thread's queue moving; the hook has its own.
         std::thread::sleep(Duration::from_millis(50));
     }
+    let seen = hook.event_count() - baseline;
     drop(hook);
-    out!("probe finished");
+
+    out!("probe finished: {seen} wheel event(s) seen");
+    if seen == 0 {
+        out!("  no wheel events reached the hook.");
+        out!("  Precision touchpad scrolling is delivered by Windows to the target app,");
+        out!("  not as mouse input, so a low-level hook cannot see or change it.");
+        out!("  A physical mouse wheel is seen. For the touchpad, use the Windows setting:");
+        out!("    Settings > Bluetooth & devices > Touchpad > Scroll direction");
+    }
     0
+}
+
+fn open_touchpad_settings() -> String {
+    match zed_win::open_settings("ms-settings:devices-touchpad") {
+        Ok(()) => "opened Windows touchpad settings".to_string(),
+        Err(err) => format!("cannot open settings: {err}"),
+    }
 }
 
 fn scroll_preferences(settings: &Settings) -> zed_scroll::Preferences {
@@ -826,6 +843,7 @@ impl zed_win::PanelModel for PanelUi {
                             "no - press Start zed"
                         }
                     ),
+                    "touchpad       Windows setting (select and Change opens it)".to_string(),
                 ]
             }
         }
@@ -1104,6 +1122,7 @@ impl zed_win::PanelModel for PanelUi {
                                 _ => 2,
                             }
                     }
+                    13 => return open_touchpad_settings(),
                     _ => {
                         return "type an app name, then Exclude".to_string();
                     }

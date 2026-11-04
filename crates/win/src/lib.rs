@@ -27,6 +27,32 @@ pub use sys::{ScreenInfo, screen_info};
 pub use tray::{Tray, TrayEvent};
 pub use window::{Window, pump_once, show_text};
 
+/// Open a Windows settings page (or any URI) with the default handler.
+pub fn open_settings(uri: &str) -> Result<()> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let uri = windows::core::HSTRING::from(uri);
+    let operation = windows::core::w!("open");
+    // SAFETY: strings live for the call; the shell opens the URI for the user.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            operation,
+            &uri,
+            windows::core::PCWSTR::null(),
+            windows::core::PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecuteW returns a value above 32 on success.
+    if result.0 as usize <= 32 {
+        Err(Error::Unavailable("settings page"))
+    } else {
+        Ok(())
+    }
+}
+
 /// True when a tray instance is running. Unlike [`already_running`] this does
 /// not create or take the mutex, so a panel can ask without blocking a later
 /// tray from starting.

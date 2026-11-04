@@ -11,7 +11,7 @@
 //! * two consecutive emission failures stop emission until the settings change.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, mpsc};
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, LPARAM, LRESULT, WPARAM};
@@ -66,6 +66,8 @@ struct Shared {
     apps: Mutex<HashMap<u32, String>>,
     emission: Mutex<Emission>,
     debug: AtomicBool,
+    /// Wheel events the hook has seen, for the probe's "none seen" verdict.
+    events: AtomicU64,
 }
 
 static SHARED: LazyLock<Arc<Shared>> = LazyLock::new(|| {
@@ -75,6 +77,7 @@ static SHARED: LazyLock<Arc<Shared>> = LazyLock::new(|| {
         apps: Mutex::new(HashMap::new()),
         emission: Mutex::new(Emission::default()),
         debug: AtomicBool::new(std::env::var_os("ZED_SCROLL_DEBUG").is_some()),
+        events: AtomicU64::new(0),
     })
 });
 
@@ -123,6 +126,11 @@ impl ScrollHook {
             .unwrap_or_else(|e| e.into_inner()) = preferences;
         // New settings get a fresh chance at emitting.
         self.shared.reset_emission();
+    }
+
+    /// Wheel events seen since the process started.
+    pub fn event_count(&self) -> u64 {
+        self.shared.events.load(Ordering::Relaxed)
     }
 
     /// Turn per-event logging on or off while the hook runs.
@@ -294,6 +302,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
     let info = unsafe { &mut *(lparam.0 as *mut MSLLHOOKSTRUCT) };
     let delta = ((info.mouseData >> 16) & 0xFFFF) as i16 as i32;
     let own_event = info.dwExtraInfo == ZED_TAG;
+    shared.events.fetch_add(1, Ordering::Relaxed);
     let app = foreground_app(shared);
 
     let preferences = shared
