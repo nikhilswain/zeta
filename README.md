@@ -36,7 +36,7 @@ zed/
 ├─ crates/core/               79 feature ids + groups + availability (OS-neutral)
 ├─ crates/layout/             window-layout geometry (41 actions, pure, tested)
 ├─ crates/settings/           typed settings, sandbox-aware store, sanitizers
-├─ crates/win/                the only Win32 crate: tray, monitors, windows, hotkeys, layout
+├─ crates/win/                the only Win32 crate: tray, panel, monitors, windows, hotkeys, layout
 ├─ apps/zed/               `zed` binary: tray, --selftest, probes
 ├─ xtask/                     `cargo xtask fmt|check|test|clippy|selftest|audit|gen`
 ├─ .sandbox/                  development state root (gitignored)
@@ -85,6 +85,7 @@ cargo xtask all          # fmt check, clippy -D warnings, tests, selftest, audit
 cargo xtask test         # workspace tests in the sandbox
 cargo xtask selftest     # catalog + settings + screen + execution-state probes
 cargo xtask tray-smoke   # create the tray for ~1.5s and remove it (visible)
+zed --ui [0|1|2]          # open the panel: clipboard, links, layout
 zed --layout-smoke        # place our own window through every action (visible)
 zed --hotkeys             # print the layout shortcut table
 cargo xtask audit        # fail on elevation / system-directory references

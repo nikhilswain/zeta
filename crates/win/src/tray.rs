@@ -36,7 +36,8 @@ const TRAY_UID: u32 = 1;
 const MENU_TOGGLE: usize = 1;
 const MENU_CLEAN: usize = 2;
 const MENU_SHOW: usize = 3;
-const MENU_QUIT: usize = 4;
+const MENU_PANEL: usize = 4;
+const MENU_QUIT: usize = 5;
 
 /// Something the user asked for from the tray menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +52,8 @@ pub enum TrayEvent {
     CleanClipboard,
     /// "Show clipboard" was chosen from the menu.
     ShowClipboard,
+    /// "Open panel" was chosen from the menu.
+    OpenPanel,
     Quit,
 }
 
@@ -313,6 +316,7 @@ fn show_menu(hwnd: HWND, state: &mut TrayState) {
         if AppendMenuW(menu, MF_STRING | check, MENU_TOGGLE, w!("Keep awake")).is_ok()
             && AppendMenuW(menu, MF_STRING, MENU_SHOW, w!("Show clipboard history")).is_ok()
             && AppendMenuW(menu, MF_STRING, MENU_CLEAN, w!("Clean clipboard link")).is_ok()
+            && AppendMenuW(menu, MF_STRING, MENU_PANEL, w!("Open panel")).is_ok()
             && AppendMenuW(menu, MF_SEPARATOR, 0, w!("")).is_ok()
             && AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit")).is_ok()
         {
@@ -334,6 +338,7 @@ fn show_menu(hwnd: HWND, state: &mut TrayState) {
                     state.events.push_back(TrayEvent::ToggleKeepAwake);
                 }
                 MENU_SHOW => state.events.push_back(TrayEvent::ShowClipboard),
+                MENU_PANEL => state.events.push_back(TrayEvent::OpenPanel),
                 MENU_CLEAN => state.events.push_back(TrayEvent::CleanClipboard),
                 MENU_QUIT => {
                     state.quit = true;

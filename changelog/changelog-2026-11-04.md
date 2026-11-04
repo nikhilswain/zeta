@@ -35,6 +35,8 @@
 - 18:02 — URL rules layer ported from URLCleaning.swift: per-name rules added globally or per host, built-in names switchable off (including the whole utm_* prefix), stored in upstream's token format, listed with states.
 - 18:02 — zed --rules, --rules-add, --rules-disable, --rules-enable, --rules-reset; --clean URL --strip a,b for a one-off removal without saving.
 - 18:02 — Tray menu gains Show clipboard history (message box with the newest entries) until a real panel exists.
+- 18:18 — Native panel (Win32 controls, no UI framework): sections Clipboard, Links and Layout; list, text field, two buttons and a status line; opens from the tray menu or zed --ui [0|1|2].
+- 18:18 — Panel actions: copy an entry back to the clipboard, clear history, add or toggle a URL rule, cycle gaps/margin, toggle side-cycle and auto-clean, reset layout defaults. Every change is saved immediately.
 
 ## Changed
 
@@ -50,6 +52,8 @@
 - 17:38 — Window-layout options come from settings: windowGap, screenGap (0-128, clamped with a warning), marginPercent, sideCycle. The tray and the smoke both build Options from the saved file.
 - 17:53 — Startup text now names all three menu items and counts the clipboard chord with the layout ones (14 of 15; Ctrl+Alt+M is owned elsewhere).
 - 18:02 — Clipboard retries OpenClipboard for about a second because PowerToys Clipboard Manager holds it on every copy; a failed write now frees its global block instead of leaking it.
+- 18:18 — The tray spawns the panel with CREATE_NO_WINDOW and focuses an already-open one instead of stacking windows.
+- 18:18 — Fixed while testing the panel: WM_COMMAND is sent synchronously by controls, so handling it in the message loop never fired; the window proc now queues commands and the loop drains them.
 
 ## Decided
 
@@ -63,6 +67,7 @@
 - 17:06 — The port keeps upstream bottom-left coordinates so oracle values copy verbatim; the Win32 adapter flips once with top_down_y = work_height - (y + h). Every placement is data (x/y axis spec, w/h span), never per-action arithmetic.
 - 17:13 — Placement targets are the foreground window only, never our own process, never hidden or non-resizable windows; every write is SWP_NOACTIVATE|SWP_NOZORDER so a placement cannot raise or reorder someone else's window.
 - 17:13 — The frame journal restores the pre-placement frame; a repeated side key crosses displays (or cycles sizes when enabled), matching upstream's repeat rules.
+- 18:18 — egui/eframe was rejected: winit pulls parking_lot_core with raw-dylib, which needs mingw binutils this toolchain does not have.
 
 ## Verified
 
@@ -95,6 +100,8 @@
 - 18:02 — Tests are resilient to a clipboard manager holding the clipboard; three consecutive runs of the clipboard tests pass.
 - 18:02 — zed --clean on the reported Google link: unchanged with built-ins (utm is not utm_), removes utm after --rules-add utm, removes everything with --strip d,zx. --rules-disable '|utm_*' leaves utm_source alone; youtube.com|v removes v.
 - 18:02 — cargo xtask all: 99 tests, audit 44 files, exit 0.
+- 18:18 — Panel verified by screenshot for all three sections; a simulated Add click (WM_SETTEXT + WM_COMMAND) added a rule and updated the status line.
+- 18:18 — cargo xtask all: 103 tests, audit 45 files, exit 0.
 
 ## Open
 

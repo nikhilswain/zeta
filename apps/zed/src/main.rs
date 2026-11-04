@@ -41,6 +41,7 @@ USAGE:
     zed --clipboard-clear    drop every unpinned entry
     zed --clipboard-smoke    copy a marker ourselves and prove the listener saw it
     zed --clean URL [--strip a,b]   strip tracking parameters from a link
+    zed --ui [0|1|2]        open the panel on clipboard, links or layout
     zed --rules              list the cleaning rules (built-in and yours)
     zed --rules-add TOKEN    add a name globally, or host|name for one site
     zed --rules-disable TOKEN   switch a built-in name (or |utm_*) off
@@ -48,6 +49,7 @@ USAGE:
     zed --rules-reset        drop every rule you added or changed
     zed --clean-clipboard    clean the link currently on the clipboard, in place
     zed --clean URL [--strip a,b]   strip tracking parameters from a link
+    zed --ui [0|1|2]        open the panel on clipboard, links or layout
     zed --rules              list the cleaning rules (built-in and yours)
     zed --rules-add TOKEN    add a name globally, or host|name for one site
     zed --rules-disable TOKEN   switch a built-in name (or |utm_*) off
@@ -86,6 +88,7 @@ fn run() -> i32 {
             let settings = Store::resolve().load().settings;
             clean_url(&url_rules(&settings), args.get(1), args.get(3), args.get(2))
         }
+        Some("--ui") => ui_main(args.get(1)),
         Some("--rules") => rules_list(),
         Some("--rules-add") => rules_edit(args.get(1), RuleAction::Add),
         Some("--rules-disable") => rules_edit(args.get(1), RuleAction::Disable),
@@ -464,6 +467,292 @@ fn record_clipboard(
         }
     }
     Some(text)
+}
+
+struct PanelUi {
+    store: Store,
+    settings: Settings,
+    history: History,
+    history_path: std::path::PathBuf,
+    rules: zed_urlcleaner::Rules,
+    /// Rows of the Links section, in display order.
+    link_rows: Vec<LinkRow>,
+    start_section: usize,
+}
+
+struct LinkRow {
+    site: String,
+    name: String,
+    built_in: bool,
+    enabled: bool,
+}
+
+const PANEL_SECTIONS: [&str; 3] = ["Clipboard", "Links", "Layout"];
+const GAP_PRESETS: [f64; 6] = [0.0, 8.0, 16.0, 32.0, 64.0, 128.0];
+
+impl PanelUi {
+    fn load() -> Self {
+        let store = Store::resolve();
+        let settings = store.load().settings;
+        let rules = url_rules(&settings);
+        let history_path = clipboard_path();
+        let history = History::load(&history_path);
+        let mut panel = Self {
+            store,
+            settings,
+            history,
+            history_path,
+            rules,
+            link_rows: Vec::new(),
+            start_section: 0,
+        };
+        panel.rebuild_links();
+        panel
+    }
+
+    fn rebuild_links(&mut self) {
+        self.link_rows.clear();
+        for group in self.rules.groups() {
+            for entry in group.entries {
+                self.link_rows.push(LinkRow {
+                    site: group.site.clone(),
+                    name: entry.name,
+                    built_in: entry.built_in,
+                    enabled: entry.enabled,
+                });
+            }
+        }
+    }
+
+    fn save_settings(&mut self) {
+        let (global, sites, disabled) = self.rules.to_settings();
+        self.settings.url_cleaner.global_params = global;
+        self.settings.url_cleaner.site_params = sites;
+        self.settings.url_cleaner.disabled_params = disabled;
+        if let Err(err) = self.store.save(&self.settings) {
+            elog!("cannot save settings: {err}");
+        }
+    }
+}
+
+impl zed_win::PanelModel for PanelUi {
+    fn title(&self) -> String {
+        "zed".to_string()
+    }
+
+    fn sections(&self) -> Vec<&'static str> {
+        PANEL_SECTIONS.to_vec()
+    }
+
+    fn initial_section(&self) -> usize {
+        self.start_section
+    }
+
+    fn rows(&self, section: usize) -> Vec<String> {
+        match section {
+            0 => self
+                .history
+                .iter()
+                .take(200)
+                .enumerate()
+                .map(|(index, entry)| {
+                    let preview: String = entry
+                        .text
+                        .chars()
+                        .take(90)
+                        .collect::<String>()
+                        .replace(['\r', '\n'], " ");
+                    format!(
+                        "{}{}. {}",
+                        if entry.pinned { "* " } else { "" },
+                        index + 1,
+                        preview
+                    )
+                })
+                .collect(),
+            1 => self
+                .link_rows
+                .iter()
+                .map(|row| {
+                    let site = if row.site.is_empty() {
+                        "everywhere"
+                    } else {
+                        row.site.as_str()
+                    };
+                    format!(
+                        "{} {:<16} {}{}",
+                        if row.enabled { "+" } else { "-" },
+                        site,
+                        row.name,
+                        if row.built_in { "" } else { "  (yours)" }
+                    )
+                })
+                .collect(),
+            _ => {
+                let layout = &self.settings.window_layout;
+                vec![
+                    format!("window gap      {:.0} px", layout.window_gap),
+                    format!("screen gap      {:.0} px", layout.screen_gap),
+                    format!("margin          {:.0} %", layout.margin_percent),
+                    format!(
+                        "side cycle      {}",
+                        if layout.side_repeat_cycles_thirds {
+                            "on"
+                        } else {
+                            "off"
+                        }
+                    ),
+                    format!(
+                        "auto clean      {}",
+                        if self.settings.url_cleaner.auto_clean {
+                            "on"
+                        } else {
+                            "off"
+                        }
+                    ),
+                ]
+            }
+        }
+    }
+
+    fn buttons(&self, section: usize) -> Vec<&'static str> {
+        match section {
+            0 => vec!["Copy", "Clear"],
+            1 => vec!["Add", "Toggle"],
+            _ => vec!["Change", "Reset"],
+        }
+    }
+
+    fn needs_text(&self, section: usize) -> bool {
+        section == 1
+    }
+
+    fn text_hint(&self, section: usize) -> &'static str {
+        if section == 1 {
+            "name, or site|name"
+        } else {
+            ""
+        }
+    }
+
+    fn activate(
+        &mut self,
+        section: usize,
+        button: usize,
+        selected: Option<usize>,
+        text: &str,
+    ) -> String {
+        match section {
+            0 if button == 0 => {
+                let Some(entry) = selected.and_then(|index| self.history.iter().nth(index)) else {
+                    return "select an entry first".to_string();
+                };
+                match zed_win::clipboard::write_text(&entry.text) {
+                    Ok(()) => "copied".to_string(),
+                    Err(err) => format!("cannot copy: {err}"),
+                }
+            }
+            0 => {
+                self.history.clear();
+                let _ = self.history.save(&self.history_path);
+                format!("{} kept", self.history.len())
+            }
+            1 if button == 0 => {
+                let Some((site, name)) = parse_rule_token(text) else {
+                    return "want `name` or `site|name`".to_string();
+                };
+                self.rules.add(&site, &name);
+                self.rebuild_links();
+                self.save_settings();
+                format!("added {name}")
+            }
+            1 => {
+                let Some(row) = selected.and_then(|index| self.link_rows.get(index)) else {
+                    return "select a rule first".to_string();
+                };
+                let (site, name, built_in, enabled) = (
+                    row.site.clone(),
+                    row.name.clone(),
+                    row.built_in,
+                    row.enabled,
+                );
+                if built_in {
+                    if enabled {
+                        self.rules.disable(&site, &name);
+                    } else {
+                        self.rules.enable(&site, &name);
+                    }
+                } else {
+                    self.rules
+                        .added
+                        .get_mut(&site)
+                        .map(|names| names.remove(&name));
+                }
+                self.rebuild_links();
+                self.save_settings();
+                format!("{name}: {}", if enabled { "off" } else { "on" })
+            }
+            _ if button == 1 => {
+                self.settings.window_layout = Default::default();
+                self.settings.url_cleaner.auto_clean = true;
+                if let Err(err) = self.store.save(&self.settings) {
+                    return format!("cannot save: {err}");
+                }
+                "reset to defaults".to_string()
+            }
+            _ => {
+                let Some(index) = selected else {
+                    return "select a row first".to_string();
+                };
+                let mut layout = self.settings.window_layout.clone();
+                match index {
+                    0 => layout.window_gap = next_gap(layout.window_gap),
+                    1 => layout.screen_gap = next_gap(layout.screen_gap),
+                    2 => {
+                        layout.margin_percent = if layout.margin_percent >= 20.0 {
+                            0.0
+                        } else {
+                            layout.margin_percent + 5.0
+                        }
+                    }
+                    3 => layout.side_repeat_cycles_thirds = !layout.side_repeat_cycles_thirds,
+                    _ => {
+                        self.settings.url_cleaner.auto_clean = !self.settings.url_cleaner.auto_clean
+                    }
+                }
+                self.settings.window_layout = layout;
+                if let Err(err) = self.store.save(&self.settings) {
+                    return format!("cannot save: {err}");
+                }
+                "saved".to_string()
+            }
+        }
+    }
+
+    fn selected(&mut self, _section: usize, _index: Option<usize>) {}
+}
+
+fn next_gap(current: f64) -> f64 {
+    GAP_PRESETS
+        .iter()
+        .copied()
+        .find(|preset| *preset > current)
+        .unwrap_or(0.0)
+}
+
+fn ui_main(section: Option<&String>) -> i32 {
+    let mut panel = PanelUi::load();
+    panel.start_section = section
+        .and_then(|raw| raw.parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(PANEL_SECTIONS.len() - 1);
+    match zed_win::run_panel(&mut panel) {
+        Ok(()) => 0,
+        Err(err) => {
+            elog!("panel failed: {err}");
+            1
+        }
+    }
 }
 
 fn clipboard_summary(history: &History) -> String {
@@ -974,6 +1263,26 @@ fn tray_main() -> i32 {
                 out!("clipboard: {} entr(ies)", clipboard.len());
             }
         }
+        TrayEvent::OpenPanel => {
+            if zed_win::focus_panel() {
+                return;
+            }
+            match std::env::current_exe() {
+                Ok(exe) => {
+                    use std::os::windows::process::CommandExt;
+                    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                    match std::process::Command::new(exe)
+                        .arg("--ui")
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .spawn()
+                    {
+                        Ok(_) => out!("panel opened"),
+                        Err(err) => elog!("cannot open the panel: {err}"),
+                    }
+                }
+                Err(err) => elog!("cannot find our own executable: {err}"),
+            }
+        }
         TrayEvent::ShowClipboard => {
             let body = clipboard_summary(&clipboard);
             zed_win::show_text("zed — clipboard history", &body);
@@ -988,4 +1297,51 @@ fn tray_main() -> i32 {
     let _ = keep_awake.release();
     out!("bye");
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rule_tokens_accept_a_name_or_a_host() {
+        assert_eq!(
+            parse_rule_token("utm"),
+            Some((zed_urlcleaner::ALL_SITES.to_string(), "utm".to_string()))
+        );
+        assert_eq!(
+            parse_rule_token("YouTube.com|v"),
+            Some(("youtube.com".to_string(), "v".to_string()))
+        );
+        assert_eq!(
+            parse_rule_token("|utm_*"),
+            Some((String::new(), "utm_*".to_string()))
+        );
+        assert_eq!(parse_rule_token("bad|name|x"), None);
+        assert_eq!(parse_rule_token(""), None);
+    }
+
+    #[test]
+    fn gap_presets_cycle_and_wrap() {
+        assert_eq!(next_gap(0.0), 8.0);
+        assert_eq!(next_gap(8.0), 16.0);
+        assert_eq!(next_gap(128.0), 0.0);
+        assert_eq!(next_gap(7.0), 8.0);
+    }
+
+    #[test]
+    fn clipboard_summary_marks_pins_and_limits_rows() {
+        let mut history = History::default();
+        history.push("first", 1);
+        history.push("second", 2);
+        history.entries[1].pinned = true;
+        let text = clipboard_summary(&history);
+        assert!(text.contains("1. second"));
+        assert!(text.contains("* 2. first"));
+        assert!(text.contains("zed --clipboard"));
+        assert_eq!(
+            clipboard_summary(&History::default()),
+            "Nothing copied yet."
+        );
+    }
 }
