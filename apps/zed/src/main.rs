@@ -719,7 +719,7 @@ fn tray_main() -> i32 {
         eprintln!("hotkey Ctrl+Alt+L unavailable: {err}");
     }
     println!(
-        "layout hotkeys: {} of {} registered",
+        "hotkeys: {} of {} registered",
         hotkeys.len(),
         bindings::BINDINGS.len() + 1
     );
@@ -731,7 +731,7 @@ fn tray_main() -> i32 {
     }
     println!("tray ready.");
     println!("  icon:     notification area, bottom-right of the taskbar (under ^ if hidden)");
-    println!("  menu:     right-click that icon (Keep awake / Quit)");
+    println!("  menu:     right-click it for Keep awake / Clean clipboard link / Quit");
     println!("  test it:  focus any normal window, press Ctrl+Alt+Left, watch this console");
 
     tray.run_with(|event| match event {

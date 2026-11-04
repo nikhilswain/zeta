@@ -45,6 +45,7 @@
 - 17:32 — A hotkey with no eligible foreground window now prints why instead of doing nothing silently.
 - 17:38 — Fixed: the repeat action was global, so a Left pressed on window A made the next Left on window B cross displays (or maximize) instead of halving B. Repeat state is now per window id.
 - 17:38 — Window-layout options come from settings: windowGap, screenGap (0-128, clamped with a warning), marginPercent, sideCycle. The tray and the smoke both build Options from the saved file.
+- 17:53 — Startup text now names all three menu items and counts the clipboard chord with the layout ones (14 of 15; Ctrl+Alt+M is owned elsewhere).
 
 ## Decided
 
