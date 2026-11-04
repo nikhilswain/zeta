@@ -27,6 +27,8 @@
 - 17:46 — zed-clipboard: text history, newest first, with dedupe/promotion, a 1M-character cap, pinned entries that survive clear and eviction, sanitized load and atomic save.
 - 17:46 — zed-win clipboard layer: text read/write with retry, Clipboard Viewer Ignore honoured, WM_CLIPBOARDUPDATE listener on the tray window.
 - 17:46 — zed records every clipboard change to clipboard.json; --clipboard, --clipboard-clear and --clipboard-smoke (writes a marker itself, proves the listener and the capture).
+- 17:47 — zed-urlcleaner: tracking-parameter removal ported from URLCleaning.swift — global list, utm_ prefix rule, per-host rules for YouTube/X/Reddit/TikTok and friends, percent-decoded names, bare flags, fragment and escapes preserved, non-http links rejected.
+- 17:47 — zed --clean URL prints the cleaned link and the names removed; --clean-clipboard rewrites the clipboard in place; Ctrl+Alt+L does the same from the tray.
 
 ## Changed
 
@@ -78,6 +80,8 @@
 - 17:38 — Hotkeys confirmed working by the user on 2026-11-04 (Ctrl+Alt+arrows placed a real window).
 - 17:46 — zed --clipboard-smoke 700: listener event true, captured true, newest entry the marker; --clipboard listed it, --clipboard-clear removed it.
 - 17:46 — cargo xtask all: 85 tests, audit 42 files, exit 0.
+- 17:47 — zed --clean on a YouTube link: si and utm_source removed, t=43 kept. --clean-clipboard on an X link: s and t removed, keep=1 kept.
+- 17:47 — cargo xtask all: 93 tests, audit 44 files, exit 0.
 
 ## Open
 
@@ -88,3 +92,4 @@
 - 16:58 — Keep the tray smoke test out of cargo xtask all? It shows an icon for ~1.5s (tier 3: visible UI) and is currently opt-in.
 - 16:58 — Icon, bundle identity and update feed are still unset; the crate and binary name is zed.
 - 17:46 — Clipboard capture is text-only for now; images, search, pins in the UI and paste-back are not built yet.
+- 17:47 — URL cleaning is manual for now (hotkey or CLI); automatic cleaning on copy is a separate opt-in decision.

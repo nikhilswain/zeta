@@ -46,6 +46,7 @@ pub const KEY_U: u32 = VK_U.0 as u32;
 pub const KEY_I: u32 = VK_I.0 as u32;
 pub const KEY_J: u32 = VK_J.0 as u32;
 pub const KEY_K: u32 = VK_K.0 as u32;
+pub const KEY_L: u32 = 0x4C; // 'L' (no VK_L constant in windows 0.58)
 pub const KEY_C: u32 = VK_C.0 as u32;
 pub const KEY_M: u32 = VK_M.0 as u32;
 pub const KEY_R: u32 = VK_R.0 as u32;

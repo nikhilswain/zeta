@@ -1,0 +1,9 @@
+[package]
+name = "zed-urlcleaner"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Tracking-parameter removal ported from URLCleaning.swift"
+
+[dependencies]

@@ -26,6 +26,10 @@ USAGE:
     zed --clipboard [N]      show the newest N clipboard entries (default 10)
     zed --clipboard-clear    drop every unpinned entry
     zed --clipboard-smoke    copy a marker ourselves and prove the listener saw it
+    zed --clean URL          strip tracking parameters from a link
+    zed --clean-clipboard    clean the link currently on the clipboard, in place
+    zed --clean URL          strip tracking parameters from a link
+    zed --clean-clipboard    clean the link currently on the clipboard, in place
     zed --settings            print the window-layout options in use
     zed --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle on/off
     zed --help
@@ -54,6 +58,17 @@ fn run() -> i32 {
         Some("--clipboard") => clipboard_list(args.get(1)),
         Some("--clipboard-clear") => clipboard_clear(),
         Some("--clipboard-smoke") => clipboard_smoke(args.get(1)),
+        Some("--clean") => clean_url(args.get(1)),
+        Some("--clean-clipboard") => match clean_clipboard() {
+            Some(removed) => {
+                println!("removed: {}", removed.join(", "));
+                0
+            }
+            None => {
+                println!("nothing to remove");
+                0
+            }
+        },
         Some("--settings") => show_settings(),
         Some("--set") => set_setting(args.get(1), args.get(2)),
         Some("--help" | "-h") => {
@@ -211,6 +226,43 @@ fn tray_smoke(millis: Option<&String>) -> i32 {
     }
     println!("tray removed");
     0
+}
+
+/// Hotkey id for "clean the clipboard in place"; layout actions use 1..=14.
+const CLEAN_CLIPBOARD_HOTKEY: u32 = 15;
+
+fn clean_url(url: Option<&String>) -> i32 {
+    let Some(url) = url else {
+        eprintln!("usage: zed --clean <url>");
+        return 2;
+    };
+    match zed_urlcleaner::clean(url) {
+        None => {
+            eprintln!("not an http(s) link");
+            2
+        }
+        Some(cleaned) if cleaned.removed.is_empty() => {
+            println!("unchanged");
+            0
+        }
+        Some(cleaned) => {
+            println!("{}", cleaned.url);
+            eprintln!("removed: {}", cleaned.removed.join(", "));
+            0
+        }
+    }
+}
+
+/// Clean whatever link is on the clipboard, in place. Returns the removed names
+/// when it changed, `None` when there was nothing to do.
+fn clean_clipboard() -> Option<Vec<String>> {
+    let text = zed_win::clipboard::read_text()?;
+    let cleaned = zed_urlcleaner::clean(&text)?;
+    if cleaned.removed.is_empty() {
+        return None;
+    }
+    zed_win::clipboard::write_text(&cleaned.url).ok()?;
+    Some(cleaned.removed)
 }
 
 fn now_secs() -> u64 {
@@ -459,7 +511,11 @@ fn hotkey_list() -> i32 {
             binding.action.id()
         );
     }
-    println!("{} shortcut(s)", bindings::BINDINGS.len());
+    println!(
+        "{:<4} {:<24} clean clipboard link",
+        CLEAN_CLIPBOARD_HOTKEY, "Ctrl+Alt+L"
+    );
+    println!("{} shortcut(s)", bindings::BINDINGS.len() + 1);
     0
 }
 
@@ -615,10 +671,17 @@ fn tray_main() -> i32 {
             eprintln!("hotkey {} unavailable: {err}", binding.name);
         }
     }
+    if let Err(err) = hotkeys.register(
+        CLEAN_CLIPBOARD_HOTKEY,
+        zed_win::hotkeys::CTRL | zed_win::hotkeys::ALT,
+        zed_win::hotkeys::KEY_L,
+    ) {
+        eprintln!("hotkey Ctrl+Alt+L unavailable: {err}");
+    }
     println!(
         "layout hotkeys: {} of {} registered",
         hotkeys.len(),
-        bindings::BINDINGS.len()
+        bindings::BINDINGS.len() + 1
     );
     if hotkeys.len() < bindings::BINDINGS.len() {
         println!(
@@ -632,6 +695,10 @@ fn tray_main() -> i32 {
     println!("  test it:  focus any normal window, press Ctrl+Alt+Left, watch this console");
 
     tray.run_with(|event| match event {
+        TrayEvent::Hotkey(id) if id == CLEAN_CLIPBOARD_HOTKEY => match clean_clipboard() {
+            Some(removed) => println!("clipboard clean: removed {}", removed.join(", ")),
+            None => println!("clipboard clean: nothing to remove"),
+        },
         TrayEvent::Hotkey(id) => {
             let Some(action) = bindings::action_for(id) else {
                 return;

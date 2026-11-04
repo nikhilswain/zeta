@@ -15,4 +15,5 @@ zed-clipboard.workspace = true
 zed-core.workspace = true
 zed-layout.workspace = true
 zed-settings.workspace = true
+zed-urlcleaner.workspace = true
 zed-win.workspace = true
