@@ -54,6 +54,8 @@
 - 19:26 — Settings: scroll.smooth, frames_per_notch (1-30), horizontal_modifier; --set scrollSmooth/scrollFrames/scrollMod; panel rows for smooth and the modifier.
 - 19:38 — Panel Layout now shows every scroll setting: hook, invert v/h, linear, smooth, frames, horizontal modifier and the exclusion list, with an Exclude button that uses the text field.
 - 19:55 — zed --scroll-probe [SECS]: installs the hook and logs every wheel event with app, axis, delta and decision, so 'does my input reach the hook' is answerable without guessing.
+- 19:57 — Panel Layout is now self-sufficient: a 'zed running' row, a Start zed button that launches the tray without a console window, and scroll-row changes that say 'saved - press Start zed to apply' when nothing is running.
+- 19:57 — zed-win::tray_running() probes the named mutex without taking it, so the panel can report whether a tray is running without blocking one from starting.
 
 ## Changed
 
@@ -143,6 +145,8 @@
 - 19:38 — cargo xtask all: 123 tests, exit 0.
 - 19:55 — Probe verified against both sandbox and real state: synthetic notch logs 'delta=120 -> Pass' with defaults, and 'Emit { frames: 8 }' when smoothing is on.
 - 19:55 — cargo xtask all: 123 tests, exit 0.
+- 19:57 — Verified from the panel alone: Start zed spawned the tray (1 -> 2 processes), the row flipped to 'yes', toggling scroll hook saved and the tray installed the hook on its next tick.
+- 19:57 — cargo xtask all: 123 tests, exit 0.
 
 ## Open
 

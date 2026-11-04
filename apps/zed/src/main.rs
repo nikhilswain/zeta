@@ -818,6 +818,14 @@ impl zed_win::PanelModel for PanelUi {
                             self.settings.scroll.excluded.clone()
                         }
                     ),
+                    format!(
+                        "zed running    {}",
+                        if zed_win::tray_running() {
+                            "yes"
+                        } else {
+                            "no - press Start zed"
+                        }
+                    ),
                 ]
             }
         }
@@ -828,7 +836,7 @@ impl zed_win::PanelModel for PanelUi {
             0 => vec!["Copy", "Pin", "Delete", "Clear"],
             1 => vec!["Add", "Toggle"],
             2 => vec!["Strip", "Always strip"],
-            _ => vec!["Change", "Exclude", "Reset"],
+            _ => vec!["Change", "Exclude", "Start zed", "Reset"],
         }
     }
 
@@ -1020,6 +1028,25 @@ impl zed_win::PanelModel for PanelUi {
                 format!("excluded {name}")
             }
             _ if button == 2 => {
+                if zed_win::tray_running() {
+                    return "zed is already running".to_string();
+                }
+                match std::env::current_exe() {
+                    Ok(exe) => {
+                        use std::os::windows::process::CommandExt;
+                        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                        match std::process::Command::new(exe)
+                            .creation_flags(CREATE_NO_WINDOW)
+                            .spawn()
+                        {
+                            Ok(_) => "zed started; the hook follows the saved settings".to_string(),
+                            Err(err) => format!("cannot start zed: {err}"),
+                        }
+                    }
+                    Err(err) => format!("cannot find our executable: {err}"),
+                }
+            }
+            _ if button == 3 => {
                 self.settings.window_layout = Default::default();
                 self.settings.url_cleaner.auto_clean = true;
                 if let Err(err) = self.store.save(&self.settings) {
@@ -1085,7 +1112,11 @@ impl zed_win::PanelModel for PanelUi {
                 if let Err(err) = self.store.save(&self.settings) {
                     return format!("cannot save: {err}");
                 }
-                "saved".to_string()
+                if (5..=11).contains(&index) && !zed_win::tray_running() {
+                    "saved - press Start zed to apply".to_string()
+                } else {
+                    "saved".to_string()
+                }
             }
         }
     }

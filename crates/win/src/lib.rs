@@ -27,6 +27,29 @@ pub use sys::{ScreenInfo, screen_info};
 pub use tray::{Tray, TrayEvent};
 pub use window::{Window, pump_once, show_text};
 
+/// True when a tray instance is running. Unlike [`already_running`] this does
+/// not create or take the mutex, so a panel can ask without blocking a later
+/// tray from starting.
+pub fn tray_running() -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::OpenMutexW;
+
+    // SAFETY: opening an existing named mutex; absent is a normal answer.
+    let Ok(handle) = (unsafe {
+        OpenMutexW(
+            // SYNCHRONIZE; the named constant is not exported in this feature set.
+            windows::Win32::System::Threading::SYNCHRONIZATION_ACCESS_RIGHTS(0x0010_0000),
+            false,
+            windows::core::w!("Local\\zed-single-instance"),
+        )
+    }) else {
+        return false;
+    };
+    // SAFETY: closing the handle we just opened.
+    let _ = unsafe { CloseHandle(handle) };
+    true
+}
+
 /// True when another copy of this app already owns the per-user mutex. A second
 /// instance would fight the first one for the same global hotkeys.
 pub fn already_running() -> bool {
