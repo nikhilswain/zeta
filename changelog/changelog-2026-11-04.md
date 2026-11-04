@@ -58,6 +58,8 @@
 - 19:57 — zed-win::tray_running() probes the named mutex without taking it, so the panel can report whether a tray is running without blocking one from starting.
 - 20:04 — Probe now counts events: 'probe finished: 0 wheel event(s) seen' plus the reason and the Windows Settings path, so an empty result explains itself.
 - 20:04 — Panel Layout gains a touchpad row; Change on it opens ms-settings:devices-touchpad through zed_win::open_settings.
+- 20:15 — Panel touchpad row now shows the direction Windows has stored (standard/reversed), read from HKCU PrecisionTouchpad ScrollDirection, instead of only offering a link.
+- 20:15 — zed_win::touchpad_scroll_direction() reads the Windows value; nothing writes it.
 
 ## Changed
 
@@ -151,6 +153,7 @@
 - 19:57 — Verified from the panel alone: Start zed spawned the tray (1 -> 2 processes), the row flipped to 'yes', toggling scroll hook saved and the tray installed the hook on its next tick.
 - 19:57 — cargo xtask all: 123 tests, exit 0.
 - 20:04 — Probe verified both ways: no input -> 0 events with the touchpad explanation; one synthetic notch -> 1 event, delta -120, decision logged.
+- 20:15 — Verified: the row reads 'Windows: standard' on this machine, matching the unchecked Windows setting.
 
 ## Open
 

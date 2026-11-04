@@ -843,7 +843,15 @@ impl zed_win::PanelModel for PanelUi {
                             "no - press Start zed"
                         }
                     ),
-                    "touchpad       Windows setting (select and Change opens it)".to_string(),
+                    format!(
+                        "touchpad       Windows: {} (Change opens it)",
+                        match zed_win::touchpad_scroll_direction() {
+                            Some(0) => "standard",
+                            Some(1) => "reversed",
+                            Some(_) => "other value",
+                            None => "not found",
+                        }
+                    ),
                 ]
             }
         }
