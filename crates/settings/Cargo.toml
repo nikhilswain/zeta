@@ -1,0 +1,12 @@
+[package]
+name = "zed-settings"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Typed settings with sandbox-first storage and sanitizers"
+
+[dependencies]
+zed-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

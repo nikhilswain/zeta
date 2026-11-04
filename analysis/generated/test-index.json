@@ -1,0 +1,2434 @@
+[
+ {
+  "file": "SwitcherModelFeatureTests.swift",
+  "lines": 6863,
+  "bytes": 532224,
+  "tests": [],
+  "suites": [
+   "SwitcherModelFeatureTests"
+  ],
+  "expect_calls": 1265
+ },
+ {
+  "file": "PointerInputFeatureTests.swift",
+  "lines": 4374,
+  "bytes": 300401,
+  "tests": [
+   "testLayoutData"
+  ],
+  "suites": [
+   "PointerInputFeatureTests"
+  ],
+  "expect_calls": 718
+ },
+ {
+  "file": "ScreenshotFeatureTests.swift",
+  "lines": 4311,
+  "bytes": 308745,
+  "tests": [
+   "testLayoutData"
+  ],
+  "suites": [
+   "ScreenshotFeatureTests"
+  ],
+  "expect_calls": 616
+ },
+ {
+  "file": "NotchTests.swift",
+  "lines": 4044,
+  "bytes": 332025,
+  "tests": [],
+  "suites": [
+   "NotchTests"
+  ],
+  "expect_calls": 726
+ },
+ {
+  "file": "FeatureCatalogTests.swift",
+  "lines": 3410,
+  "bytes": 237298,
+  "tests": [],
+  "suites": [
+   "FeatureCatalogTests"
+  ],
+  "expect_calls": 615
+ },
+ {
+  "file": "CommandBarFeatureTests.swift",
+  "lines": 3290,
+  "bytes": 224198,
+  "tests": [],
+  "suites": [
+   "CommandBarFeatureTests"
+  ],
+  "expect_calls": 609
+ },
+ {
+  "file": "NotchAgentTests.swift",
+  "lines": 3260,
+  "bytes": 253986,
+  "tests": [],
+  "suites": [
+   "NotchAgentTests"
+  ],
+  "expect_calls": 449
+ },
+ {
+  "file": "UpdateFeatureTests.swift",
+  "lines": 2241,
+  "bytes": 165870,
+  "tests": [],
+  "suites": [
+   "UpdateFeatureTests"
+  ],
+  "expect_calls": 376
+ },
+ {
+  "file": "AppManagementFeatureTests.swift",
+  "lines": 2221,
+  "bytes": 169755,
+  "tests": [],
+  "suites": [
+   "AppManagementFeatureTests"
+  ],
+  "expect_calls": 386
+ },
+ {
+  "file": "RepositoryFeatureTests.swift",
+  "lines": 2211,
+  "bytes": 145335,
+  "tests": [],
+  "suites": [
+   "RepositoryFeatureTests"
+  ],
+  "expect_calls": 236
+ },
+ {
+  "file": "ClipboardFeatureTests.swift",
+  "lines": 2012,
+  "bytes": 135585,
+  "tests": [],
+  "suites": [
+   "ClipboardFeatureTests"
+  ],
+  "expect_calls": 352
+ },
+ {
+  "file": "NotchHoverTests.swift",
+  "lines": 1927,
+  "bytes": 116759,
+  "tests": [],
+  "suites": [
+   "NotchHoverTests"
+  ],
+  "expect_calls": 122
+ },
+ {
+  "file": "MixerFeatureTests.swift",
+  "lines": 1716,
+  "bytes": 120796,
+  "tests": [],
+  "suites": [
+   "MixerFeatureTests"
+  ],
+  "expect_calls": 324
+ },
+ {
+  "file": "UtilitiesFeatureTests.swift",
+  "lines": 1632,
+  "bytes": 114739,
+  "tests": [],
+  "suites": [
+   "UtilitiesFeatureTests"
+  ],
+  "expect_calls": 316
+ },
+ {
+  "file": "WindowLayoutFeatureTests.swift",
+  "lines": 1630,
+  "bytes": 122701,
+  "tests": [],
+  "suites": [
+   "WindowLayoutFeatureTests"
+  ],
+  "expect_calls": 252
+ },
+ {
+  "file": "RecorderFeatureTests.swift",
+  "lines": 1525,
+  "bytes": 105452,
+  "tests": [],
+  "suites": [
+   "RecorderFeatureTests"
+  ],
+  "expect_calls": 309
+ },
+ {
+  "file": "NotchMusicHardeningTests.swift",
+  "lines": 1355,
+  "bytes": 89947,
+  "tests": [],
+  "suites": [
+   "NotchMusicHardeningTests"
+  ],
+  "expect_calls": 195
+ },
+ {
+  "file": "MetricsFeatureTests.swift",
+  "lines": 1281,
+  "bytes": 89166,
+  "tests": [],
+  "suites": [
+   "MetricsFeatureTests"
+  ],
+  "expect_calls": 256
+ },
+ {
+  "file": "MixerOutputAdjustmentTests.swift",
+  "lines": 1104,
+  "bytes": 57002,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 111
+ },
+ {
+  "file": "NotchActivityTests.swift",
+  "lines": 1104,
+  "bytes": 82752,
+  "tests": [],
+  "suites": [
+   "NotchActivityTests"
+  ],
+  "expect_calls": 216
+ },
+ {
+  "file": "WindowEdgeSnapRuntimeTests.swift",
+  "lines": 1030,
+  "bytes": 51997,
+  "tests": [],
+  "suites": [
+   "WindowEdgeSnapRuntimeTests",
+   "WindowServerWindowHitTest"
+  ],
+  "expect_calls": 43
+ },
+ {
+  "file": "DisplayRestorationTests.swift",
+  "lines": 1027,
+  "bytes": 55282,
+  "tests": [],
+  "suites": [
+   "DisplayRestorationTests"
+  ],
+  "expect_calls": 88
+ },
+ {
+  "file": "NotchPresentationRefreshTests.swift",
+  "lines": 1000,
+  "bytes": 58043,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 110
+ },
+ {
+  "file": "ShelfFeatureTests.swift",
+  "lines": 989,
+  "bytes": 70839,
+  "tests": [],
+  "suites": [
+   "ShelfFeatureTests"
+  ],
+  "expect_calls": 179
+ },
+ {
+  "file": "MenuPanelRecoveryTests.swift",
+  "lines": 950,
+  "bytes": 56671,
+  "tests": [],
+  "suites": [
+   "MenuPanelRecoveryTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "MixerInputVolumeTests.swift",
+  "lines": 927,
+  "bytes": 39175,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 1
+ },
+ {
+  "file": "NotchMusicExtrasTests.swift",
+  "lines": 905,
+  "bytes": 70972,
+  "tests": [],
+  "suites": [
+   "NotchMusicExtrasTests"
+  ],
+  "expect_calls": 145
+ },
+ {
+  "file": "NotchDestinationTests.swift",
+  "lines": 890,
+  "bytes": 52498,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 96
+ },
+ {
+  "file": "NotchCompactTests.swift",
+  "lines": 884,
+  "bytes": 50316,
+  "tests": [],
+  "suites": [
+   "NotchCompactTests"
+  ],
+  "expect_calls": 68
+ },
+ {
+  "file": "NotchMascotTests.swift",
+  "lines": 858,
+  "bytes": 67093,
+  "tests": [],
+  "suites": [
+   "NotchMascotTests"
+  ],
+  "expect_calls": 146
+ },
+ {
+  "file": "SettingsFeatureTests.swift",
+  "lines": 813,
+  "bytes": 57151,
+  "tests": [],
+  "suites": [
+   "SettingsFeatureTests"
+  ],
+  "expect_calls": 119
+ },
+ {
+  "file": "NotchScreenRefreshTests.swift",
+  "lines": 798,
+  "bytes": 44968,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 82
+ },
+ {
+  "file": "SpacesOrderTests.swift",
+  "lines": 793,
+  "bytes": 50485,
+  "tests": [],
+  "suites": [
+   "SpacesOrderTests"
+  ],
+  "expect_calls": 100
+ },
+ {
+  "file": "AirPlayStreamTests.swift",
+  "lines": 750,
+  "bytes": 45269,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 95
+ },
+ {
+  "file": "NotchPlaybackRoutingTests.swift",
+  "lines": 703,
+  "bytes": 44337,
+  "tests": [],
+  "suites": [
+   "NotchPlaybackRoutingTests"
+  ],
+  "expect_calls": 88
+ },
+ {
+  "file": "ScreenshotShareCompletionTests.swift",
+  "lines": 686,
+  "bytes": 33652,
+  "tests": [],
+  "suites": [
+   "ScreenshotShareCompletionTests"
+  ],
+  "expect_calls": 56
+ },
+ {
+  "file": "RecorderExportRenderingTests.swift",
+  "lines": 647,
+  "bytes": 40460,
+  "tests": [],
+  "suites": [
+   "RecorderExportRenderingTests"
+  ],
+  "expect_calls": 58
+ },
+ {
+  "file": "ScrollHorizontalModifierTests.swift",
+  "lines": 599,
+  "bytes": 39314,
+  "tests": [],
+  "suites": [
+   "ScrollHorizontalModifierTests"
+  ],
+  "expect_calls": 105
+ },
+ {
+  "file": "ScreenshotSelectionRefreshTests.swift",
+  "lines": 598,
+  "bytes": 31425,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 2
+ },
+ {
+  "file": "MixerTapConfigurationTests.swift",
+  "lines": 589,
+  "bytes": 32629,
+  "tests": [],
+  "suites": [
+   "MixerTapConfigurationTests"
+  ],
+  "expect_calls": 45
+ },
+ {
+  "file": "LocalizationFeatureContractTests.swift",
+  "lines": 548,
+  "bytes": 41322,
+  "tests": [],
+  "suites": [
+   "LocalizationFeatureContractTests"
+  ],
+  "expect_calls": 99
+ },
+ {
+  "file": "NotchCapsuleTests.swift",
+  "lines": 529,
+  "bytes": 40364,
+  "tests": [],
+  "suites": [
+   "NotchCapsuleTests"
+  ],
+  "expect_calls": 60
+ },
+ {
+  "file": "NotchMusicVisibilityTests.swift",
+  "lines": 526,
+  "bytes": 32534,
+  "tests": [],
+  "suites": [
+   "NotchMusicVisibilityTests"
+  ],
+  "expect_calls": 71
+ },
+ {
+  "file": "ScreenshotImageLayerTests.swift",
+  "lines": 524,
+  "bytes": 36038,
+  "tests": [],
+  "suites": [
+   "ScreenshotImageLayerTests"
+  ],
+  "expect_calls": 63
+ },
+ {
+  "file": "NotchNotificationReaderTests.swift",
+  "lines": 511,
+  "bytes": 30321,
+  "tests": [],
+  "suites": [
+   "NotchNotificationReaderTests"
+  ],
+  "expect_calls": 74
+ },
+ {
+  "file": "MediaFeatureTests.swift",
+  "lines": 503,
+  "bytes": 35569,
+  "tests": [],
+  "suites": [
+   "MediaFeatureTests"
+  ],
+  "expect_calls": 89
+ },
+ {
+  "file": "SwitcherFullscreenScopeTests.swift",
+  "lines": 499,
+  "bytes": 31216,
+  "tests": [],
+  "suites": [
+   "SwitcherFullscreenScopeTests"
+  ],
+  "expect_calls": 34
+ },
+ {
+  "file": "AgentUsageArchiveTests.swift",
+  "lines": 495,
+  "bytes": 32444,
+  "tests": [],
+  "suites": [
+   "AgentUsageArchiveTests",
+   "AgentUsageArchiveSettleTests",
+   "AgentUsageArchiveSaveTests"
+  ],
+  "expect_calls": 35
+ },
+ {
+  "file": "NetworkFeatureTests.swift",
+  "lines": 493,
+  "bytes": 33444,
+  "tests": [],
+  "suites": [
+   "NetworkFeatureTests"
+  ],
+  "expect_calls": 106
+ },
+ {
+  "file": "NotchMusicAutomationTests.swift",
+  "lines": 485,
+  "bytes": 31538,
+  "tests": [],
+  "suites": [
+   "NotchMusicAutomationTests"
+  ],
+  "expect_calls": 63
+ },
+ {
+  "file": "WindowServerCaptureTests.swift",
+  "lines": 464,
+  "bytes": 24757,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 51
+ },
+ {
+  "file": "CodexAccountLimitsTests.swift",
+  "lines": 463,
+  "bytes": 33174,
+  "tests": [],
+  "suites": [
+   "CodexAccountLimitsTests"
+  ],
+  "expect_calls": 47
+ },
+ {
+  "file": "AgentUsageReadTests.swift",
+  "lines": 448,
+  "bytes": 31459,
+  "tests": [],
+  "suites": [
+   "AgentUsageReadTests"
+  ],
+  "expect_calls": 34
+ },
+ {
+  "file": "AgentClaudeServerTests.swift",
+  "lines": 436,
+  "bytes": 31372,
+  "tests": [],
+  "suites": [
+   "AgentClaudeServerTests"
+  ],
+  "expect_calls": 35
+ },
+ {
+  "file": "KeepAwakeClamshellTests.swift",
+  "lines": 436,
+  "bytes": 24354,
+  "tests": [],
+  "suites": [
+   "KeepAwakeClamshellTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "ScratchpadStoreContractTests.swift",
+  "lines": 436,
+  "bytes": 24313,
+  "tests": [],
+  "suites": [
+   "ScratchpadStoreContractTests"
+  ],
+  "expect_calls": 49
+ },
+ {
+  "file": "SwitcherActivationTests.swift",
+  "lines": 419,
+  "bytes": 24270,
+  "tests": [],
+  "suites": [
+   "SwitcherActivationTests"
+  ],
+  "expect_calls": 49
+ },
+ {
+  "file": "WallpaperTests.swift",
+  "lines": 416,
+  "bytes": 22611,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 50
+ },
+ {
+  "file": "ScratchpadMarkTests.swift",
+  "lines": 410,
+  "bytes": 29404,
+  "tests": [],
+  "suites": [
+   "ScratchpadMarkTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "NotchFileToolsTests.swift",
+  "lines": 409,
+  "bytes": 28406,
+  "tests": [],
+  "suites": [
+   "NotchFileToolsTests"
+  ],
+  "expect_calls": 74
+ },
+ {
+  "file": "SwitcherWindowCloseTests.swift",
+  "lines": 409,
+  "bytes": 19322,
+  "tests": [],
+  "suites": [
+   "SwitcherWindowCloseTests"
+  ],
+  "expect_calls": 19
+ },
+ {
+  "file": "UpdateIntroFlowTests.swift",
+  "lines": 401,
+  "bytes": 22566,
+  "tests": [],
+  "suites": [
+   "UpdateIntroFlowTests"
+  ],
+  "expect_calls": 52
+ },
+ {
+  "file": "PreferencesFeatureTests.swift",
+  "lines": 391,
+  "bytes": 27938,
+  "tests": [],
+  "suites": [
+   "PreferencesFeatureTests"
+  ],
+  "expect_calls": 97
+ },
+ {
+  "file": "RecorderWriterTests.swift",
+  "lines": 391,
+  "bytes": 24842,
+  "tests": [],
+  "suites": [
+   "RecorderWriterTests"
+  ],
+  "expect_calls": 33
+ },
+ {
+  "file": "NotchMirrorTests.swift",
+  "lines": 388,
+  "bytes": 20898,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 33
+ },
+ {
+  "file": "ScreenshotCanvasModelTests.swift",
+  "lines": 384,
+  "bytes": 22345,
+  "tests": [],
+  "suites": [
+   "ScreenshotCanvasModelTests"
+  ],
+  "expect_calls": 41
+ },
+ {
+  "file": "UninstallerFlowTests.swift",
+  "lines": 378,
+  "bytes": 20847,
+  "tests": [],
+  "suites": [
+   "UninstallerFlowTests"
+  ],
+  "expect_calls": 40
+ },
+ {
+  "file": "NotchDownloadProgressTests.swift",
+  "lines": 376,
+  "bytes": 23662,
+  "tests": [],
+  "suites": [
+   "NotchDownloadProgressTests"
+  ],
+  "expect_calls": 46
+ },
+ {
+  "file": "SmoothScrollRoutingTests.swift",
+  "lines": 364,
+  "bytes": 22605,
+  "tests": [],
+  "suites": [
+   "SmoothScrollRoutingTests"
+  ],
+  "expect_calls": 40
+ },
+ {
+  "file": "NotchAudioLevelTests.swift",
+  "lines": 358,
+  "bytes": 19025,
+  "tests": [],
+  "suites": [
+   "NotchAudioLevelTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "NotchWatchTests.swift",
+  "lines": 358,
+  "bytes": 26764,
+  "tests": [],
+  "suites": [
+   "NotchWatchTests"
+  ],
+  "expect_calls": 70
+ },
+ {
+  "file": "ShelfDropRoutingTests.swift",
+  "lines": 354,
+  "bytes": 20934,
+  "tests": [],
+  "suites": [
+   "ShelfDropRoutingTests"
+  ],
+  "expect_calls": 37
+ },
+ {
+  "file": "MixerUniversalRoutingTests.swift",
+  "lines": 348,
+  "bytes": 21565,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 46
+ },
+ {
+  "file": "ScreenshotAutoShelfTests.swift",
+  "lines": 345,
+  "bytes": 15320,
+  "tests": [],
+  "suites": [
+   "ScreenshotAutoShelfTests"
+  ],
+  "expect_calls": 24
+ },
+ {
+  "file": "ReleaseDigestTests.swift",
+  "lines": 342,
+  "bytes": 21663,
+  "tests": [],
+  "suites": [
+   "ReleaseDigestTests"
+  ],
+  "expect_calls": 45
+ },
+ {
+  "file": "PointerOnDisplayTests.swift",
+  "lines": 334,
+  "bytes": 16881,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 10
+ },
+ {
+  "file": "WindowDirectionalModifierRuntimeTests.swift",
+  "lines": 327,
+  "bytes": 15591,
+  "tests": [],
+  "suites": [
+   "WindowDirectionalModifierRuntimeTests"
+  ],
+  "expect_calls": 18
+ },
+ {
+  "file": "AppUpdateRulesTests.swift",
+  "lines": 323,
+  "bytes": 22432,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 53
+ },
+ {
+  "file": "LinearScrollTapTests.swift",
+  "lines": 312,
+  "bytes": 17957,
+  "tests": [],
+  "suites": [
+   "LinearScrollTapTests"
+  ],
+  "expect_calls": 28
+ },
+ {
+  "file": "ScreenshotScrollingCaptureTests.swift",
+  "lines": 309,
+  "bytes": 17717,
+  "tests": [],
+  "suites": [
+   "ScreenshotScrollingCaptureTests"
+  ],
+  "expect_calls": 37
+ },
+ {
+  "file": "ShelfDragCompletionTests.swift",
+  "lines": 309,
+  "bytes": 17165,
+  "tests": [],
+  "suites": [
+   "ShelfDragCompletionTests"
+  ],
+  "expect_calls": 24
+ },
+ {
+  "file": "NotchVolumeFeedbackTests.swift",
+  "lines": 302,
+  "bytes": 17226,
+  "tests": [],
+  "suites": [
+   "NotchVolumeFeedbackTests"
+  ],
+  "expect_calls": 41
+ },
+ {
+  "file": "SwitcherAccessibilitySnapshotTests.swift",
+  "lines": 300,
+  "bytes": 16978,
+  "tests": [],
+  "suites": [
+   "SwitcherAccessibilitySnapshotTests"
+  ],
+  "expect_calls": 21
+ },
+ {
+  "file": "UninstallerCommandBarCleanupTests.swift",
+  "lines": 298,
+  "bytes": 15465,
+  "tests": [],
+  "suites": [
+   "UninstallerCommandBarCleanupTests"
+  ],
+  "expect_calls": 17
+ },
+ {
+  "file": "ScreenshotAutoCopyTests.swift",
+  "lines": 296,
+  "bytes": 12177,
+  "tests": [],
+  "suites": [
+   "ScreenshotAutoCopyTests"
+  ],
+  "expect_calls": 14
+ },
+ {
+  "file": "FanControlHardwareTests.swift",
+  "lines": 293,
+  "bytes": 15294,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 30
+ },
+ {
+  "file": "RecorderGIFWriterTests.swift",
+  "lines": 290,
+  "bytes": 16776,
+  "tests": [],
+  "suites": [
+   "RecorderGIFWriterTests"
+  ],
+  "expect_calls": 25
+ },
+ {
+  "file": "NotchDownloadFolderChoiceTests.swift",
+  "lines": 279,
+  "bytes": 13689,
+  "tests": [],
+  "suites": [
+   "NotchDownloadFolderChoiceTests"
+  ],
+  "expect_calls": 17
+ },
+ {
+  "file": "CopilotAgentTests.swift",
+  "lines": 278,
+  "bytes": 20083,
+  "tests": [],
+  "suites": [
+   "CopilotAgentTests"
+  ],
+  "expect_calls": 43
+ },
+ {
+  "file": "NotchBrowserArtworkLifecycleTests.swift",
+  "lines": 275,
+  "bytes": 12427,
+  "tests": [],
+  "suites": [
+   "NotchBrowserArtworkLifecycleTests",
+   "NotchMusicArtworkReplyTests"
+  ],
+  "expect_calls": 20
+ },
+ {
+  "file": "AXWindowResolverTests.swift",
+  "lines": 271,
+  "bytes": 13533,
+  "tests": [],
+  "suites": [
+   "AXWindowResolverTests"
+  ],
+  "expect_calls": 25
+ },
+ {
+  "file": "AppUpdatesTests.swift",
+  "lines": 270,
+  "bytes": 18570,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 27
+ },
+ {
+  "file": "NotchCaptureControlsTests.swift",
+  "lines": 270,
+  "bytes": 16048,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 44
+ },
+ {
+  "file": "PointerDisplayLookupTests.swift",
+  "lines": 270,
+  "bytes": 13472,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 4
+ },
+ {
+  "file": "NotchClipboardPageTests.swift",
+  "lines": 266,
+  "bytes": 16976,
+  "tests": [],
+  "suites": [
+   "NotchClipboardPageTests"
+  ],
+  "expect_calls": 36
+ },
+ {
+  "file": "MetricsTests.swift",
+  "lines": 263,
+  "bytes": 11938,
+  "tests": [],
+  "suites": [
+   "MetricsTests"
+  ],
+  "expect_calls": 7
+ },
+ {
+  "file": "NotchVolumeRoutingTests.swift",
+  "lines": 260,
+  "bytes": 13250,
+  "tests": [],
+  "suites": [
+   "NotchVolumeRoutingTests"
+  ],
+  "expect_calls": 19
+ },
+ {
+  "file": "CleanerEligibilityTests.swift",
+  "lines": 255,
+  "bytes": 17679,
+  "tests": [],
+  "suites": [
+   "CleanerEligibilityTests"
+  ],
+  "expect_calls": 21
+ },
+ {
+  "file": "NotchGestureTests.swift",
+  "lines": 255,
+  "bytes": 19650,
+  "tests": [],
+  "suites": [
+   "NotchGestureTests"
+  ],
+  "expect_calls": 81
+ },
+ {
+  "file": "PeripheralBatteryLifecycleTests.swift",
+  "lines": 252,
+  "bytes": 13947,
+  "tests": [],
+  "suites": [
+   "PeripheralBatteryLifecycleTests"
+  ],
+  "expect_calls": 34
+ },
+ {
+  "file": "QuickLauncherActionTests.swift",
+  "lines": 251,
+  "bytes": 13056,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 25
+ },
+ {
+  "file": "SuperKeyTapContract.swift",
+  "lines": 250,
+  "bytes": 12748,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 6
+ },
+ {
+  "file": "DockAutohideHoldTests.swift",
+  "lines": 249,
+  "bytes": 12949,
+  "tests": [],
+  "suites": [
+   "DockAutohideHoldTests"
+  ],
+  "expect_calls": 36
+ },
+ {
+  "file": "NotchEqualizerTests.swift",
+  "lines": 249,
+  "bytes": 14102,
+  "tests": [],
+  "suites": [
+   "NotchEqualizerTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "NotchFullscreenTests.swift",
+  "lines": 246,
+  "bytes": 14187,
+  "tests": [],
+  "suites": [
+   "NotchFullscreenTests"
+  ],
+  "expect_calls": 34
+ },
+ {
+  "file": "NotchAccessoryConnectionTests.swift",
+  "lines": 243,
+  "bytes": 11759,
+  "tests": [],
+  "suites": [
+   "NotchAccessoryConnectionTests"
+  ],
+  "expect_calls": 25
+ },
+ {
+  "file": "SwitcherScrollTests.swift",
+  "lines": 242,
+  "bytes": 13807,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 5
+ },
+ {
+  "file": "FeatureHubLayoutTests.swift",
+  "lines": 240,
+  "bytes": 12274,
+  "tests": [],
+  "suites": [
+   "FeatureHubLayoutTests"
+  ],
+  "expect_calls": 16
+ },
+ {
+  "file": "ShelfFilePromiseTests.swift",
+  "lines": 240,
+  "bytes": 15330,
+  "tests": [],
+  "suites": [
+   "ShelfFilePromiseTests"
+  ],
+  "expect_calls": 33
+ },
+ {
+  "file": "ClipboardHistoryAccessTests.swift",
+  "lines": 235,
+  "bytes": 10062,
+  "tests": [],
+  "suites": [
+   "ClipboardHistoryAccessTests"
+  ],
+  "expect_calls": 29
+ },
+ {
+  "file": "AgentCodexResetTests.swift",
+  "lines": 234,
+  "bytes": 16658,
+  "tests": [],
+  "suites": [
+   "AgentCodexResetTests"
+  ],
+  "expect_calls": 22
+ },
+ {
+  "file": "NotchCaptureKeyboardTests.swift",
+  "lines": 234,
+  "bytes": 12670,
+  "tests": [],
+  "suites": [
+   "NotchCaptureKeyboardTests"
+  ],
+  "expect_calls": 16
+ },
+ {
+  "file": "SpacesOrderRequestContract.swift",
+  "lines": 233,
+  "bytes": 10192,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 11
+ },
+ {
+  "file": "SwitcherSearchLayoutTests.swift",
+  "lines": 233,
+  "bytes": 12143,
+  "tests": [],
+  "suites": [
+   "SwitcherSearchLayoutTests"
+  ],
+  "expect_calls": 15
+ },
+ {
+  "file": "KeyboardFeatureTests.swift",
+  "lines": 232,
+  "bytes": 15353,
+  "tests": [
+   "testLayoutData"
+  ],
+  "suites": [
+   "KeyboardFeatureTests"
+  ],
+  "expect_calls": 24
+ },
+ {
+  "file": "SelfUninstallTests.swift",
+  "lines": 229,
+  "bytes": 11101,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 15
+ },
+ {
+  "file": "SoftwareDimmingRouteTests.swift",
+  "lines": 228,
+  "bytes": 11532,
+  "tests": [],
+  "suites": [
+   "SoftwareDimmingRouteTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "NotchNotificationTests.swift",
+  "lines": 227,
+  "bytes": 19503,
+  "tests": [],
+  "suites": [
+   "NotchNotificationTests"
+  ],
+  "expect_calls": 51
+ },
+ {
+  "file": "SpeedTestTests.swift",
+  "lines": 227,
+  "bytes": 9730,
+  "tests": [],
+  "suites": [
+   "SpeedTestTests"
+  ],
+  "expect_calls": 11
+ },
+ {
+  "file": "QuitAppsRuntimeTests.swift",
+  "lines": 225,
+  "bytes": 12259,
+  "tests": [],
+  "suites": [
+   "QuitAppsRuntimeTests"
+  ],
+  "expect_calls": 21
+ },
+ {
+  "file": "MixerRenderContinuityTests.swift",
+  "lines": 224,
+  "bytes": 12847,
+  "tests": [],
+  "suites": [
+   "MixerRenderContinuityTests"
+  ],
+  "expect_calls": 12
+ },
+ {
+  "file": "ScreenTextCompletionTests.swift",
+  "lines": 224,
+  "bytes": 9864,
+  "tests": [],
+  "suites": [
+   "ScreenTextCompletionTests"
+  ],
+  "expect_calls": 14
+ },
+ {
+  "file": "BrightnessKeyRoutingTests.swift",
+  "lines": 221,
+  "bytes": 11174,
+  "tests": [],
+  "suites": [
+   "BrightnessKeyRoutingTests"
+  ],
+  "expect_calls": 21
+ },
+ {
+  "file": "NotchKeyMonitorTests.swift",
+  "lines": 221,
+  "bytes": 12140,
+  "tests": [],
+  "suites": [
+   "NotchKeyMonitorTests"
+  ],
+  "expect_calls": 13
+ },
+ {
+  "file": "ScreenshotClipboardTests.swift",
+  "lines": 219,
+  "bytes": 11847,
+  "tests": [],
+  "suites": [
+   "ScreenshotClipboardTests"
+  ],
+  "expect_calls": 20
+ },
+ {
+  "file": "NotchMascotHidingTests.swift",
+  "lines": 217,
+  "bytes": 12181,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 23
+ },
+ {
+  "file": "KeepAwakeLidSleepTests.swift",
+  "lines": 215,
+  "bytes": 11010,
+  "tests": [],
+  "suites": [
+   "KeepAwakeLidSleepTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "PastePlainTests.swift",
+  "lines": 215,
+  "bytes": 11328,
+  "tests": [],
+  "suites": [
+   "PastePlainTests"
+  ],
+  "expect_calls": 13
+ },
+ {
+  "file": "CommandBarEmojiTests.swift",
+  "lines": 214,
+  "bytes": 12102,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 21
+ },
+ {
+  "file": "AXHiddenSpaceLookupTests.swift",
+  "lines": 211,
+  "bytes": 11093,
+  "tests": [],
+  "suites": [
+   "AXHiddenSpaceLookupTests"
+  ],
+  "expect_calls": 18
+ },
+ {
+  "file": "ClaudeAccountProfileTests.swift",
+  "lines": 205,
+  "bytes": 16461,
+  "tests": [],
+  "suites": [
+   "ClaudeAccountProfileTests"
+  ],
+  "expect_calls": 24
+ },
+ {
+  "file": "SwitcherAllWindowsTests.swift",
+  "lines": 202,
+  "bytes": 13579,
+  "tests": [],
+  "suites": [
+   "SwitcherAllWindowsTests"
+  ],
+  "expect_calls": 33
+ },
+ {
+  "file": "NotchLockScreenTests.swift",
+  "lines": 197,
+  "bytes": 13632,
+  "tests": [],
+  "suites": [
+   "NotchLockScreenTests"
+  ],
+  "expect_calls": 41
+ },
+ {
+  "file": "PostUpdateStatusItemRecoveryTests.swift",
+  "lines": 196,
+  "bytes": 10263,
+  "tests": [],
+  "suites": [
+   "PostUpdateStatusItemRecoveryTests"
+  ],
+  "expect_calls": 12
+ },
+ {
+  "file": "URLCleanerMetadataTests.swift",
+  "lines": 196,
+  "bytes": 11059,
+  "tests": [],
+  "suites": [
+   "URLCleanerMetadataTests"
+  ],
+  "expect_calls": 20
+ },
+ {
+  "file": "NotchWatchChoiceTests.swift",
+  "lines": 193,
+  "bytes": 8964,
+  "tests": [],
+  "suites": [
+   "NotchWatchChoiceTests"
+  ],
+  "expect_calls": 11
+ },
+ {
+  "file": "ClipboardCaptureRestoreTests.swift",
+  "lines": 192,
+  "bytes": 9577,
+  "tests": [],
+  "suites": [
+   "ClipboardCaptureRestoreTests"
+  ],
+  "expect_calls": 10
+ },
+ {
+  "file": "DockPreviewScrollTests.swift",
+  "lines": 191,
+  "bytes": 9125,
+  "tests": [],
+  "suites": [
+   "DockPreviewScrollTests"
+  ],
+  "expect_calls": 7
+ },
+ {
+  "file": "ScreenshotSpotlightEditingTests.swift",
+  "lines": 191,
+  "bytes": 9521,
+  "tests": [],
+  "suites": [
+   "ScreenshotSpotlightEditingTests"
+  ],
+  "expect_calls": 10
+ },
+ {
+  "file": "BrightnessStepTests.swift",
+  "lines": 189,
+  "bytes": 10302,
+  "tests": [],
+  "suites": [
+   "BrightnessStepTests"
+  ],
+  "expect_calls": 15
+ },
+ {
+  "file": "MenuBarBatteryWarningTests.swift",
+  "lines": 189,
+  "bytes": 12781,
+  "tests": [],
+  "suites": [
+   "MenuBarBatteryWarningTests"
+  ],
+  "expect_calls": 14
+ },
+ {
+  "file": "MouseSpacesGestureTapTests.swift",
+  "lines": 188,
+  "bytes": 10547,
+  "tests": [],
+  "suites": [
+   "MouseSpacesGestureTapTests"
+  ],
+  "expect_calls": 16
+ },
+ {
+  "file": "RecentCapturePanelTests.swift",
+  "lines": 186,
+  "bytes": 9836,
+  "tests": [],
+  "suites": [
+   "RecentCapturePanelTests"
+  ],
+  "expect_calls": 11
+ },
+ {
+  "file": "RecorderSystemAudioTrustTests.swift",
+  "lines": 185,
+  "bytes": 10164,
+  "tests": [],
+  "suites": [
+   "RecorderSystemAudioTrustTests"
+  ],
+  "expect_calls": 8
+ },
+ {
+  "file": "ScreenshotAttachedCaptureTests.swift",
+  "lines": 182,
+  "bytes": 9353,
+  "tests": [],
+  "suites": [
+   "ScreenshotAttachedCaptureTests"
+  ],
+  "expect_calls": 12
+ },
+ {
+  "file": "FanControlRecoveryTests.swift",
+  "lines": 180,
+  "bytes": 8424,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 11
+ },
+ {
+  "file": "NotchScreenEdgeClickTests.swift",
+  "lines": 180,
+  "bytes": 11948,
+  "tests": [],
+  "suites": [
+   "NotchScreenEdgeClickTests"
+  ],
+  "expect_calls": 16
+ },
+ {
+  "file": "DiskCapacityTests.swift",
+  "lines": 178,
+  "bytes": 9564,
+  "tests": [],
+  "suites": [
+   "DiskCapacityTests"
+  ],
+  "expect_calls": 21
+ },
+ {
+  "file": "FanControlResumeTests.swift",
+  "lines": 176,
+  "bytes": 8618,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 21
+ },
+ {
+  "file": "TransientPasteTests.swift",
+  "lines": 169,
+  "bytes": 8223,
+  "tests": [],
+  "suites": [
+   "TransientPasteTests"
+  ],
+  "expect_calls": 18
+ },
+ {
+  "file": "ScreenshotWatermarkTests.swift",
+  "lines": 167,
+  "bytes": 11007,
+  "tests": [],
+  "suites": [
+   "ScreenshotWatermarkTests"
+  ],
+  "expect_calls": 18
+ },
+ {
+  "file": "QuickTogglesAlertTests.swift",
+  "lines": 164,
+  "bytes": 7486,
+  "tests": [],
+  "suites": [
+   "QuickTogglesAlertTests"
+  ],
+  "expect_calls": 8
+ },
+ {
+  "file": "TextSnippetExpansionTests.swift",
+  "lines": 164,
+  "bytes": 7477,
+  "tests": [],
+  "suites": [
+   "TextSnippetExpansionTests"
+  ],
+  "expect_calls": 9
+ },
+ {
+  "file": "ScreenshotToolShortcutTests.swift",
+  "lines": 163,
+  "bytes": 11503,
+  "tests": [],
+  "suites": [
+   "ScreenshotToolShortcutTests"
+  ],
+  "expect_calls": 22
+ },
+ {
+  "file": "RecorderPreparationTests.swift",
+  "lines": 159,
+  "bytes": 7065,
+  "tests": [],
+  "suites": [
+   "RecorderPreparationTests"
+  ],
+  "expect_calls": 8
+ },
+ {
+  "file": "RadialFilePickerTests.swift",
+  "lines": 158,
+  "bytes": 7217,
+  "tests": [],
+  "suites": [
+   "RadialFilePickerTests"
+  ],
+  "expect_calls": 10
+ },
+ {
+  "file": "MonitorTokenTests.swift",
+  "lines": 156,
+  "bytes": 6787,
+  "tests": [],
+  "suites": [
+   "MonitorTokenTests"
+  ],
+  "expect_calls": 7
+ },
+ {
+  "file": "LaunchAtLoginSettingsTests.swift",
+  "lines": 154,
+  "bytes": 6839,
+  "tests": [],
+  "suites": [
+   "LaunchAtLoginSettingsTests"
+  ],
+  "expect_calls": 14
+ },
+ {
+  "file": "NotchSettingsChoiceTests.swift",
+  "lines": 153,
+  "bytes": 9553,
+  "tests": [],
+  "suites": [
+   "NotchSettingsChoiceTests"
+  ],
+  "expect_calls": 6
+ },
+ {
+  "file": "QuickTogglesQuitAllTests.swift",
+  "lines": 152,
+  "bytes": 9418,
+  "tests": [],
+  "suites": [
+   "QuickTogglesQuitAllTests"
+  ],
+  "expect_calls": 23
+ },
+ {
+  "file": "ProcessForceQuitTests.swift",
+  "lines": 151,
+  "bytes": 8712,
+  "tests": [],
+  "suites": [
+   "ProcessForceQuitTests"
+  ],
+  "expect_calls": 20
+ },
+ {
+  "file": "SettingsWindowTests.swift",
+  "lines": 148,
+  "bytes": 8380,
+  "tests": [],
+  "suites": [
+   "SettingsWindowTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "RecorderPresetImageStoreTests.swift",
+  "lines": 146,
+  "bytes": 10383,
+  "tests": [],
+  "suites": [
+   "RecorderPresetImageStoreTests"
+  ],
+  "expect_calls": 25
+ },
+ {
+  "file": "LocalizationTests.swift",
+  "lines": 145,
+  "bytes": 8311,
+  "tests": [],
+  "suites": [
+   "LocalizationTests"
+  ],
+  "expect_calls": 16
+ },
+ {
+  "file": "MixerLevelCompensationTests.swift",
+  "lines": 145,
+  "bytes": 7331,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 6
+ },
+ {
+  "file": "RecorderZoomAimingTests.swift",
+  "lines": 144,
+  "bytes": 7400,
+  "tests": [],
+  "suites": [
+   "RecorderZoomAimingTests"
+  ],
+  "expect_calls": 18
+ },
+ {
+  "file": "KeepAwakeDimmingTests.swift",
+  "lines": 143,
+  "bytes": 7203,
+  "tests": [],
+  "suites": [
+   "KeepAwakeDimmingTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "MediaDialogHostTests.swift",
+  "lines": 142,
+  "bytes": 6648,
+  "tests": [],
+  "suites": [
+   "MediaDialogHostTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "DockPreviewPositionTests.swift",
+  "lines": 140,
+  "bytes": 7238,
+  "tests": [],
+  "suites": [
+   "DockPreviewPositionTests"
+  ],
+  "expect_calls": 6
+ },
+ {
+  "file": "NotchSectionPagingTests.swift",
+  "lines": 135,
+  "bytes": 9099,
+  "tests": [],
+  "suites": [
+   "NotchSectionPagingTests"
+  ],
+  "expect_calls": 22
+ },
+ {
+  "file": "PortManagerRefreshTests.swift",
+  "lines": 135,
+  "bytes": 6746,
+  "tests": [],
+  "suites": [
+   "PortManagerRefreshTests"
+  ],
+  "expect_calls": 15
+ },
+ {
+  "file": "SystemMonitorPlanTests.swift",
+  "lines": 134,
+  "bytes": 8299,
+  "tests": [],
+  "suites": [
+   "SystemMonitorPlanTests"
+  ],
+  "expect_calls": 22
+ },
+ {
+  "file": "ScreenshotCanvasSupportTests.swift",
+  "lines": 129,
+  "bytes": 8846,
+  "tests": [],
+  "suites": [
+   "ScreenshotCanvasSupportTests"
+  ],
+  "expect_calls": 22
+ },
+ {
+  "file": "ScreenshotOCRControlTests.swift",
+  "lines": 128,
+  "bytes": 6919,
+  "tests": [],
+  "suites": [
+   "ScreenshotOCRControlTests"
+  ],
+  "expect_calls": 5
+ },
+ {
+  "file": "ScreenshotPreviewHoverTests.swift",
+  "lines": 128,
+  "bytes": 6558,
+  "tests": [],
+  "suites": [
+   "ScreenshotPreviewHoverTests"
+  ],
+  "expect_calls": 15
+ },
+ {
+  "file": "AgentUsageSummaryCacheTests.swift",
+  "lines": 127,
+  "bytes": 8167,
+  "tests": [],
+  "suites": [
+   "AgentUsageSummaryCacheTests"
+  ],
+  "expect_calls": 8
+ },
+ {
+  "file": "DiskImageHomebrewTests.swift",
+  "lines": 126,
+  "bytes": 6740,
+  "tests": [],
+  "suites": [
+   "DiskImageHomebrewTests"
+  ],
+  "expect_calls": 9
+ },
+ {
+  "file": "M4MaxTemperatureFixtures.swift",
+  "lines": 126,
+  "bytes": 4025,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 0
+ },
+ {
+  "file": "CommandBarSelectionTests.swift",
+  "lines": 124,
+  "bytes": 6255,
+  "tests": [],
+  "suites": [
+   "CommandBarSelectionTests"
+  ],
+  "expect_calls": 9
+ },
+ {
+  "file": "RecentCaptureStoreTests.swift",
+  "lines": 123,
+  "bytes": 7897,
+  "tests": [],
+  "suites": [
+   "RecentCaptureStoreTests"
+  ],
+  "expect_calls": 19
+ },
+ {
+  "file": "HomebrewOwnershipTests.swift",
+  "lines": 122,
+  "bytes": 6662,
+  "tests": [],
+  "suites": [
+   "HomebrewOwnershipTests"
+  ],
+  "expect_calls": 15
+ },
+ {
+  "file": "NotchDownloadScanTests.swift",
+  "lines": 121,
+  "bytes": 5908,
+  "tests": [],
+  "suites": [
+   "NotchDownloadScanTests"
+  ],
+  "expect_calls": 4
+ },
+ {
+  "file": "ClipboardHistoryImageEditorTests.swift",
+  "lines": 119,
+  "bytes": 6816,
+  "tests": [],
+  "suites": [
+   "ClipboardHistoryImageEditorTests"
+  ],
+  "expect_calls": 11
+ },
+ {
+  "file": "MixerHeadphonesDisconnectTests.swift",
+  "lines": 119,
+  "bytes": 5852,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 10
+ },
+ {
+  "file": "ClipboardHistoryWriteTests.swift",
+  "lines": 118,
+  "bytes": 5563,
+  "tests": [],
+  "suites": [
+   "ClipboardHistoryWriteTests"
+  ],
+  "expect_calls": 13
+ },
+ {
+  "file": "AudioPriorityTests.swift",
+  "lines": 116,
+  "bytes": 7656,
+  "tests": [],
+  "suites": [
+   "AudioPriorityTests"
+  ],
+  "expect_calls": 21
+ },
+ {
+  "file": "DockPreviewScopeTests.swift",
+  "lines": 116,
+  "bytes": 5136,
+  "tests": [],
+  "suites": [
+   "DockPreviewScopeTests"
+  ],
+  "expect_calls": 12
+ },
+ {
+  "file": "NotchUpdateTests.swift",
+  "lines": 114,
+  "bytes": 5741,
+  "tests": [],
+  "suites": [
+   "NotchUpdateTests"
+  ],
+  "expect_calls": 6
+ },
+ {
+  "file": "NotchPanelTests.swift",
+  "lines": 112,
+  "bytes": 6777,
+  "tests": [],
+  "suites": [
+   "NotchPanelTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "RecorderSampleTimingTests.swift",
+  "lines": 112,
+  "bytes": 7056,
+  "tests": [],
+  "suites": [
+   "RecorderSampleTimingTests"
+  ],
+  "expect_calls": 12
+ },
+ {
+  "file": "WindowFocusHistoryTests.swift",
+  "lines": 112,
+  "bytes": 6768,
+  "tests": [],
+  "suites": [
+   "WindowFocusHistoryTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "DockPreviewFrameRestorationTests.swift",
+  "lines": 110,
+  "bytes": 5931,
+  "tests": [],
+  "suites": [
+   "DockPreviewFrameRestorationTests"
+  ],
+  "expect_calls": 10
+ },
+ {
+  "file": "CopilotArchiveTests.swift",
+  "lines": 108,
+  "bytes": 6981,
+  "tests": [],
+  "suites": [
+   "CopilotArchiveTests"
+  ],
+  "expect_calls": 8
+ },
+ {
+  "file": "RecorderExportSpeedTests.swift",
+  "lines": 108,
+  "bytes": 6603,
+  "tests": [],
+  "suites": [
+   "RecorderExportSpeedTests"
+  ],
+  "expect_calls": 24
+ },
+ {
+  "file": "HarnessReaderContractTests.swift",
+  "lines": 106,
+  "bytes": 6918,
+  "tests": [],
+  "suites": [
+   "HarnessReaderContractTests"
+  ],
+  "expect_calls": 16
+ },
+ {
+  "file": "SliderScrollRoutingTests.swift",
+  "lines": 106,
+  "bytes": 5459,
+  "tests": [],
+  "suites": [
+   "SliderScrollRoutingTests"
+  ],
+  "expect_calls": 10
+ },
+ {
+  "file": "MediaWorkspaceLayoutTests.swift",
+  "lines": 105,
+  "bytes": 4951,
+  "tests": [],
+  "suites": [
+   "MediaWorkspaceLayoutTests"
+  ],
+  "expect_calls": 8
+ },
+ {
+  "file": "StorageFeatureTests.swift",
+  "lines": 105,
+  "bytes": 6537,
+  "tests": [],
+  "suites": [
+   "StorageFeatureTests"
+  ],
+  "expect_calls": 16
+ },
+ {
+  "file": "NotchAgentLimitReadingTests.swift",
+  "lines": 103,
+  "bytes": 6299,
+  "tests": [],
+  "suites": [
+   "NotchAgentLimitReadingTests"
+  ],
+  "expect_calls": 4
+ },
+ {
+  "file": "NotchSliderEditingTests.swift",
+  "lines": 103,
+  "bytes": 7710,
+  "tests": [],
+  "suites": [
+   "NotchSliderEditingTests"
+  ],
+  "expect_calls": 16
+ },
+ {
+  "file": "NotchAgentAnimationTests.swift",
+  "lines": 102,
+  "bytes": 5390,
+  "tests": [],
+  "suites": [
+   "NotchAgentAnimationTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "NowPlayingOpenContract.swift",
+  "lines": 101,
+  "bytes": 5530,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 8
+ },
+ {
+  "file": "PreferenceNamespaceTests.swift",
+  "lines": 99,
+  "bytes": 5014,
+  "tests": [],
+  "suites": [
+   "PreferenceNamespaceTests"
+  ],
+  "expect_calls": 12
+ },
+ {
+  "file": "TestSuite.swift",
+  "lines": 97,
+  "bytes": 4953,
+  "tests": [],
+  "suites": [
+   "TestHarnessTests"
+  ],
+  "expect_calls": 18
+ },
+ {
+  "file": "CleanerScanFlowTests.swift",
+  "lines": 95,
+  "bytes": 4183,
+  "tests": [],
+  "suites": [
+   "CleanerScanFlowTests"
+  ],
+  "expect_calls": 5
+ },
+ {
+  "file": "NotchLyricsCorpusTests.swift",
+  "lines": 94,
+  "bytes": 7222,
+  "tests": [],
+  "suites": [
+   "NotchLyricsCorpusTests"
+  ],
+  "expect_calls": 7
+ },
+ {
+  "file": "WindowStageManagerTests.swift",
+  "lines": 93,
+  "bytes": 6523,
+  "tests": [],
+  "suites": [
+   "WindowStageManagerTests"
+  ],
+  "expect_calls": 17
+ },
+ {
+  "file": "AgentUsageEventDeliveryTests.swift",
+  "lines": 92,
+  "bytes": 3864,
+  "tests": [],
+  "suites": [
+   "AgentUsageEventDeliveryTests"
+  ],
+  "expect_calls": 6
+ },
+ {
+  "file": "MixerNativeDragTests.swift",
+  "lines": 91,
+  "bytes": 6241,
+  "tests": [],
+  "suites": [
+   "MixerNativeDragTests"
+  ],
+  "expect_calls": 12
+ },
+ {
+  "file": "UpdateHighlightsTests.swift",
+  "lines": 91,
+  "bytes": 4548,
+  "tests": [],
+  "suites": [
+   "UpdateHighlightsTests"
+  ],
+  "expect_calls": 4
+ },
+ {
+  "file": "NotchClickElsewhereTests.swift",
+  "lines": 90,
+  "bytes": 4277,
+  "tests": [],
+  "suites": [
+   "NotchClickElsewhereTests"
+  ],
+  "expect_calls": 8
+ },
+ {
+  "file": "WindowVisibilityTests.swift",
+  "lines": 89,
+  "bytes": 3888,
+  "tests": [],
+  "suites": [
+   "WindowVisibilityTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "MenuPanelKeyTests.swift",
+  "lines": 88,
+  "bytes": 3662,
+  "tests": [],
+  "suites": [
+   "MenuPanelKeyTests"
+  ],
+  "expect_calls": 5
+ },
+ {
+  "file": "AppUpdateHandoffTests.swift",
+  "lines": 87,
+  "bytes": 3936,
+  "tests": [],
+  "suites": [
+   "AppUpdateHandoffTests"
+  ],
+  "expect_calls": 8
+ },
+ {
+  "file": "WindowGestureApplyRuntimeTests.swift",
+  "lines": 87,
+  "bytes": 4041,
+  "tests": [],
+  "suites": [
+   "WindowGestureApplyRuntimeTests"
+  ],
+  "expect_calls": 5
+ },
+ {
+  "file": "KeepAwakeTimerHandoffTests.swift",
+  "lines": 86,
+  "bytes": 4299,
+  "tests": [],
+  "suites": [
+   "KeepAwakeTimerHandoffTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "PlainTextLineMoverTests.swift",
+  "lines": 78,
+  "bytes": 5392,
+  "tests": [],
+  "suites": [
+   "PlainTextLineMoverTests"
+  ],
+  "expect_calls": 8
+ },
+ {
+  "file": "ClipboardSensitiveTextPreferenceTests.swift",
+  "lines": 77,
+  "bytes": 4508,
+  "tests": [],
+  "suites": [
+   "ClipboardSensitiveTextPreferenceTests"
+  ],
+  "expect_calls": 10
+ },
+ {
+  "file": "NotchMissionControlPollingTests.swift",
+  "lines": 76,
+  "bytes": 3924,
+  "tests": [],
+  "suites": [
+   "NotchMissionControlPollingTests"
+  ],
+  "expect_calls": 8
+ },
+ {
+  "file": "NotchVolumeKeyTests.swift",
+  "lines": 76,
+  "bytes": 5472,
+  "tests": [],
+  "suites": [
+   "NotchVolumeKeyTests"
+  ],
+  "expect_calls": 28
+ },
+ {
+  "file": "RecorderSystemAudioTapLifecycleTests.swift",
+  "lines": 75,
+  "bytes": 3353,
+  "tests": [],
+  "suites": [
+   "RecorderSystemAudioTapLifecycleTests"
+  ],
+  "expect_calls": 4
+ },
+ {
+  "file": "NotchLyricsTimelineTests.swift",
+  "lines": 74,
+  "bytes": 3834,
+  "tests": [],
+  "suites": [
+   "NotchLyricsTimelineTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "SystemSectionBreakdownTests.swift",
+  "lines": 74,
+  "bytes": 3216,
+  "tests": [],
+  "suites": [
+   "SystemSectionBreakdownTests"
+  ],
+  "expect_calls": 5
+ },
+ {
+  "file": "UpdateAdminInstallTests.swift",
+  "lines": 73,
+  "bytes": 3163,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 3
+ },
+ {
+  "file": "AgentUsagePollingTests.swift",
+  "lines": 70,
+  "bytes": 3324,
+  "tests": [],
+  "suites": [
+   "AgentUsagePollingTests"
+  ],
+  "expect_calls": 9
+ },
+ {
+  "file": "CleanerLayoutTests.swift",
+  "lines": 69,
+  "bytes": 3325,
+  "tests": [],
+  "suites": [
+   "CleanerLayoutTests"
+  ],
+  "expect_calls": 3
+ },
+ {
+  "file": "MixerPercentKeyTests.swift",
+  "lines": 66,
+  "bytes": 2716,
+  "tests": [],
+  "suites": [
+   "MixerPercentKeyTests"
+  ],
+  "expect_calls": 4
+ },
+ {
+  "file": "QuitProtectionRoutingContract.swift",
+  "lines": 65,
+  "bytes": 2574,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 0
+ },
+ {
+  "file": "AssistiveKeyboardTests.swift",
+  "lines": 63,
+  "bytes": 3299,
+  "tests": [],
+  "suites": [
+   "AssistiveKeyboardTests"
+  ],
+  "expect_calls": 15
+ },
+ {
+  "file": "WallpaperThumbnailTests.swift",
+  "lines": 63,
+  "bytes": 2919,
+  "tests": [],
+  "suites": [
+   "WallpaperThumbnailTests"
+  ],
+  "expect_calls": 3
+ },
+ {
+  "file": "OverlayPanelTests.swift",
+  "lines": 61,
+  "bytes": 4088,
+  "tests": [],
+  "suites": [
+   "OverlayPanelTests"
+  ],
+  "expect_calls": 3
+ },
+ {
+  "file": "RecorderExportChipTests.swift",
+  "lines": 61,
+  "bytes": 2418,
+  "tests": [],
+  "suites": [
+   "RecorderExportChipTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "KeyboardDebounceTapTests.swift",
+  "lines": 59,
+  "bytes": 2943,
+  "tests": [],
+  "suites": [
+   "KeyboardDebounceTapTests"
+  ],
+  "expect_calls": 6
+ },
+ {
+  "file": "NotchCommandBarHeightTests.swift",
+  "lines": 59,
+  "bytes": 2800,
+  "tests": [],
+  "suites": [
+   "NotchCommandBarHeightTests"
+  ],
+  "expect_calls": 6
+ },
+ {
+  "file": "ProcessNameTests.swift",
+  "lines": 58,
+  "bytes": 2968,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 5
+ },
+ {
+  "file": "WindowStageManagerMaximizerTests.swift",
+  "lines": 57,
+  "bytes": 3080,
+  "tests": [],
+  "suites": [
+   "WindowStageManagerMaximizerTests"
+  ],
+  "expect_calls": 6
+ },
+ {
+  "file": "CleanerLastRunContract.swift",
+  "lines": 56,
+  "bytes": 2237,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 1
+ },
+ {
+  "file": "PointerScreenTests.swift",
+  "lines": 51,
+  "bytes": 2686,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 2
+ },
+ {
+  "file": "ScrollZoomFocusTests.swift",
+  "lines": 46,
+  "bytes": 2276,
+  "tests": [],
+  "suites": [
+   "ScrollZoomFocusTests"
+  ],
+  "expect_calls": 2
+ },
+ {
+  "file": "NotchKeyboardLightTests.swift",
+  "lines": 42,
+  "bytes": 2701,
+  "tests": [],
+  "suites": [
+   "NotchKeyboardLightTests"
+  ],
+  "expect_calls": 8
+ },
+ {
+  "file": "NotchSettingsTabRowTests.swift",
+  "lines": 41,
+  "bytes": 2240,
+  "tests": [],
+  "suites": [
+   "NotchSettingsTabRowTests"
+  ],
+  "expect_calls": 2
+ },
+ {
+  "file": "SoundOutputSwitchTests.swift",
+  "lines": 39,
+  "bytes": 2156,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 4
+ },
+ {
+  "file": "SystemMonitorCPUTests.swift",
+  "lines": 39,
+  "bytes": 1985,
+  "tests": [],
+  "suites": [
+   "SystemMonitorCPUTests"
+  ],
+  "expect_calls": 5
+ },
+ {
+  "file": "ScrollingTitleMotionTests.swift",
+  "lines": 34,
+  "bytes": 1287,
+  "tests": [],
+  "suites": [
+   "ScrollingTitleMotionTests"
+  ],
+  "expect_calls": 3
+ },
+ {
+  "file": "KeepAwakeCatalogTests.swift",
+  "lines": 32,
+  "bytes": 1690,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 4
+ },
+ {
+  "file": "ScreenCaptureToolPickerTests.swift",
+  "lines": 29,
+  "bytes": 1526,
+  "tests": [],
+  "suites": [
+   "ScreenCaptureToolPickerTests"
+  ],
+  "expect_calls": 2
+ },
+ {
+  "file": "NotchPresentationProbeArgumentTests.swift",
+  "lines": 23,
+  "bytes": 1181,
+  "tests": [],
+  "suites": [
+   "NotchPresentationProbeArgumentTests"
+  ],
+  "expect_calls": 3
+ },
+ {
+  "file": "MenuPanelSectionGateTests.swift",
+  "lines": 22,
+  "bytes": 1196,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 1
+ },
+ {
+  "file": "NetworkAddressTests.swift",
+  "lines": 22,
+  "bytes": 1308,
+  "tests": [],
+  "suites": [
+   "NetworkAddressTests"
+  ],
+  "expect_calls": 0
+ },
+ {
+  "file": "MenuPanelToggleLabelTests.swift",
+  "lines": 19,
+  "bytes": 924,
+  "tests": [],
+  "suites": [],
+  "expect_calls": 2
+ }
+]

@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The only crate that talks to Win32 directly.
+//!
+//! Everything here is user-scope: no elevation, no service control, no writes
+//! outside the app's own data directory, no access to system files.
+//!
+//! Safety rule for this crate: every `unsafe` block is small, wrapped in a safe
+//! API, and must not unwind (release builds use `panic = "abort"`).
+
+mod execution_state;
+pub mod hotkeys;
+mod layout;
+mod monitors;
+mod sys;
+mod tray;
+mod window;
+
+pub use execution_state::{AwakeMode, KeepAwake};
+pub use layout::{LayoutService, Outcome};
+pub use monitors::{Flip, Monitor, init_process, monitor_handle_for, monitors, work_area_for};
+pub use sys::{ScreenInfo, screen_info};
+pub use tray::{Tray, TrayEvent};
+pub use window::{Window, pump_once};
+
+/// True when another copy of this app already owns the per-user mutex. A second
+/// instance would fight the first one for the same global hotkeys.
+pub fn already_running() -> bool {
+    already_running_named(windows::core::w!("Local\\zed-single-instance"))
+}
+
+fn already_running_named(name: windows::core::PCWSTR) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
+    use windows::Win32::System::Threading::CreateMutexW;
+
+    // SAFETY: a named per-user mutex; the handle is kept for the process
+    // lifetime so the name stays taken.
+    match unsafe { CreateMutexW(None, false, name) } {
+        Ok(handle) => {
+            // SAFETY: creating the mutex may set the last-error value.
+            let exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+            if exists {
+                // SAFETY: closing a handle we just opened.
+                let _ = unsafe { CloseHandle(handle) };
+            } else {
+                // Deliberately never closed: the name must stay taken until this
+                // process exits, and the kernel owns the object, not the number.
+            }
+            exists
+        }
+        Err(_) => false,
+    }
+}
+
+/// Errors from the Win32 layer.
+#[derive(Debug)]
+pub enum Error {
+    /// A Win32 call reported a failure.
+    Win(windows::core::Error),
+    /// A Win32 call returned a null/invalid handle without setting an error.
+    Unavailable(&'static str),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Win(err) => write!(f, "win32: {err}"),
+            Error::Unavailable(what) => write!(f, "{what} is unavailable"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<windows::core::Error> for Error {
+    fn from(err: windows::core::Error) -> Self {
+        Error::Win(err)
+    }
+}
+
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_instance_sees_the_first_one() {
+        // A unique name so the test cannot collide with a running app.
+        let name = windows::core::w!("Local\\zed-instance-test");
+        assert!(!already_running_named(name), "first owner");
+        assert!(
+            already_running_named(name),
+            "second caller sees the name taken"
+        );
+    }
+}

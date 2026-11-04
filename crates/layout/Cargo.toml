@@ -1,0 +1,9 @@
+[package]
+name = "zed-layout"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Pure window-layout geometry ported from WindowLayoutSupport.swift"
+
+[dependencies]

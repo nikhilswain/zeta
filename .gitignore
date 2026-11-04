@@ -1,0 +1,29 @@
+# Reference clone (read-only). Recreate with:
+#   git clone --depth 1 https://github.com/vorssaint/vorssaint-utils.git upstream
+/upstream/
+
+# Rust build output
+/target/
+**/target/
+
+# Local app bundles / packaging
+/build/
+/dist/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Generated analysis is intentionally committed (see analysis/generated).
+# The large raw-head dump can be regenerated and is not needed in git.
+/analysis/generated/service-heads.txt
+
+# Local sandbox: dev/test state never leaves the repo
+/.sandbox/
+
+# Python bytecode from the generator scripts
+__pycache__/
+*.pyc

@@ -1,0 +1,9 @@
+[package]
+name = "xtask"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Repo automation: fmt, check, test, selftest, generators"
+
+[dependencies]

@@ -1,0 +1,96 @@
+# Safety rules — read before writing platform code
+
+These are hard constraints for this repository. They exist because the target
+platform lets a small mistake change the machine, and the owner's rule is that
+nothing here may do that without an explicit, informed decision.
+
+## Hard rules
+
+1. **Never elevate.** No UAC prompt, no `runas`, no privileged helper, no
+   service account. If a test needs admin, it does not run.
+2. **Never write outside our own directories.** The only writable roots are the
+   repo-local `.sandbox/` (development and tests) and `%LOCALAPPDATA%\zed`
+   (an installed build). No `%ProgramFiles%`, no `%ProgramData%`, no Windows
+   directory, no drive root.
+3. **Never modify machine-scope registry state.** `HKCU` for our own settings is
+   acceptable later and will be asked for in advance; machine-scope keys are out.
+4. **Never install or control services, drivers, scheduled tasks or firewall
+   rules.** No `sc`, no driver loading, no `netsh`, no `bcdedit`, no `dism`.
+5. **Never change another application's windows, input or audio without an
+   explicit gate.** Low-level input hooks are system-wide even without admin;
+   they ship only behind a feature switch the user turns on, and only after the
+   approval protocol below.
+6. **Ask first, then wait.** Any operation that could escape the two directories,
+   change shared machine state, or affect other processes is proposed in writing
+   *before* it is implemented or run. Approval is per operation, not standing.
+
+## Sandbox
+
+| Layer | How |
+|---|---|
+| Data root | `ZED_DATA_DIR` → `<repo>/.sandbox/`. `cargo xtask run/test/selftest` set this automatically; an installed build falls back to `%LOCALAPPDATA%\zed`. |
+| Unit tests | Each test creates and removes its own directory under `%TEMP%`; no test reads or writes a shared location. |
+| Toolchain | Per-user Rust in `%USERPROFILE%\.cargo` and `%USERPROFILE%\.rustup`; GNU host with its own linker, so no Visual Studio install is needed. |
+| Visible UI | Creating our own window or tray icon is allowed (it is our process's UI) but any test that shows something is opt-in, short-lived and cleaned up in `Drop`. |
+| Machine-level isolation | **Not used.** Windows Sandbox, Hyper-V and WSL all require admin to enable, so they are out of scope by rule 1. Isolation is directory- and process-scoped, and verified by the audit below. |
+
+## Test tiers
+
+| Tier | Needs | Examples | Status |
+|---|---|---|---|
+| 1. Pure | nothing | feature catalog, availability rules, settings sanitizers, URL rules, geometry | runs anywhere, always on |
+| 2. Process-local Win32 | our own process | execution-state requests, own window, own tray icon, own file writes | runs here, no approval needed |
+| 3. Visible or audible | the desktop | tray smoke test (icon appears for ~1s), later a panel window | opt-in command, announced before it runs |
+| 4. Shared machine state | approval | global input hooks, default audio endpoint, other apps' windows, registry writes, package installs | **blocked** until approved in writing |
+
+Tier 4 is not "forbidden forever"; it is the list we must ask about. The pending
+items we already know about:
+
+- `SetWindowsHookExW(WH_MOUSE_LL / WH_KEYBOARD_LL)` — global input observation.
+- `SetForegroundWindow` against windows we do not own (window layout, switcher).
+- Default audio endpoint switching (private `IPolicyConfig`).
+- `HKCU\...\Run` auto-start, if we choose that over a Start Menu shortcut.
+- `winget` operations (install/uninstall/upgrade) from inside the app.
+- Deleting files for the uninstaller/cleaner (Recycle Bin only, never permanent).
+- DDC/CI monitor brightness writes.
+
+## Approval protocol
+
+When a task reaches one of those, stop and send a request with:
+
+1. **Operation** — the exact call, library and flags.
+2. **Scope** — what it reads/writes, for which processes or files, and whether
+   it survives reboot.
+3. **Reversibility** — the exact revert path, and what happens on a crash
+   mid-operation.
+4. **Risk** — failure modes, blast radius, and what the user would notice.
+5. **Test plan** — how it is proved, on what, and how it is undone afterwards.
+
+Nothing from that list is implemented or executed before an answer.
+
+## Approved operations
+
+| Date | Operation | Scope | Revert | Status |
+|---|---|---|---|---|
+| 2026-11-04 | Layout placement: `SetWindowPos` (`SWP_NOACTIVATE` + `SWP_NOZORDER`) on the foreground window, plus `RegisterHotKey` for 14 `Ctrl+Alt` chords | one window per keypress; no elevation, no z-order or activation change, no registry, nothing persists after exit | every target's previous frame is journalled and `Ctrl+Alt+R` puts it back; a crash leaves the window where the user can drag it | approved ("alright let's build it") |
+
+Conditions attached to that approval:
+
+- targets are the **foreground** window only, never our own process, never hidden
+  or non-resizable windows;
+- tests run against a window this process created; a foreign window is only
+  touched by a keypress the owner makes;
+- a chord another app already owns is reported and skipped, never forced;
+- no new chord outside `Ctrl+Alt` without asking again.
+
+## Enforcement
+
+`cargo xtask audit` scans `crates/`, `apps/`, `xtask/` and `tools/` for tokens
+that indicate elevation, machine directories, service control or destructive
+system commands (`xtask/audit-rules.txt` holds the list). A line that legitimately
+mentions one annotates itself with `safety-allow: <reason>`; a whole file can be
+exempted the same way in its first five lines. The audit is part of
+`cargo xtask all`.
+
+The guard is deliberately dumb: it cannot prove absence of risk, only that the
+obvious escape hatches are not sitting in the source unnoticed.

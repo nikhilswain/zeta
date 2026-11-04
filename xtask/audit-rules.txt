@@ -1,0 +1,37 @@
+# Forbidden in source: anything that needs admin rights or touches a system
+# location. One token per line; case-insensitive; '#' starts a comment.
+# A line that must mention one adds: safety-allow: <reason>
+
+# privilege / elevation
+runas
+adjusttokenprivileges
+sedebugprivilege
+openprocesstoken
+createprocessasuser
+impersonateloggedonuser
+
+# system-level registry
+hkey_local_machine
+hklm
+
+# services, tasks, drivers
+openscmanager
+createservicew
+sc create
+schtasks
+bcdedit
+
+# machine directories
+system32
+\\windows\\
+program files
+programdata
+
+# destructive system commands
+shutdown /
+dism
+netsh
+powercfg /set
+reg add
+takeown
+icacls

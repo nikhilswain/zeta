@@ -1,0 +1,6 @@
+# Pinned to the GNU host on purpose: it ships its own linker, so the build
+# works without Visual Studio Build Tools and without any admin install.
+[toolchain]
+channel = "stable-x86_64-pc-windows-gnu"
+components = ["clippy", "rustfmt"]
+targets = ["x86_64-pc-windows-gnu"]

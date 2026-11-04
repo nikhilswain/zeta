@@ -1,0 +1,84 @@
+# Changelog — 2026-11-04
+
+<!-- One file per day. Append only; never rewrite an earlier day. Written by tools/changelog.py. -->
+
+## Added
+
+- 16:41 — analysis/16-windows-target.md: Windows target research (environment audit, M0-W slice, per-feature verdicts, risks).
+- 16:41 — tools/windows_scope.py + analysis/generated/windows-scope.{md,json}: 79/79 features classified by Windows verdict, tier, effort, Win32 API and crate.
+- 16:41 — tools/changelog.py + changelog/: append-only daily changelog convention (this file).
+- 16:58 — Cargo workspace: crates/{core,settings,win} + apps/zed + xtask; rust-toolchain.toml pins stable-x86_64-pc-windows-gnu; .cargo/config.toml adds the xtask alias; release profile is LTO fat + panic=abort.
+- 16:58 — crates/core: Feature enum generated from FeatureCatalog.swift (79 ids), FeatureGroup (8), Permission (12), Availability + Essential/Windows/Battery presets, all OS-neutral.
+- 16:58 — crates/settings: typed Settings + KeepAwakeSettings, sanitizers, sandbox-aware Store, atomic save, corrupt-file recovery.
+- 16:58 — crates/win: tray (hidden window + Shell_NotifyIconW + popup menu), KeepAwake RAII guard (SetThreadExecutionState), screen/work-area probes.
+- 16:58 — apps/zed: zed binary with tray loop, --selftest, --keep-awake SECS, --tray-smoke MS.
+- 16:58 — tools/gen_core_features.py (drift-proof enum), tools/env.ps1 (session PATH + sandbox), SAFETY.md (hard rules + approval protocol), xtask audit + audit-rules.txt, .sandbox gitignore.
+- 17:06 — crates/layout: pure window-layout geometry ported 1:1 from WindowLayoutSupport.swift — 41 actions with stable ids/capabilities, one fractional-cell table instead of 41 branches, screen gap (80pt floor), window gap (half-shave on shared edges), margin maximize (0-25% clamp), center, anchored resizing, repeat cycles, display neighbours and transfer.
+- 17:06 — crates/layout tests: 30 tests pinning the upstream oracle values (visible frame 0,40,1440x860 and window 200,200,800x500), the sixths/quarters/thirds rounding cases, gap combinations, oversized-frame clamping, display transfer assertions and neighbour tie-breaks.
+- 17:13 — crates/win/monitors.rs: EnumDisplayMonitors work areas, MonitorFromWindow lookup, bottom-left flip (an involution), per-monitor DPI awareness opt-in.
+- 17:13 — crates/win/window.rs: foreground window discovery, own-process/hidden/resizable guards, GetWindowRect/SetWindowPos with SWP_NOACTIVATE|SWP_NOZORDER, own-window creation for smoke tests, message pump.
+- 17:13 — crates/win/hotkeys.rs: thread-registered global hotkeys with MOD_NOREPEAT, drop unregisters, duplicate registration rejected.
+- 17:13 — crates/win/layout.rs: LayoutService (journal + previous action + clamped-size re-anchor), display moves and edge crossing, quiet restore when nothing is journalled.
+- 17:13 — apps/zed: 14 default Ctrl+Alt bindings, --hotkeys and --layout-smoke commands, WM_HOTKEY handling in the tray pump.
+- 17:16 — zed --hotkey-pump ID: posts WM_HOTKEY to our own thread and prints what the pump saw, proving the message path without synthesising input.
+- 17:32 — Startup now prints where the icon is (notification area, under ^), how to open the menu, and how to test; the tray tooltip names the chords.
+- 17:38 — zed --settings prints the layout options; zed --set windowGap|screenGap|marginPercent|sideCycle writes them (sanitized on load).
+- 17:43 — Renamed the project to zed: packages zed-core, zed-layout, zed-settings, zed-win and the zed binary (apps/zed); data root %LOCALAPPDATA%\zed, env ZED_DATA_DIR, mutex and window classes zed*; docs and changelog follow. Upstream "Vorssaint" references stay for GPL attribution.
+
+## Changed
+
+- 16:41 — analysis/README.md: index entry for doc 16; root README lists the new artifacts.
+- 16:58 — window layout / switcher / clipboard etc. are not started; only the spine and keep-awake exist.
+- 17:06 — Corrected the dossier: upstream has 41 layout actions (shortcut ids 30-70), not 46; tools/windows_scope.py and analysis/16 said 46.
+- 17:13 — SAFETY.md records the approved tier-4 operation (window placement + hotkeys) with scope, revert and conditions; README and analysis/16 updated.
+- 17:16 — Fixed: the blocking tray loop dispatched thread-level WM_HOTKEY into the void (no window to dispatch to), so registered hotkeys never fired; it now maps them with the same event_for used by the smoke path.
+- 17:16 — Fixed: Tray::run returned collected events only after quit, so the keep-awake toggle and placements applied at exit. Replaced with run_with(on_event), which delivers each event immediately.
+- 17:32 — Single-instance guard: a named per-user mutex; a second tray launch explains that the first holds the hotkeys and exits 3 instead of silently failing to register 14 chords.
+- 17:32 — A hotkey with no eligible foreground window now prints why instead of doing nothing silently.
+- 17:38 — Fixed: the repeat action was global, so a Left pressed on window A made the next Left on window B cross displays (or maximize) instead of halving B. Repeat state is now per window id.
+- 17:38 — Window-layout options come from settings: windowGap, screenGap (0-128, clamped with a warning), marginPercent, sideCycle. The tray and the smoke both build Options from the saved file.
+
+## Decided
+
+- 16:41 — Shipped code is Rust-only. Non-Rust is limited to build/packaging metadata (MSIX or WiX XML, .rc manifest, CI YAML) and dev tooling (Python, never shipped). No C#, JS, C or C++ planned; C/C++ only if a kernel driver, audio APO or Explorer extension is ever scoped.
+- 16:41 — Windows target starts at M0-W: workspace + core + settings + tray + keepAwake, no GUI framework until a panel exists.
+- 16:58 — GNU host instead of MSVC: building against MSVC needs a machine-scope Visual Studio install, which the safety rules forbid without approval.
+- 16:58 — windows crate pinned to 0.58: 0.62 links through raw-dylib, which needs mingw-w64 binutils (dlltool + assembler) that a binutils-less GNU host does not have; 0.58 ships prebuilt GNU import libraries. Revisit if binutils is added.
+- 16:58 — No GUI framework in M0: the tray is a hidden window + Shell_NotifyIconW, so no event-loop stack is chosen before a panel exists.
+- 16:58 — State roots: ZED_DATA_DIR for dev/test (xtask forces .sandbox), %LOCALAPPDATA%\zed for an installed build. No registry, no system directories.
+- 16:58 — Safety policy is enforced by cargo xtask audit; tier-4 operations (global hooks, foreign windows, default audio endpoint, HKCU settings, winget, deletions, DDC) need written approval with scope, revert path and risk.
+- 17:06 — The port keeps upstream bottom-left coordinates so oracle values copy verbatim; the Win32 adapter flips once with top_down_y = work_height - (y + h). Every placement is data (x/y axis spec, w/h span), never per-action arithmetic.
+- 17:13 — Placement targets are the foreground window only, never our own process, never hidden or non-resizable windows; every write is SWP_NOACTIVATE|SWP_NOZORDER so a placement cannot raise or reorder someone else's window.
+- 17:13 — The frame journal restores the pre-placement frame; a repeated side key crosses displays (or cycles sizes when enabled), matching upstream's repeat rules.
+
+## Verified
+
+- 16:41 — windows_scope.py parses FeatureCatalog.swift -> 79 unique features; group counts 7/15/7/5/4/20/13/8 match the catalog's group switch; verdicts native 31 / adapt 36 / drop 12; tiers now 13 / week1 32 / later 22.
+- 16:41 — changelog.py tested in a temp dir: same-day append, new-day file, section creation and ordering all behave.
+- 16:58 — Toolchain: per-user rustup 1.29.3, rustc/cargo 1.99.1, host stable-x86_64-pc-windows-gnu, installed with --no-modify-path (no admin, no PATH change). Hello world builds and links with the bundled linker.
+- 16:58 — cargo test --workspace: 28 tests pass (14 core, 11 settings, 3 win), 0 failures.
+- 16:58 — cargo xtask selftest: 79 features in 8 groups, data root .sandbox, 1 monitor 1536x864 work area, execution-state round trip ok.
+- 16:58 — zed --keep-awake 2: acquire + release ok; zed --tray-smoke 1200: tray created, 0 events, removed.
+- 16:58 — cargo xtask all: fmt --check, clippy -D warnings, tests, selftest, audit -> exit 0; audit scanned 27 files, 0 forbidden references.
+- 17:06 — cargo test -p zed-layout: 30 passed. Mutation check: moving TopQuarter to a wrong axis makes tiles_match_the_upstream_oracle fail, so the oracle is load-bearing.
+- 17:06 — cargo xtask all after adding the crate: fmt, clippy -D warnings, 58 workspace tests, selftest, audit -> exit 0 (audit 34 files, 0 forbidden).
+- 17:13 — cargo test --workspace: 70 tests pass (14 core, 30 layout, 11 settings, 15 win); the win tests round-trip real SetWindowPos calls on a window this process created and reject a duplicate hotkey chord.
+- 17:13 — zed --layout-smoke 60: all 37 placements exact on a visible 1920x1080 window (halves, thirds, quarters, sixths, corners, maximize, margin, center) and restore returned (120,150 800x500).
+- 17:13 — zed tray run for 3s: 13 of 14 hotkeys registered; Ctrl+Alt+M is already owned by another app and was reported, not forced.
+- 17:13 — cargo xtask all: fmt, clippy -D warnings, 70 tests, selftest, audit -> exit 0 (39 files scanned, 0 forbidden).
+- 17:13 — DPI awareness: without SetProcessDpiAwarenessContext(PMv2) the work area read 1536x864 on this 1920x1080 panel (125% scaling); placements would have been 25% off. selftest now reports 1920x1080.
+- 17:16 — zed --hotkey-pump 1 -> 'pump saw: [Hotkey(1)]', exit 0. cargo test --workspace: 71 tests (win now 16, including the eligibility guard).
+- 17:16 — cargo xtask all: exit 0 after the fix.
+- 17:32 — Second instance while one runs: prints 'another zed instance is already running...' and exits; in-process test asserts the second caller sees the name taken. cargo xtask all exit 0, 72 tests.
+- 17:38 — Gapped smoke with windowGap 24 + screenGap 12: leftHalf (12,12 936x1056), rightHalf (972,12 936x1056), topHalf (12,552 1896x516); gaps reset to 0 afterwards.
+- 17:38 — cargo test --workspace: 75 tests (core 14, layout 30, settings 12, win 19); cargo xtask all exit 0.
+- 17:38 — Hotkeys confirmed working by the user on 2026-11-04 (Ctrl+Alt+arrows placed a real window).
+
+## Open
+
+- 16:41 — Product identity (name, icon, bundle id, update feed) — needed before any distribution.
+- 16:41 — Panel UI stack on Windows: own Win32 dialogs vs egui vs slint.
+- 16:41 — Installer format: MSIX vs WiX MSI vs portable zip.
+- 16:41 — Is >100% audio boost (DSP/virtual device) ever in scope? WASAPI alone cannot do it.
+- 16:58 — Keep the tray smoke test out of cargo xtask all? It shows an icon for ~1.5s (tier 3: visible UI) and is currently opt-in.
+- 16:58 — Icon, bundle identity and update feed are still unset; the crate and binary name is zed.

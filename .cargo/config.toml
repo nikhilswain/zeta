@@ -1,0 +1,3 @@
+# `cargo xtask <command>` — repo automation lives in Rust, not in shell scripts.
+[alias]
+xtask = "run --quiet --package xtask --"

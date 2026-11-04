@@ -1,0 +1,19 @@
+# NOTICE
+
+This project is a Rust reimplementation inspired by, and in part derived from,
+**Vorssaint** (`https://github.com/vorssaint/vorssaint-utils`):
+
+```
+Copyright (C) 2026 Vorssaint
+Licensed under the GNU General Public License, version 3 or later.
+```
+
+The port itself is named **zed**; the upstream source is included under
+`upstream/` for reference only and is not part of the Rust build.
+
+The Vorssaint name, logo, app icon, bundle identifier, trade dress, official
+branding and signing identities are **not** licensed under the GPL. This port
+must use a different product identity. See `analysis/11-risks-and-licensing.md`.
+
+All Rust code, documentation and assets added here are licensed under
+GPL-3.0-or-later unless a file says otherwise.

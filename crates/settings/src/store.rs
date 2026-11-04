@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Where state lives and how it is written.
+
+use std::fmt;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use crate::Settings;
+
+/// Warnings are data, not errors: a settings file from a newer build must still
+/// open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Warning {
+    CorruptFile(String),
+    NewerSchema { found: u32, supported: u32 },
+    DroppedUnknownAvailability(usize),
+    DroppedUnknownSwitch(String),
+    ClampedField { field: &'static str, max: u32 },
+    ReadFailed(String),
+}
+
+impl fmt::Display for Warning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Warning::CorruptFile(detail) => write!(f, "settings file unreadable: {detail}"),
+            Warning::NewerSchema { found, supported } => {
+                write!(f, "settings schema {found} is newer than {supported}")
+            }
+            Warning::DroppedUnknownAvailability(n) => {
+                write!(f, "dropped {n} unknown availability id(s)")
+            }
+            Warning::DroppedUnknownSwitch(id) => write!(f, "dropped unknown switch {id}"),
+            Warning::ClampedField { field, max } => {
+                write!(f, "clamped {field} to at most {max}")
+            }
+            Warning::ReadFailed(detail) => write!(f, "settings read failed: {detail}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadSource {
+    /// No file yet; defaults are in use.
+    Missing,
+    File,
+    /// File existed but could not be parsed; defaults are in use and nothing
+    /// has been overwritten.
+    Recovered,
+}
+
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    pub settings: Settings,
+    pub source: LoadSource,
+    pub warnings: Vec<Warning>,
+}
+
+/// A settings root. Every write stays inside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Store {
+    root: PathBuf,
+}
+
+impl Store {
+    pub fn at(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    /// `ZED_DATA_DIR` wins (tests and `cargo xtask`), then `%LOCALAPPDATA%\zed`.
+    ///
+    /// No registry and no system directory is ever used.
+    pub fn resolve() -> Self {
+        if let Some(dir) = std::env::var_os("ZED_DATA_DIR") {
+            return Self::at(PathBuf::from(dir));
+        }
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join(".zed")))
+            .unwrap_or_else(std::env::temp_dir);
+        Self::at(base.join("zed"))
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn settings_path(&self) -> PathBuf {
+        self.root.join("settings.json")
+    }
+
+    pub fn load(&self) -> Loaded {
+        let path = self.settings_path();
+        let mut warnings = Vec::new();
+
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                return Loaded {
+                    settings: Settings::default(),
+                    source: LoadSource::Missing,
+                    warnings,
+                };
+            }
+            Err(err) => {
+                warnings.push(Warning::ReadFailed(err.to_string()));
+                return Loaded {
+                    settings: Settings::default(),
+                    source: LoadSource::Recovered,
+                    warnings,
+                };
+            }
+        };
+
+        match serde_json::from_str::<Settings>(&text) {
+            Ok(mut settings) => {
+                warnings.extend(settings.sanitize());
+                Loaded {
+                    settings,
+                    source: LoadSource::File,
+                    warnings,
+                }
+            }
+            Err(err) => {
+                warnings.push(Warning::CorruptFile(err.to_string()));
+                Loaded {
+                    settings: Settings::default(),
+                    source: LoadSource::Recovered,
+                    warnings,
+                }
+            }
+        }
+    }
+
+    /// Atomic replace: write a sibling temp file, flush it, rename over.
+    pub fn save(&self, settings: &Settings) -> io::Result<()> {
+        fs::create_dir_all(&self.root)?;
+        let path = self.settings_path();
+        let tmp = self.root.join("settings.json.tmp");
+
+        let mut bytes = serde_json::to_vec_pretty(settings)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        bytes.push(b'\n');
+
+        {
+            let mut file = fs::File::create(&tmp)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+        }
+
+        match fs::rename(&tmp, &path) {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                let _ = fs::remove_file(&tmp);
+                Err(err)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use zed_core::Feature;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            static COUNTER: AtomicU32 = AtomicU32::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path =
+                std::env::temp_dir().join(format!("zed-test-{tag}-{}-{n}", std::process::id()));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).expect("create temp dir");
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn missing_file_yields_defaults() {
+        let dir = TempDir::new("missing");
+        let store = Store::at(dir.path());
+        let loaded = store.load();
+        assert_eq!(loaded.source, LoadSource::Missing);
+        assert_eq!(loaded.settings, Settings::default());
+        assert!(loaded.warnings.is_empty());
+    }
+
+    #[test]
+    fn save_then_load_round_trips() {
+        let dir = TempDir::new("roundtrip");
+        let store = Store::at(dir.path());
+        let mut settings = Settings::default();
+        settings.set_enabled(Feature::ClipboardHistory, true);
+        settings.keep_awake.duration_minutes = Some(45);
+
+        store.save(&settings).expect("save");
+        let loaded = store.load();
+        assert_eq!(loaded.source, LoadSource::File);
+        assert_eq!(loaded.settings, settings);
+        assert!(!dir.path().join("settings.json.tmp").exists());
+    }
+
+    #[test]
+    fn save_overwrites_an_existing_file_and_leaves_no_temp() {
+        let dir = TempDir::new("overwrite");
+        let store = Store::at(dir.path());
+        store.save(&Settings::default()).expect("first save");
+
+        let mut second = Settings::default();
+        second.set_enabled(Feature::UrlCleaner, true);
+        store.save(&second).expect("second save");
+
+        let loaded = store.load();
+        assert_eq!(loaded.settings, second);
+        assert!(!dir.path().join("settings.json.tmp").exists());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn corrupt_file_recovers_without_writing() {
+        let dir = TempDir::new("corrupt");
+        let store = Store::at(dir.path());
+        fs::create_dir_all(dir.path()).unwrap();
+        fs::write(store.settings_path(), b"{ not json").unwrap();
+
+        let loaded = store.load();
+        assert_eq!(loaded.source, LoadSource::Recovered);
+        assert_eq!(loaded.settings, Settings::default());
+        assert!(matches!(loaded.warnings[0], Warning::CorruptFile(_)));
+        // The bad file is still there: only an explicit save may replace it.
+        assert_eq!(
+            fs::read_to_string(store.settings_path()).unwrap(),
+            "{ not json"
+        );
+    }
+
+    #[test]
+    fn unknown_ids_in_the_file_are_reported_not_fatal() {
+        let dir = TempDir::new("unknown");
+        let store = Store::at(dir.path());
+        fs::create_dir_all(dir.path()).unwrap();
+        fs::write(
+            store.settings_path(),
+            r#"{"availability":["keepAwake","ghost"],"enabled":{"ghost":true}}"#,
+        )
+        .unwrap();
+
+        let loaded = store.load();
+        assert_eq!(loaded.source, LoadSource::File);
+        assert!(
+            loaded
+                .settings
+                .availability()
+                .0
+                .is_installed(Feature::KeepAwake)
+        );
+        assert!(
+            loaded
+                .warnings
+                .iter()
+                .any(|w| matches!(w, Warning::DroppedUnknownAvailability(1)))
+        );
+        assert!(loaded.warnings.iter().any(|w| matches!(
+            w,
+            Warning::DroppedUnknownSwitch(id) if id == "ghost"
+        )));
+    }
+}

@@ -1,0 +1,17 @@
+[package]
+name = "zed"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Tray binary: selftest probes and the keep-awake switch"
+
+[[bin]]
+name = "zed"
+path = "src/main.rs"
+
+[dependencies]
+zed-core.workspace = true
+zed-layout.workspace = true
+zed-settings.workspace = true
+zed-win.workspace = true

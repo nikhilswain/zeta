@@ -1,0 +1,1080 @@
+
+## App  [9 files, 6448 L]
+
+### AppDelegate.swift (2843 L)
+  Counts close fades, so a fade cut short by a reopen never closes the
+  panel shown after it.
+  TYPES: AppDelegate(class), PanelAnchor(struct), PanelPresentation(struct)
+  API: beginStartupWatch, endStartupWatch, applicationShouldHandleReopen, togglePopover, toggleMainPopover, showMetricPanel, beginPopoverDriftCorrection, applyPopoverDriftFrame, endPopoverDriftCorrection, showPopover, installPopoverDismissMonitor, beginPanelPresentationWatch, logPanelPresentation, endPanelPresentationWatch, removePopoverDismissMonitor, logPanelDismissal, shouldDismissPopover, handlePopoverKeyDown, restoreAfterAppUpdateHandoff, closePopover, closePopoverNow, closePopoverWithoutAnimation, runPopoverCloseCompletions, popoverWillShow, popoverShouldClose, popoverWillClose, popoverDidClose, finishPopoverClose, beginPanelActivationTracking, updatePanelActivationSource, endPanelActivationTracking, anchorAfterForeignClose, reopenPanelAfterForeignClose, showContextMenu, presentContextMenu, menuToggleAwake, menuOpenSettings, menuOpenUninstaller, menuOpenShelf, menuCheckUpdates, showAbout,
+
+### MenuBarRenderer.swift (1273 L)
+  A live reading the user can pin next to the menu bar icon.
+  TYPES: MenuBarMetric(enum), MenuBarPreset(enum), MemoryMenuBarStyle(enum), MonitorMemoryMetric(enum), MenuBarLabelStyle(enum), MenuBarSegment(enum), MenuBarBlockStyle(enum), MenuBarRenderer(enum), MetricItem(struct)
+  API: enabled, anyEnabled
+
+## Core  [101 files, 53221 L]
+
+### ScreenshotStrings.swift (3451 L)
+  Localized strings for the screenshot tool.
+  TYPES: ScreenshotFeatureStrings(struct)
+
+### Localization.swift (3561 L)
+  The way a language agrees a noun with the number in front of it.
+  TYPES: CountAgreement(enum), AppLanguage(enum), L10n(class), Strings(struct)
+
+## Core/Localizations  [13 files, 14534 L]
+
+### Strings+Ukrainian.swift (1090 L)
+  Українська — повний переклад інтерфейсу.
+
+### Strings+Russian.swift (1121 L)
+  Русский — полный перевод интерфейса.
+
+## Services  [49 files, 8910 L]
+
+### KeepAwakeManager.swift (1258 L)
+  Core of the energy feature: manages "keep awake" sessions through IOKit power
+  assertions, the closed-lid mode (pmset disablesleep, administrator password)
+  and the battery protection watchdog.
+  TYPES: KeepAwakeManager(class), EndReason(enum), SessionTrigger(enum)
+  API: refreshPasswordlessStatus, resumeAfterSystemTeardown, toggle, syncWithFeatures, syncWithPreferences, startLastPick, extend, syncAutomationMonitoring, syncScreenLockMonitoring, syncSessionWithScreenLock, setScreenMonitoringEnabled, setPowerMonitoringEnabled, setRunningAppsMonitoringEnabled, stopAutomationMonitoring, currentEnabledAutomationConditions, scheduleEnd, applyAssertions, applyClamshellPreference, prepareClamshellPreference, enableClamshell, disableClamshell, sleepIfLidAlreadyClosed, syncLidDimmingObserver, applyDimmingAction, startBatteryWatch, stopBatteryWatch, syncMouseJiggleTimer, stopMouseJiggleTimer
+
+### ScrollWheelSupport.swift (666 L)
+  TYPES: ScrollHorizontalModifier(enum), ScrollZoomModifier(enum), ScrollWheelAxis(enum), ScrollZoomAction(struct), ScrollZoomPreferences(struct), ScrollZoomGestureState(struct), ScrollDirectionPreferences(struct), ScrollWheelEventTraits(struct), ScrollWheelInversionPlan(struct), ScrollWheelAxisDelta(struct), ScrollWheelSupport(enum), ScrollWheelHIDStageLedger(struct), ScrollWheelTargetCache(class), OwnWindow(struct), Window(struct), Snapshot(struct)
+  API: update, start, stop, beginPinch, endPinch, applyDirection, setEnabled
+
+## Services/AgentUsage  [18 files, 5757 L]
+
+### AgentUsageStore.swift (931 L)
+  Everything read so far, one record per response. Not thread-safe: the
+  usage service confines it to its own queue.
+  TYPES: AgentUsageStore(class), Saved(struct), Record(struct), AgentLogRoot(struct), AgentSessionRegistry(struct), AgentLogCursor(class), AgentLogReader(enum), AgentLogWatcher(class)
+  API: resumeWindow, apply, updateLimits, closeIdleTurns, closeSettledTurns, closeEndedTurns, closeOfflineTurns, ends, isRunning, startOver, readAppended, start, stop
+
+### AgentUsageService.swift (924 L)
+  Reads Claude Code, Codex and GitHub Copilot usage from local session logs, and
+  OpenCode usage from its database, while the AI section is on, along with
+  the plan limits the Claude app saves. The files are read where they are,
+  incrementally, and nothing is copied or sent: only counters are kept, in
+  memory and in the app's private folder so the next launch reads only what
+  the agents wrote meanwhile. OpenCode's stay in memory only, and its
+  database is read again at each launch. Claude Code checks account-wide
+  limits through its own CLI, including use on other machines. The public
+  price list is fetched only when the person keeps prices up to date.
+  Reading happens on a private queue; the main thread and that queue hand
+  work to each other asynchronously, except that a stop waits for progress
+  to be saved. The queue never waits for the main thread.
+  TYPES: AgentUsageService(class), Inputs(struct)
+  API: cancel, syncWithPreferences, pause, resume, stop, startTimer, start, saveProgress, startPolling, syncPolling, pollOpenLogs, closeEndedTurns, refreshClaudeLimits, cancelClaudeLimits, loadPrices, syncPrices
+
+## Services/AgentUsage/Harness  [5 files, 778 L]
+
+### OpenCodeReader.swift (299 L)
+  Reads OpenCode database rows as handed over by `AgentOpenCodeReader`.
+  Every session keeps its own turn and model tracking inside the shared
+  state, and a row that arrives after its session went quiet starts a
+  task of its own.
+  TYPES: OpenCodeReader(struct)
+  API: openCodeUsage
+
+### CopilotReader.swift (185 L)
+  Reads the append-only event log Copilot CLI and the GitHub Copilot app
+  share. Only session context, turn boundaries and cumulative model
+  counters are decoded; prompts, replies, reasoning and tool arguments are
+  ignored.
+  TYPES: CopilotReader(struct)
+
+## Services/AppUpdates  [4 files, 2185 L]
+
+### AppUpdatesSupport.swift (951 L)
+  Everything the app update check decides, with no file system, no network
+  and no processes: version comparison, which findings are real, how the
+  the sources are merged and when the next background check is due. Kept
+  pure so `./build.sh --test` can pin the rules that matter.
+  TYPES: AppUpdatesSupport(enum), Source(enum), Item(struct), InstalledApp(struct), StoreEntry(struct), CatalogEntry(struct), UpdateRule(struct), RawCatalogEntry(struct), CodingKeys(enum), RawCatalogDependencies(struct), RawCatalogArtifact(struct), RawCatalogApp(struct), RawCatalogUninstall(struct), CheckFrequency(enum)
+  API: hides, runs, packageUpdates, appStoreUpdates, installedNumber
+
+### AppUpdatesService.swift (890 L)
+  Finds which of the installed apps have a newer version waiting, in one
+  list, and updates the ones the person picks.
+  Managed apps can be updated in place or handed to the store. Other apps
+  are compared conservatively with a public online catalog and only opened,
+  leaving their own updater in control.
+  Nothing runs at rest. The scan happens when the person opens the list or
+  asks for it, and the background check only exists while its schedule is on.
+  TYPES: AppUpdatesService(class), PackageResult(struct), SourceResult(struct)
+  API: syncWithPreferences, stop, installWakeObserver, saveAnnouncedIDs, saveRules, reloadRules, applyRules, toggle, updateSelected, update, openAppStoreUpdates, startUpgrade, refreshAfterUpgrade, consumeUpdateHandoffReturn, scanInstalledApps, runCommand
+
+## Services/Audio  [12 files, 8703 L]
+
+### AppVolumeMixer.swift (3843 L)
+  One app in the mixer: every audio-producing process it is responsible for,
+  rolled into a single row.
+  TYPES: MixerOutputDevice(struct), MixerApp(struct), MixerHiddenApp(struct), AppVolumeMixer(class), OutputKeyResult(enum), OutputAdjustment(struct), OutputStep(struct), OutputKeyWrite(struct), RefreshRequest(struct), RefreshSnapshot(struct), LoweredOutput(struct), LoweredOutputState(struct), GainEngine(protocol), LevelCompensationWatch(class), AtomicFloatBox(class), Source(struct), Capture(struct)
+  API: syncWithPreferences, start, stopAll, stop, installListener, scheduleOutputControlRefresh, subscribeToRunningChanges, pruneRunningListeners, runningAddress, scheduleListenerRefresh, requestOutputMuteToggle, applyQueuedOutputSteps, applyOutputControls, beginOutputKeyAdjustment, toggleMute, applyRouting, install, applyOutputRoute, refreshApps, apply, applyingUniversalOutputRoute, savedVolumes, savedOutputDeviceUIDs, savedCallAppVolumeEnabled, hideFromList, showInList, savedHiddenApps, applyingCurrentVolumes, refreshLevelCompensation, started, refresh, stopListening, startWatchingSampleRate
+
+### MixerRoutingSupport.swift (1100 L)
+  How a mixer row is identified.
+  TYPES: MixerInputRouteResolution(struct), MixerOutputPreferences(struct), MixerRowIdentity(struct), MixerEngineBuilds(struct), MixerEngineRecovery(struct), Configuration(struct), Failure(struct), MixerRefreshCoordinator(struct), MixerRoutingSupport(enum), EngineRenderObservation(struct), EngineRenderVerdict(enum), PriorityTier(enum), MixerAppArrangement(struct), TapLevelRamp(class), AudioListenerClients(enum), Entry(struct)
+  API: begin, shouldShowApp, preferencesAfterUniversalOutputSwitch, engineOutputIsPresent, engineRenderVerdict, togglePin
+
+## Services/AutoQuit  [2 files, 1355 L]
+
+### AutoQuitService.swift (1037 L)
+  Quits an app when its last window closes. Each regular app gets an
+  Accessibility observer that
+  watches windows being created and destroyed; when an app that had at least
+  one window drops to zero standard windows and shows nothing else on screen,
+  it's asked to quit (a normal terminate, so unsaved-changes dialogs still
+  appear).
+  Predictable by design: apps that launch window-less are never touched, and
+  any app can be kept running through the exception list. Requires
+  Accessibility.
+  TYPES: AutoQuitService(class), WindowWatchRetryState(struct), AutoQuitAXFrame(struct)
+  API: syncWithPreferences, start, suspend, stop, handleAppActivated, handleAX, hasRunningDependentApplication, scheduleRefresh, refreshWindows, appendIfStandard, startCloseRequestMonitor, stopCloseRequestMonitor, handleCloseRequestEvent, handleCloseRequestKeyDown, markCloseButtonRequest, recordProgrammaticCloseRequest, hasRecentCloseButtonRequest, closeButtonPID, unconfirmedClose, reloadExceptions, reloadDockApps
+
+### AutoQuitSupport.swift (318 L)
+  Some guest-app windows run as generated helper apps outside their
+  container bundle. These identifiers are the only stable relationship
+  the host exposes between the helper and the app the user excepted.
+  TYPES: AutoQuitWindowEvent(enum), AutoQuitSupport(enum), WindowServerWindowRole(enum)
+  API: hasDependentApplication, isWindowButtonOtherThanClose
+
+## Services/Bluetooth  [2 files, 152 L]
+
+### BluetoothSleepService.swift (118 L)
+  Switches Bluetooth off while the Mac sleeps, so a closed laptop in a bag
+  stops grabbing the headphones the user is listening to elsewhere.
+  Unlike the plain sleep-and-wake toggle, the restore is honest: the state
+  found before sleep is remembered, so Bluetooth the user had already turned
+  off is never switched back on for them. The memory is a preference rather
+  than a variable, so a Mac shut down while asleep still gets its Bluetooth
+  back on the next launch instead of staying dark.
+  Nothing runs while the feature is off: no observers, no polling, no cost.
+  TYPES: BluetoothSleepService(class)
+  API: syncWithPreferences, start, stop
+
+### BluetoothSleepSupport.swift (34 L)
+  The decisions behind Bluetooth on sleep, kept free of AppKit and IOKit so
+  they can be tested directly.
+  The rule the whole feature turns on: Vorssaint only ever puts back what it
+  took away. Bluetooth already off when the Mac went to sleep is never
+  switched on for the user, which is the part a plain sleep-and-wake toggle
+  gets wrong.
+  TYPES: BluetoothSleepSupport(enum), SleepPlan(struct)
+
+## Services/Cleaner  [5 files, 1561 L]
+
+### JunkCleaner.swift (759 L)
+  Finds junk the Mac accumulates — leftovers of uninstalled apps, orphaned
+  startup items, caches, logs, developer build junk, the Trash, forgotten
+  screenshots — lets the user review every single path with its size, and
+  moves what they confirm to the Trash. Nothing is deleted in place,
+  nothing is touched while the scan runs, and nothing runs at all until the
+  user opens the tool.
+  The safety model, in order of importance:
+  1. Review first. Every item shows its full path and size before anything
+  happens, and uncertain finds start unchecked.
+  2. Trash, not delete. Every removal is a reversible move to the Trash
+  (the Trash category itself is the one explicit exception).
+  3. Never guess against a living app. A leftover needs a bundle shaped
+  name whose owner is not installed, not running, not Apple, and not
+  related to any installed identifier (dot boundary family match),
+  TYPES: JunkCleaner(class), Phase(enum), Item(struct)
+  API: installedBundleIDs, appendLeftovers, extendedAttribute
+
+### CleanerSupport.swift (423 L)
+  Pure decision logic for the junk cleaner, kept free of AppKit and the file
+  system so the unit tests can pin every safety rule.
+  The cleaner's promise is that it never touches anything whose owner might
+  still be around: a file only becomes a leftover candidate when its name
+  maps to a bundle identifier, that identifier is not Apple's, not this
+  app's, and no installed app owns it or any of its prefixes. Everything
+  else it cleans (caches, logs) is content the owning app can rebuild.
+  TYPES: CleanerSupport(enum), Category(enum), ScanCancellation(class)
+  API: cancel, sharesVendorNamespace, vendorNamespace
+
+## Services/CleaningMode  [3 files, 582 L]
+
+### CleaningModeManager.swift (441 L)
+  "Cleaning mode" temporarily locks the keyboard so the user can wipe it down
+  without typing gibberish, then restores it on a deliberate gesture. The lock
+  is a HID-level event tap that swallows key events before the system handles
+  them, including keyboard system keys such as brightness, media and volume.
+  The very same tap watches for the unlock gesture, so there is always a way
+  back.
+  Two deliberate escapes guarantee no one is ever stranded:
+  1. press Escape five times in a row,
+  2. click Unlock on the overlay (pointer movement and clicks stay available).
+  Requires Accessibility, like the app's other event taps. If it is missing the
+  tap can't be created, so we never lock the keyboard with no way to unlock it.
+  TYPES: CleaningModeManager(class)
+  API: toggle, resumeSuspendedFeatures, installTap, handle, handleMouseButton, registerUnlockKeyDown, showOverlays, hideOverlays, installScreenObserver
+
+### CleaningUnlockCounter.swift (86 L)
+  Pure state machine for the cleaning-mode unlock gesture: it counts deliberate
+  presses of one required key. Other keys reset the count, auto-repeat is ignored,
+  and a long pause restarts it. Extracted from the event tap so the logic can be
+  tested deterministically.
+  TYPES: CleaningUnlockCounter(struct), CleaningSystemKeyEvent(struct)
+
+## Services/Clipboard  [6 files, 3527 L]
+
+### ClipboardHistoryService.swift (1892 L)
+  Opt-in clipboard history. It records plain text and, optionally, copied
+  images and files; keeps a small local history. Confidential pasteboard
+  content is excluded; guessing sensitive text is a separate opt-in.
+  TYPES: ClipboardHistoryMoveDirection(enum), ClipboardHistoryService(class), CapturedContent(enum), ClipboardImageStore(enum), ThumbnailSource(enum)
+  API: syncWithPreferences, togglePin, updateText, toggleQuickBatchSelection, extendQuickBatchSelection, toggleSelectedQuickEntryBatchSelection, togglePinSelectedQuickEntry, start, stop, load, save, syncHotkey, suspendShortcut, toggleQuickPreview, setQuickPreviewPresented, toggleHistoryWindow, showHistoryWindow, hideHistoryWindow, refreshQuickLayout, savePanelSize, installKeyMonitor, installDismissMonitors, removeDismissMonitors, pruneQuickBatchSelection, loadThumbnail, cancel
+
+### ClipboardHistorySupport.swift (1179 L)
+  How the history window shows its entries: a list in a window that keeps
+  the size the user gives it, or a shelf of cards along the bottom of the
+  screen.
+  TYPES: ClipboardHistoryLayout(enum), ClipboardHistoryWindowSizing(enum), ClipboardHistoryCaptureState(struct), ClipboardHistoryPasteRestore(enum), ClipboardHistoryChangeCount(enum), ClipboardHistoryEntryKind(enum), ClipboardHistoryEntry(struct), CodingKeys(enum), ClipboardHistoryEditing(enum), EncodedHistory(struct), ClipboardJSONFormat(enum), ClipboardImageRecognition(enum), ClipboardHistorySearchFolded(struct), ClipboardHistorySearchCandidate(struct), ClipboardHistorySearchCache(struct), ClipboardHistorySearch(enum), SearchHighlightText(enum), ClipboardHistorySelection(enum), ClipboardHistoryPreview(enum), ClipboardHistoryNavigation(enum), ClipboardHistoryEscape(enum), Action(enum), ClipboardHistoryFocus(enum), ClipboardHistoryBatch(enum), PasteMode(enum), RichPart(enum), ClipboardHistoryCapturePolicy(enum), ClipboardHistoryPasteboardText(enum), ClipboardHistorySensitiveText(enum), ClipboardHistoryImageSupport(enum)
+  API: savedCompactSize, restart, begin, canSave, canLoadEncodedHistory, prune, handlesSpace
+
+## Services/CommandBar  [21 files, 10484 L]
+
+### CommandBarService.swift (3717 L)
+  The command bar: one floating field, summoned by a global shortcut, that
+  finds and runs everything the app can do. The panel never activates, so
+  the app the person was using keeps focus the whole time; actions that type
+  or paste land exactly where the caret already is. Closed, it keeps one
+  prepared panel, with no polling or observers.
+  TYPES: CommandBarService(class), Mode(enum), RowAction(struct), EmojiInputs(struct), PoolSection(enum)
+  API: syncWithPreferences, suspend, toggle, show, beginPresentation, prepareHomeForCurrentPresentation, startBackgroundLoads, present, deliverPendingKeys, islandDidClose, hide, restoreSuspendedInputSource, refreshPanelLayout, syncRowHotkeys, runRow, isEnabled, reloadPreferenceCaches, reloadFileSearchCaches, togglePin, toggleHidden, refreshAfterPreferenceChange, scheduleAnswerRefresh, rebuildRunningEntries, refreshResults, installedApp, runningApplication, restart, completeRestart, cancelPendingRestart, openUninstaller, confirmUninstallReview, confirmUninstallHomebrewRemoval, finishUninstallReview, openActions, beginCapturingShortcut, endCapturingShortcut, handleCaptureKey, beginNaming, runSelectedAction, runAction, runSelected, run, beginUninstallReview, refreshApplications, loadAppsIfNeeded, loadMacSettingsIfNeeded, runDeferredRowShortcutIfReady, loadMenusIfNeeded, loadSelection, loadKillProc
+
+### CommandBarCatalog.swift (1926 L)
+  One row the command bar can offer: something to find, read and run.
+  TYPES: CommandBarEntry(struct), Icon(enum), Trouble(enum), CommandBarCatalog(enum)
+  API: toggleEntries, uninstallEntries, uninstallSelectionEntries, open, runScriptDirectly, runScript, openURLEntry, openSettings, applyBrightness
+
+## Services/DiskImageInstaller  [2 files, 636 L]
+
+### DiskImageInstallerService.swift (535 L)
+  TYPES: DiskImageInstallerService(class), FileIdentity(struct), Candidate(struct), InstallFailure(enum), InstallOutcome(enum), InstallResult(struct), CommandResult(struct), DiskImageInstallProgressView(struct)
+  API: syncWithPreferences, start, stop, presentNextCandidate, beginInstall, showProgress, hideProgress, install, present, run, updateDestination
+
+### DiskImageInstallerSupport.swift (101 L)
+  TYPES: DiskImageInstallerSupport(enum)
+
+## Services/Display  [7 files, 4777 L]
+
+### BrightnessService.swift (3024 L)
+  One display the brightness feature can talk to.
+  TYPES: BrightnessDisplay(struct), Method(enum), BrightnessService(class), DisplayControlFailure(enum), Route(struct), PendingWrite(struct), RememberedLevel(struct), GammaTable(struct), DDCProbe(enum), ExternalService(struct), BrightnessBridge(enum), DisplayConfigurationBridge(enum)
+  API: tapsAreSuspended, setKeyboardLightEnabled, refreshKeyboardLight, showKeyboardLightNotice, syncWithPreferences, syncDisplayBrightnessHotkeys, syncKeyboardBrightnessHotkeys, start, stop, refresh, isDisplayPending, canToggleDisplay, toggleDisplay, commitDisplayToggle, finishDisplayToggle, lidClosed, syncLidObserver, syncKeyTap, installKeyTap, suspendInputTaps, resumeInputTaps, installFunctionKeyTap, runFunctionKeyTap, applyKeyStep, handleKeyEvent, performHeadlessDisplayRestoration, installWakeObservers, reapplyManagedDisplayDisables, drainPendingLevels, writeExtendedBrightness, applySoftwareDim, recordDDCCommandEnd, ddcSend, extendedDimmingPaths, setExtendedDimmingPreferred
+
+### BrightnessSupport.swift (757 L)
+  Pure DDC/CI helpers for the display brightness feature: packet building,
+  reply parsing, value scaling and the display-to-service match score. No
+  IOKit here so the unit tests cover every byte.
+  TYPES: BrightnessSupport(enum), DisplayTopology(struct), DDCChannelOutcome(enum), DisplayConfigurationResult(enum), DeferredDisplayRestoration(struct), KeyStep(enum), BrightnessKeyEvent(struct), BrightnessKeyOwner(enum), BrightnessKeyOwnership(struct), BrightnessKeyCode(enum), DisplayIdentity(struct), ServiceIdentity(struct)
+  API: sliderShowsFocusedDisplay, updatedWriteOnlyDDCPaths, cancelHeadless, canDisableDisplay, extendedDimmingComponents, extendedDimmingLevel
+
+## Services/DockClick  [2 files, 1420 L]
+
+### DockClickService.swift (1008 L)
+  Adds optional actions when the active app's Dock icon is clicked: minimize
+  its windows, hide the app, or cycle its windows. The Dock's native behavior
+  remains untouched for every other click. Requires Accessibility.
+  TYPES: DockClickService(class), ActionRecord(struct), PendingClick(struct), MinimizeMenuOutcome(enum)
+  API: syncWithPreferences, suspend, start, stop, handle, handleDragged, handleUp, cancelSweep, handleMinimizeMenu
+
+### DockClickSupport.swift (412 L)
+  What a click should do given the app's last handled click.
+  TYPES: DockClickAction(enum), DockClickRepeatDecision(enum), DockAppInstance(struct), DockTilePairing(struct), DockClickSupport(enum)
+
+## Services/DockPreview  [5 files, 2626 L]
+
+### DockPreviewService.swift (1805 L)
+  The user’s auto-hide preference, excluding our temporary session hold.
+  TYPES: DockPreviewService(class), DockHit(struct), Zone(enum), PendingHover(struct), DockPreviewMinimizeConfirmation(enum), DockPreviewPinnedPanel(class)
+  API: syncWithPreferences, syncSpaceObservation, stopSpaceObservation, stop, dockClickWasHandled, endPreview, closePreviewPanel, closeWindow, close, toggleMinimized, beginWindowDrag, updateWindowDrag, endWindowDrag, togglePinned, startTap, stopTap, handle, cancelPendingMove, handleOnMain, handleMouseMoved, handleMouseDown, scheduleHideIfStillOutside, beginHoverIfStillValid, beginSession, endSession, cancelPendingHover, cancelPendingHide, cancelPendingMinimizeConfirmations, applyMinimizedState, applyClosedWindowRemoval, showPanel, beginDockAutohideHold, startDockHoldInputTap, handleDockHoldInput, stopDockHoldInputTap, releaseDockAutohideHold, closePinnedPanel, closeAllPinnedPanels, startSettingsTimer, stopSettingsTimer, startRefreshTimer, refreshWindows, refreshMissingPreviews
+
+### DockPreviewSupport.swift (590 L)
+  Accept only the two ways a work-area reduction constrains a window:
+  clipping its bounds, or moving it inward while preserving its size.
+  TYPES: DockPreviewFrameSupport(enum), DockPreviewOrientation(enum), DockPreviewPreferences(struct), DockPreviewBlockedReason(enum), DockPreviewAvailability(struct), DockPreviewCloseState(struct), DockPreviewCloseAction(enum), DockPreviewMouseDownDecision(struct), HoverCorridor(struct), DockPreviewWindowOrder(enum), DockPreviewSupport(enum)
+  API: handlesMiddleClick, closeAction, performCloseAction, sanitizedOpenDelay, openDelay, showsPanelHeader, showsCardAppBadge, showsCardControls, closeState
+
+## Services/FanControl  [5 files, 1782 L]
+
+### FanControlService.swift (690 L)
+  TYPES: FanControlService(class), AccessState(enum)
+  API: syncWithPreferences, refresh, applyConfiguration, resumePreferenceDidChange, resume, rememberForResume, send, apply, beginRequest, refreshAccessState, refreshLocalProbe, applyProbe, applyProbeSnapshot, startTimerIfNeeded, stopIdleWorkIfPossible, startObservingSystemState, stopObservingSystemState
+
+### FanControlSupport.swift (485 L)
+  TYPES: FanControlFanReading(struct), FanControlMode(enum), FanControlTemperatureSource(enum), FanControlTemperatureReading(struct), FanControlCurvePoint(struct), FanControlCurve(struct), FanControlConfiguration(struct), FanControlSnapshot(struct), FanControlStopReason(enum), FanControlErrorCode(enum), FanControlResponse(struct), FanControlPolicy(enum), SMCValueCodec(enum)
+
+## Services/Feedback  [1 files, 123 L]
+
+### FeedbackService.swift (123 L)
+  TYPES: FeedbackKind(enum), FeedbackDiagnostics(struct), FeedbackSubmission(struct), FeedbackError(enum), FeedbackService(class)
+
+## Services/Finder  [6 files, 1191 L]
+
+### FinderCutPaste.swift (844 L)
+  Cut and paste for files in Finder: ⌘X marks the current selection, ⌘V moves
+  it into the folder you're viewing. A global event tap claims those two
+  shortcuts only while Finder is frontmost and no text field is being edited,
+  so renaming and text editing keep working untouched.
+  The decision to swallow a keystroke is made synchronously (in-memory marks +
+  the pasteboard change count + a fast Accessibility role check); the slow
+  parts (reading the Finder selection, moving files) run off the tap thread.
+  Requires Accessibility, and Automation consent for Finder on first use.
+  TYPES: FinderCutPaste(class), MarkedItem(struct), MoveResult(struct), MoveProgress(struct), Key(enum), ImagePasteResult(enum), MoveOutcome(enum), FinderBridge(enum)
+  API: syncWithPreferences, suspend, installAppObserver, handleApplicationActivation, installTap, runEventTap, handle, pasteImageAsync, cutAsync, applyCut, pasteAsync, cancelPendingCut, scheduleResultDismiss, refreshPanel, showPanel
+
+### FinderRenameService.swift (217 L)
+  Turns one chosen key combination into Finder's native Rename command.
+  Unrelated keys stay on the tap thread's fast path, and the tap only lives
+  while the feature is on and Accessibility is available.
+  TYPES: FinderRenameService(class)
+  API: syncWithPreferences, suspend, installTap, runEventTap
+
+## Services/FocusFollowsMouse  [2 files, 493 L]
+
+### FocusFollowsMouseService.swift (321 L)
+  TYPES: FocusFollowsMouseService(class), Target(struct)
+  API: syncWithPreferences, stop, start, startEvaluationTimerIfNeeded, savedDelay
+
+### FocusFollowsMouseSupport.swift (172 L)
+  Ask only the native mouse target's app. Visual overlays may sit above
+  it without receiving input. Our interactive panels still stop the scan
+  before any query: entering our Accessibility tree from a worker can
+  deadlock against the main thread.
+  TYPES: FocusFollowsMouseSupport(enum), FocusFollowsMouseEvaluation(struct), FocusFollowsMouseState(struct), EvaluationPhase(enum)
+
+## Services/Homebrew  [3 files, 1975 L]
+
+### HomebrewSupport.swift (1028 L)
+  nil when brew does not report it (older brew, casks, search results).
+  TYPES: HomebrewPackageKind(enum), HomebrewPackage(struct), HomebrewSearchResults(enum), HomebrewPackageUpdate(struct), HomebrewCaskRecord(struct), HomebrewOwnershipError(enum), HomebrewOwnershipSupport(enum), HomebrewDependencyGraph(enum), HomebrewPackageOrdering(enum), HomebrewPopularity(struct), HomebrewCommand(struct), HomebrewOperation(struct), Action(enum), HomebrewOperationPhase(enum), HomebrewOperationResult(enum), HomebrewOperationStatus(struct), HomebrewPendingAction(struct), HomebrewTerminalScript(enum), HomebrewCommandBuilder(enum), HomebrewAnalytics(enum), HomebrewProgressParser(enum), HomebrewParser(enum)
+  API: updatesFirst, installed, update, install, uninstall, parseInstalledCaskRecords
+
+### HomebrewManager.swift (829 L)
+  A third-party tap Homebrew refused to load until the user trusts it,
+  TYPES: HomebrewManager(class), PopularityCacheEntry(struct)
+  API: refreshInstalled, install, uninstall, updateHomebrew, cancelOperation, openTerminalFallback, openHomebrewInstaller, openShellConfiguration, refreshShellConfigurationStatus, openTerminal, perform, finishOwnershipLoad, updateOperationStatus, updateShellConfigStatus, loadPopularityIfNeeded, applyPopularityToCurrentSearch, packagesApplyingPopularity, packageApplyingPopularity, refreshOutdated, applyOutdatedToCurrentPackages, packageApplyingOutdated, presentUntrustedTap, clearUntrustedTap, stop, run, runStreaming, appendLog
+
+## Services/KeyboardDebounce  [2 files, 493 L]
+
+### KeyboardDebounceService.swift (276 L)
+  Suppresses accidental duplicate physical key presses inside a short window.
+  Auto-repeat from a held key is left untouched so normal key-repeat behavior
+  keeps working.
+  TYPES: KeyboardDebounceService(class)
+  API: syncWithPreferences, suspend, start, stop, runEventTap, publishRunning, handle
+
+### KeyboardDebounceSupport.swift (217 L)
+  TYPES: KeyboardDebounceConfig(struct), KeyboardDebounceState(struct), EventKind(enum), KeyState(struct), KeyboardDebounceKey(struct), KeyboardDebounceKeyCatalog(enum)
+
+## Services/KillProcess  [2 files, 587 L]
+
+### KillProcessService.swift (510 L)
+  One row of the live process list: either a single process, or - when
+  grouping is on - a responsible app with every helper process it owns
+  folded into it (`groupedCount > 1`).
+  TYPES: KillProcessEntry(struct), KillProcessService(class), SortBy(enum), DirectKillResult(enum), KillTarget(struct), AdminKillTarget(struct)
+  API: toggleSort, refresh, descendants, canRestart, restart, completeRestart, cancelPendingRestart, startTime, currentStartTime, currentStartDescription
+
+### KillProcessSupport.swift (77 L)
+  Pure helpers for the Kill Process feature: protected system processes and
+  safety boundaries.
+  TYPES: KillProcessSupport(enum)
+  API: descendants, normalizedStartDescription
+
+## Services/ManagedDownloads  [4 files, 1430 L]
+
+### WhatsAppDownloadOrganizer.swift (707 L)
+  Experimental organizer for confirmed WhatsApp downloads. It watches only
+  the top level of Downloads, waits until a file is stable, then moves it to
+  the configured folder. File bytes are read only to calculate a local SHA-256
+  digest used for exact duplicate detection.
+  TYPES: WhatsAppDownloadOrganizer(class), Phase(enum), Record(struct), UndoTransaction(struct), ActionKind(enum), Action(struct), SourceFile(struct), Settings(struct), RunResult(struct)
+  API: syncWithPreferences, stop, runNow, undoLastRun, startMonitoring, stopMonitoring, run, loadRecords, saveRecords, loadUndoTransactions, saveUndoTransactions, recordsAfterUndo, performUndo
+
+### WhatsAppDownloadManager.swift (338 L)
+  Scans only the top level of Downloads, surfaces files that macOS itself
+  attributes to WhatsApp, and moves reviewed/eligible items to the Trash.
+  It never reads file contents or reaches into WhatsApp's container.
+  TYPES: WhatsAppDownloadManager(class), Phase(enum), AccessStatus(enum), Candidate(struct), SettingsSnapshot(struct)
+
+## Services/Media  [3 files, 2405 L]
+
+### MediaService.swift (1239 L)
+  TYPES: MediaVideoOptions(struct), MediaGIFOptions(struct), MediaTextOptions(struct), MediaImageBatchItemResult(struct), MediaResult(struct), MediaFailure(enum), MediaServiceState(enum), MediaWorkspaceSelection(class), MediaService(class), PreparedImage(struct), VideoGeometry(struct), VideoMetadata(struct), MediaFailureBox(struct)
+  API: cancel, run, renderImage, loadVideoMetadata, runAsync, checkCancellation
+
+### MediaSupport.swift (934 L)
+  A cancelled duration lookup remains resumable, while a successful lookup
+  stays attached to its input and tool instead of resetting a user's trim.
+  TYPES: MediaTool(enum), MediaDurationLoading(struct), Request(struct), MediaImageFormat(enum), MediaImageResizeKind(enum), MediaImageExactResizeMode(enum), MediaImageResizeMode(struct), CodingKeys(enum), MediaImageWatermarkKind(enum), MediaImageWatermarkPosition(enum), MediaImageBackground(enum), MediaImageWatermark(struct), MediaImageRenamePattern(struct), MediaImageOptions(struct), MediaImageProfile(struct), MediaVideoCodec(enum), MediaTrimRange(struct), MediaSizingMode(enum), MediaVideoSizePlan(struct), MediaGIFSizePlan(struct), MediaSupport(enum)
+  API: cancel, start, targetGIFStartFPS, targetGIFStartWidth, imageRenderSizeIsSafe, installStagedOutput
+
+## Services/Metrics  [20 files, 4026 L]
+
+### MetricFormat.swift (567 L)
+  Cumulative interface byte counters (since boot), read from the kernel.
+  64-bit so they never wrap on fast links — the reason totals stay accurate.
+  TYPES: NetworkCounters(struct), NetworkCounterFallback(struct), DiskIOCounters(struct), MetricFormat(enum), TemperatureUnit(enum), NetworkSpeedUnit(enum), MetricHistory(struct)
+
+### DiskSampler.swift (394 L)
+  Panel closed: identity metadata only changes on (re)mount, so a full
+  lookup stays reusable for a long time; the hourly re-run self-heals
+  remounts that swapped BSD names while the panel never opened.
+  TYPES: DiskSampler(class), DiskMetadata(struct), MountedVolume(struct)
+  API: runDiskutilInfo
+
+## Services/MiddleClick  [2 files, 864 L]
+
+### MiddleClickService.swift (758 L)
+  Middle-click emulation for trackpads: a three-finger PHYSICAL click (four
+  while macOS three-finger drag owns three fingers) becomes a middle click
+  (mouse wheel click), and an opt-in tap mode fires
+  it from a light three or four finger tap (issue #161). By default taps,
+  swipes and resting fingers never click. Contact data comes from the
+  MultitouchSupport private framework (the only source; every middle-click
+  utility uses it), loaded via dlopen/dlsym so a macOS that changes it
+  degrades to the feature simply staying off. Requires Accessibility for
+  the event tap. The same tap recognizer also opens the radial menu from a
+  four-finger tap, so the service runs for either feature.
+  TYPES: MiddleClickService(class), Multitouch(enum)
+  API: syncWithPreferences, refreshDragGestureConflict, dragGestureEnabled, systemThreeFingerDragEnabled, suspend, start, stop, restartMultitouch, startMultitouch, stopMultitouch, installObservers, installHotplugObserver, handle
+
+### MiddleClickSupport.swift (106 L)
+  What to do with an incoming physical trackpad press.
+  TYPES: MiddleClickClickAction(enum), MiddleClickSupport(enum)
+
+## Services/MouseAcceleration  [4 files, 718 L]
+
+### MouseAccelerationRecovery.swift (261 L)
+  TYPES: MouseAccelerationRecovery(enum)
+  API: restorePending, hasPendingEntries, applyTarget, loadJournal
+
+### MouseAccelerationService.swift (256 L)
+  Applies macOS's per-device linear pointer mode to ordinary mouse devices.
+  Trackpads are deliberately excluded.
+  TYPES: MouseAccelerationService(class)
+  API: recoverPendingAtLaunch, syncWithPreferences, stop, startIfAllowed, start, pauseAndRestore, applyLinearMode, startDeviceObservation, stopDeviceObservation, installLifecycleObservers
+
+## Services/MouseButtons  [3 files, 953 L]
+
+### MouseButtonShortcutService.swift (590 L)
+  Types a keyboard shortcut when an extra mouse button is pressed. The
+  mapped button's click is the shortcut's alone: the whole gesture is
+  consumed, so the app under the pointer never sees the press it used to
+  get (the Settings caption promises exactly that). Nothing is installed
+  while the feature is off or while no button is mapped. Requires
+  Accessibility for the modifying event tap and the posted keys.
+  One button may instead hold and drag for Spaces and Mission Control
+  (issue #1012). That press is only held back, not taken: it becomes the
+  app's ordinary click again the moment the release arrives without the
+  pointer having gone anywhere. Same tap, because the drags it measures are
+  events this one already receives.
+  TYPES: MouseButtonShortcutService(class), SpacesGesturePress(struct)
+  API: syncWithPreferences, suspend, start, stop, handle, perform, handleSideWheel
+
+### MouseButtonShortcutSupport.swift (196 L)
+  The pure half of the mouse button shortcuts feature: which buttons can
+  carry a shortcut, how the mappings persist and who owns a button when two
+  features could answer the same click.
+  TYPES: MouseButtonShortcutSupport(enum), SideWheelGestureGate(struct)
+
+## Services/MouseClickDebounce  [2 files, 423 L]
+
+### MouseClickDebounceService.swift (291 L)
+  Filters a complete accidental click immediately after a healthy click.
+  Healthy Down and Up events are never delayed. A suppressed bounce Down owns
+  exactly one suppressed Up, while every Up belonging to an accepted Down is
+  passed through, so lifecycle resets cannot leave a button stuck. This safe
+  boundary filters complete extra clicks; it does not delay an Up to repair
+  contact noise in the middle of a click being held.
+  TYPES: MouseClickDebounceService(class)
+  API: syncWithPreferences, suspend, start, stop, runEventTap, installSleepObservers, handle
+
+### MouseClickDebounceSupport.swift (132 L)
+  Primary, secondary and middle clicks only. Extra buttons keep their
+  existing navigation, shortcut and gesture ownership untouched.
+  TYPES: MouseClickDebounceConfig(struct), MouseClickDebounceEvent(enum), MouseClickDebounceInput(struct), MouseClickDebounceState(struct), ButtonState(struct)
+
+## Services/MouseExceptions  [2 files, 637 L]
+
+### MouseAppExceptions.swift (356 L)
+  Apps each mouse feature leaves alone (issue #358). Some apps drive
+  themselves with the wheel and the extra buttons, so a glide or a swallowed
+  click lands as a wrong command inside them; while one of those apps is the
+  one being scrolled or clicked, the feature that named it stands down and
+  the events reach the app exactly as the system produced them. Every
+  feature keeps its own list, so leaving an app out of one never changes
+  what the others do there.
+  The app is resolved from the window under the pointer, which is where
+  macOS delivers both the wheel and the click, and falls back to the app in
+  front when the pointer is over no window of its own. A surface, a window
+  above the app band that takes the event there such as Launchpad, a menu or
+  a banner, answers in place of the app window it covers. Resolving asks the
+  window server, so the answer is cached until the pointer leaves that
+  window; with every list empty, which is the normal case, nothing is
+  TYPES: MouseAppExceptions(class)
+  API: reload, refreshSourceTracking, stopSourceTracking
+
+### MouseAppExceptionSupport.swift (281 L)
+  The mouse and keyboard features that can be told to leave an app alone
+  (issues #358, #741).
+  Each one keeps its OWN list, right under its switch in Settings: excepting
+  an app from the wheel's glide must not also silence the side buttons there.
+  TYPES: MouseExceptionScope(enum), MouseAppExceptionSupport(enum), Window(struct)
+  API: isExecutablePathIdentity, executablePathIdentity
+
+## Services/MouseNavigation  [3 files, 843 L]
+
+### MouseNavigationService.swift (480 L)
+  Turns the standard Back and Forward side buttons into the matching app
+  commands. File managers and browsers expose those commands as Command-[ and
+  Command-], or wherever the current keyboard puts them (see
+  `MouseNavigationKeys`); other apps keep working when they provide the same
+  menu command.
+  Apps that handle the side buttons themselves (some browsers, virtual
+  machines, remote screens) receive the untouched events instead, and an app
+  with neither command gets its click back. Nothing is installed
+  while the opt-in feature is off. Requires Accessibility for the modifying
+  event tap and menu action.
+  TYPES: MouseNavigationService(class), MenuPressOutcome(enum), SwallowedPress(struct), MenuSearch(struct)
+  API: syncWithPreferences, suspend, start, stop, observeWebHandlerChanges, scheduleWebHandlerRefresh, handle, registeredWebURLHandlers, perform
+
+### MouseNavigationSupport.swift (194 L)
+  Why a look through the frontmost app's menus pressed nothing.
+  TYPES: MouseNavigationDirection(enum), MouseNavigationMenuMiss(enum), MouseNavigationSupport(enum)
+  API: nativeWebHandlers, shouldRefreshWebHandlers
+
+## Services/Notch  [50 files, 22422 L]
+
+### NotchService.swift (5233 L)
+  The agent an AI notice is about, which tints its mark.
+  TYPES: NotchNotice(struct), NotchService(class), MascotBridgeTarget(enum), NotchMirror(struct)
+  API: mascotShows, calendarStripWing, syncWithPreferences, toggleFromShortcut, syncShortcut, refreshModules, stop, tearDownPresentation, openActivity, openCountdownEvent, open, toggle, showClipboard, syncHoverExitMonitoring, syncNoticeWithPreferences, scheduleNoticeDismissal, toggleSections, showSectionRow, handleSectionKey, handleScratchpadKey, handleClipboardPasteKey, openScratchpad, showScratchpad, openAppPanel, openQuickPanel, openShelf, showMetric, updateFanDetailHeight, presentCaptureControls, updateCaptureControlsHover, updateCaptureControlsClickThrough, installCaptureControlsClickThrough, endCaptureControls, cancelCaptureControls, openSettings, perform, beginFileDrop, updateFileDrop, endFileDrop, keepFileInteractionOpen, show, holdEndingTrack, showBrightness, showKeyboardLight, showMicrophone, dismissNotification, dismissNotice, endDeparture, presentCapture, updateCaptureHeight, mutate
+
+### NotchSupport.swift (3215 L)
+  A speaker reads as sound at a glance; faders beside the settings
+  gear looked like a second settings button.
+  TYPES: NotchModule(enum), NotchReopeningDestination(enum), NotchClipboardPastePress(struct), NotchDisplay(enum), NotchSilhouette(enum), NotchSize(enum), NotchCameraFit(struct), NotchCapsuleFit(struct), NotchPageTop(enum), NotchBand(struct), NotchLayout(enum), NotchClipboardKey(enum), NotchControlsLayout(struct), NotchIdleContent(enum), BatteryWarning(enum), NotchHoverState(struct), NotchHoverEmphasis(enum), NotchMusicStripPart(enum), NotchMusicStripLayout(enum), NotchCompactActivity(enum), NotchActivityCombination(struct), NotchMirrorModel(class), NotchActivitySelection(struct), NotchCapsuleLayout(enum), Maximum(enum), NotchActivityPickerLayout(struct), NotchCaptureControlsLayout(struct), NotchControlSetupRequirement(enum), NotchControlItem(enum), NotchQuickAccessSide(enum), NotchQuickAction(enum), NotchQuickButton(struct), NotchQuickAccessConfiguration(struct), NotchQuickAccessPlacement(struct), NotchQuickAccessLayout(enum), NotchEvent(enum), NotchSupport(enum), VolumeChangeOrigin(enum), NotchMenuBarMeasurements(struct), Reading(struct), NotchNoticeWings(struct), NotchGeometry(struct), NotchSessionState(struct), NotchMotion(enum), Spring(struct), NotchMotionTimeline(struct), Leg(struct), NotchGlassFade(struct), NotchMenuBarLayout(enum), NotchTranslucentTint(enum)
+  API: calendarMonthRowHeight, close, open, update, showsArtist, downloadPercentWidth, calendarTitle, calendarClockWidth, calendarPairSurface, downloadSurface, calendarSurface, shown, sanitizedCloseDelay, closeDelay, clipboardOpenOffset, clipboardOpeningScroll, isEnabled, showsMusicActivity, showsMusicVolume, showsInCaptures, hidesUntilHover, hiddenShowsActivity, hidesNoticesUntilHover, closesOnPointerExit, closesOnActivation, showsFiles, showsBar, compactDownloadGeometry, compactCalendarGeometry, openness, stops
+
+## Services/PortManager  [2 files, 166 L]
+
+### PortManagerService.swift (85 L)
+  TYPES: PortManagerService(class)
+  API: refresh, startTimes
+
+### PortManagerSupport.swift (81 L)
+  Wildcard binds are not destinations. Preserve the address family
+  when it is known, and a specific bind when localhost cannot reach it.
+  TYPES: PortManagerEntry(struct), PortManagerSupport(enum)
+
+## Services/QuickTools  [37 files, 19779 L]
+
+### ScreenshotSupport.swift (3171 L)
+  The actions that share the screen-selection surface. Availability is read
+  when the chooser opens, so an uninstalled feature never leaves a dead mode
+  behind.
+  TYPES: ScreenCaptureTool(enum), DedicatedShortcut(struct), ScreenshotSupport(enum), UnifiedCapturePolicy(struct), ConfirmationPreviewPresentationPolicy(struct), QuickPreviewPresentation(enum), ScrollingSample(struct), ScrollingDirection(enum), ScrollingTransition(enum), Match(struct), ScrollingCandidate(struct), ScrollingRowMatch(struct), AlphaCoverage(struct), QuickPreviewPosition(enum), ToolRailLayout(struct), PickableWindow(struct), CopiedFilePruneCandidate(struct), EditorDrag(struct), Tool(enum), BindingRejection(enum), ColorID(enum), StrokeID(enum), BlurStrength(enum), ArrowStyleID(enum), BlurStyleID(enum), StickerID(enum), ImageAsset(class), Annotation(struct), SelectionStyle(struct), LayerMove(enum), Handle(enum), ScribblyArrowGeometry(struct), ScribbleRandomizer(struct), BackdropID(enum), BackdropStyle(struct), Kind(enum), CodingKeys(enum), RecognizedWord(struct), BandWord(struct), WatermarkStyle(struct), WatermarkPlacement(struct), ScreenshotDefaultAction(enum)
+  API: showsCaptureMenu, opensDuringRecording, confirmationPreviewDismissInterval, sharedPreviewDismissInterval, confirmationPreviewPresentationPolicy, shouldShowQuickPreview, quickPreviewPresentation, startsNewCropSelection, preparePrivateCacheDirectory, copiedFilePruneVictims, pruneCopiedFiles, expandSaveSubfolder, applyingDateTokens, applyingNumberTokens, begin, update, startingTool, startingLevel, handle, textRuns, paddedTextRun, croppedRuns, blurTextRuns
+
+### ScreenshotSelectionController.swift (2209 L)
+  The capture surface: one borderless panel per screen, above everything,
+  where the user drags a region, clicks a window or confirms a full screen.
+  With freeze on (the default) every display is photographed first and the
+  panels show that still image while the area is chosen. With freeze off the
+  panels are transparent and pixels are captured at confirmation time.
+  More than one feature picks an area this way, so the surface says what the
+  area is for and only one session is ever on screen.
+  TYPES: ScreenshotSelectionController(class), Capture(struct), Mode(enum), Outcome(enum), BackgroundCursor(enum), FullScreenCaptureButton(struct), CaptureChromeBackdrop(struct), CaptureGuideView(struct), UnifiedCaptureGuideContent(struct), CaptureKeyHint(struct), RecorderSelectionAudioControls(struct)
+  API: begin, present, applySource, loadLiveLoupeImages, installKeyMonitor, toggleScrollingCapture, toggleLoupe, markCapturePending, cancel, update, refreshCursor, refreshPointerState, updateLoupeImage, copyLoupeColorUnderPointer, refreshCaptureGuide, refreshGuideVisibility, refreshFullScreenControlVisibility, updatePointerHover, applyDeferredNotchCaptureControlsHeight
+
+## Services/QuitProtection  [1 files, 704 L]
+
+### QuitProtectionService.swift (704 L)
+  Guards only Command-Q and Command-W. The tap deliberately passes every
+  unrelated event without consulting the main app or Accessibility APIs.
+  TYPES: QuitProtectionService(class), Pending(struct), SelectionConfirmation(struct)
+  API: syncWithPreferences, start, stop, suspend, installTap, handle, opensNativeSwitcher, handleKeyDown, handleKeyUp, handleFlagsChanged, beginPending, cancelPending, showHUD, hideHUD, showSelectionHUD, hideSelectionHUD
+
+## Services/RadialMenu  [3 files, 2580 L]
+
+### RadialMenuSupport.swift (1206 L)
+  Accent colors available for radial menu profiles.
+  TYPES: RadialMenuColor(enum), RadialMenuProfile(struct), CodingKeys(enum), FailableRadialMenuProfile(struct), RadialMenuProfileTriggers(struct), RadialMenuProfilePreset(enum), RadialMenuItem(struct), Kind(enum), RadialMenuQuickToggle(enum), FailableRadialMenuItem(struct), RadialMenuTool(enum), RadialMenuMouseTrigger(enum), RadialMenuActivationMode(enum), RadialMenuReleaseAction(enum), RadialMenuMediaKey(enum), RadialNowPlayingSnapshot(struct), RadialNowPlayingState(enum), RadialNowPlayingSupport(enum), AdapterReply(struct), RadialMenuSupport(enum), RadialMenuLayout(enum), RadialMenuGeometry(enum), RadialMenuFaviconFetcher(enum), FaviconError(enum), Origin(struct)
+  API: isRunnable, startsHeld, isValidPayload, opensFromMouseOrTrackpad, start
+
+### RadialMenuService.swift (1013 L)
+  The radial menu: a wheel of user-configured actions summoned by a global
+  shortcut. Its configurable activation mode can keep the wheel open after
+  a press, run a pointed action on release, or preserve both gestures.
+  At rest the feature holds only the Carbon hotkey and a pre-warmed, hidden
+  panel (so the wheel appears instantly); every event monitor lives only
+  while a wheel is on screen, and switching the feature off frees it all.
+  TYPES: RadialMenuService(class), WheelMotion(enum), PanelDismissal(class)
+  API: syncWithPreferences, suspend, syncMouseTap, handleMouseTap, toggleFromTrackpad, presentPreview, beginSession, endSession, refreshHighlight, installMonitors, handleFlagsChanged, endHoldPhase, stopTrackingSuperKeyHold, handleKeyDown, run, openSettings, present, dismiss, begin, cancel
+
+## Services/Recorder  [32 files, 11001 L]
+
+### RecorderEditorController.swift (1825 L)
+  What the editor view watches. Holds the document, the player and the
+  filmstrip; every change goes through here so undo has one thing to record.
+  TYPES: RecorderEditorModel(class), ExportPhase(enum), ShareFailure(enum), RecorderEditorController(class)
+  API: load, loadAudioWaveforms, loadThumbnails, togglePlay, pause, setTrimStart, setTrimEnd, toggleSound, toggleAudio, applyAudioMix, apply, applyLook, applyPreset, finishApplyingPreset, savePreset, loadEditPresets, setAutomaticZoomEnabled, setTypingZoomEnabled, beginAiming, endAiming, beginInteraction, applyDuringInteraction, updateSelectedText, updateSelectedImage, beginPickingBlurArea, endPickingBlurArea, loadBackdropPresets, saveCurrentBackdropAsPreset, cancelExport, show, close, saveVideo, saveGIF, saveVideoAs, chooseSaveFolder, saveCurrentPreset, run, windowShouldClose, windowWillClose, installKeyMonitor
+
+### RecorderSupport.swift (825 L)
+  Lets cancellation win while an asynchronous capture start is suspended.
+  Stop waits for start to leave its await points before closing the writer,
+  so no late stream can append after the recording file was finalized.
+  TYPES: RecorderStartGate(class), Finalizer(enum), RecorderCaptureLifecycle(struct), State(enum), RecorderPauseTimeline(struct), Interval(struct), RecorderPauseClock(class), RecorderSupport(enum), Region(struct), Quality(enum), Aspect(enum), VideoGeometry(struct), Trim(struct), GIFSize(enum)
+  API: begin, claimStartFailure, cancelAndClaimStop, beginStart, didStart, stop, pause, resume, overlapsPause, pendingStartIsAuthorized, canStart, shouldStopForDisk
+
+## Services/Shelf  [3 files, 3898 L]
+
+### ShelfService.swift (2765 L)
+  A floating "shelf" that holds files, images, text and links you drop on it,
+  to drag back out into any app later. It's summoned at the cursor by a global
+  shortcut or, optionally, by shaking the mouse mid-drag. Items survive
+  relaunches (and updates): payloads persist in UserDefaults, and pasted
+  images and GIFs are stored next to the clipboard images in Application
+  Support.
+  No permissions required: the shortcut is a Carbon hot key, and the shake
+  detector is a passive global mouse monitor.
+  TYPES: ShelfService(class), Item(struct), Payload(enum), ContentThumbnailKind(enum)
+  API: syncWithPreferences, reloadAutomaticExclusions, syncDragMonitor, syncHotkey, suspendShortcut, startDragMonitor, stopDragMonitor, handleDrag, beginDragGesture, closeDragGesture, handleDragForDock, updateDockedProximity, endDockedDrag, startDockedWatchdog, handleDragForEdge, endEdgePeekDrag, toggleDocked, syncDockedShelf, hideDocked, draggingUpdated, prepareForDragOperation, performDragOperation, performKeyEquivalent, cancelOperation, toggleItemPin, toggleSelection, extendSelection, toggleBatchExpansion, handleDeadDrag, beginInternalDrag, beginPromisedFileReceive, cancelPendingPromiseDeliveries, cancelRemovedPromiseTargets, startContentThumbnails, storePayloadData, append, retireOwnedPayloads, discardOwnedPayloads, ownedPayloadURLs, appendDragLeaves, toggle, handleShortcut, togglePin, hide, close, beginInteraction, endInteraction, resetAutoHide, cancelAutoHide, cancelAutoHideFade, schedule
+
+### ShelfSupport.swift (940 L)
+  Escape clears the Shelf selection only when pressed on its own. Keeping
+  modifier-bearing variants available avoids swallowing future shortcuts.
+  TYPES: ShelfSelectionSupport(enum), ShelfShortcutSelectionRequests(struct), Outcome(enum), ShelfRevealNode(struct), ShelfRevealSupport(enum), ShelfTileLayout(enum), ShelfInteractionSupport(enum), ShelfPasteboardSupport(enum), ShelfTooltipLeafKind(enum), ShelfTooltipPileBreakdown(struct), ShelfTooltipStrings(struct), Form(enum), ShelfTooltipSupport(enum), ShelfEdge(enum), ShelfEdgeMatch(struct), ShelfEdgeScreen(struct), ShelfEdgeDragSupport(enum), ShelfDockPlacement(enum), ShelfDockDragSupport(enum), ShelfPersistedItem(struct), Kind(enum), CodingKeys(enum), FailableShelfPersistedItem(struct), ShelfStoreLoad(enum), ShelfPersistenceSupport(enum)
+  API: begin, allowsAutomaticOpen, shouldCloseAfterDrag, load, discardablePayloadPaths
+
+## Services/Snippets  [3 files, 1613 L]
+
+### TextSnippetSupport.swift (665 L)
+  One text snippet: typing the trigger inserts the replacement. Stored as
+  JSON in defaults; ids and raw values are persisted, so keep them stable.
+  TYPES: TextSnippet(struct), Expansion(enum), CodingKeys(enum), TextSnippetSupport(enum), DateVariableKind(enum), DateVariableStyle(enum), DetectedDateToken(struct), LibrarySection(struct)
+  API: bufferAppending, pastePayload
+
+### TextSnippetService.swift (563 L)
+  Text snippets: typing a trigger replaces it with its expansion, with
+  {{date}}, {{time}}, {{datetime}} and {{clipboard}} filled in. The key tap,
+  the observers and the snippet cache only exist while the feature is on;
+  off means nothing lives. Requires Accessibility (the tap).
+  TYPES: TextSnippetService(class)
+  API: syncWithPreferences, syncExpansionSound, suspend, reloadSnippets, start, stop, runEventTap, startOnMain, tapDidStart, handle
+
+## Services/SpacesOrder  [1 files, 555 L]
+
+### SpacesOrderHold.swift (555 L)
+  How the Dock arranges Spaces, as its `mru-spaces` preference reads.
+  A missing key is the system default, which rearranges by most recent use.
+  TYPES: SpacesRearrangeSetting(enum), SpacesOrderSupport(enum), Step(enum), DockState(enum), RestartJournal(struct), SpacesOrderSystem(struct), SpacesOrderHold(class)
+  API: syncWithPreferences, apply, saveMarker, saveJournal
+
+## Services/SuperKey  [3 files, 1441 L]
+
+### SuperKeyService.swift (899 L)
+  Turns one key into the user's chosen modifiers.
+  Two halves make it work. The keyboard mapping table turns the source into
+  F18; the event tap then keeps that key to itself and adds the user's
+  chosen modifiers to whatever is pressed while it is down. Nothing is
+  installed while the feature is off, and the mapping is always taken back
+  out when the feature goes off or the app quits. Requires Accessibility:
+  without it the tap cannot modify events, and the mapping is not applied
+  either, so the source is never left as a key that does nothing.
+  TYPES: SuperKeyService(class)
+  API: syncWithPreferences, suspend, syncExceptionMonitoring, start, stop, runEventTap, startOnMain, tapDidStart, applyMapping, performMapping, finishStart, handle, cancelHeldKeyWatchdog, performSoloAction, runOnMainIfNeeded
+
+### SuperKeySupport.swift (404 L)
+  TYPES: SuperKeySource(enum), SuperKeySoloAction(enum), SuperKeyMapping(struct), SuperKeyMappingFailure(enum), SuperKeySupport(enum), HeldKeyWatchdogOutcome(enum), Event(enum), Decision(enum), State(struct)
+
+## Services/Switcher  [13 files, 9793 L]
+
+### SwitcherSupport.swift (2137 L)
+  `direction` is Scroll Direction where it applies under the pointer.
+  Its tap turns the wheel around only after this one has consumed it,
+  so a mouse wheel is turned here to follow the way everything else
+  scrolls, as it did when that tap ran first.
+  TYPES: SwitcherScrollNavigation(struct), SwitcherCloseState(struct), SwitcherActivationPlan(struct), SwitcherAppActivationRoute(enum), SwitcherWindowFocusRetryState(class), SwitcherSearchRecord(struct), SwitcherLetterAction(enum), SwitcherSessionScope(enum), SwitcherPendingKeyDecision(enum), SwitcherNativeSymbolicHotKey(enum), SwitcherWindowlessApps(enum), SwitcherScreenPlacement(enum), SwitcherAppRule(enum), SwitcherAppCandidate(struct), SwitcherAppGroup(struct), SwitcherGridCard(enum), SwitcherSearchLayout(enum), SwitcherIconRowLayout(struct), SwitcherIconRowPreviewPlacement(struct), SwitcherShortcutHints(struct), SwitcherSupport(enum), AccessibilityWitness(enum), EmptyAccessibilityAnswer(enum), CaptureQuadCorners(struct), USKeyPosition(enum)
+  API: shouldPausePreviewCapture, hidesApp, accessibilityAnswerShowsNoWindow, isCurrentSessionStart, pendingKeyDecision, closeState, shouldDismissForClick
+
+### AppSwitcher.swift (2102 L)
+  Window server bounds of the source window; `.zero` for an app-only entry.
+  TYPES: SwitcherSourceContext(struct), SwitcherPendingSessionStart(struct), AppSwitcher(class), PendingLetterConfirmation(struct), KeyCode(enum), SwitcherGrid(struct)
+  API: syncWithPreferences, suspend, startObservingKeyboardLayout, stopObservingKeyboardLayout, startObservingWake, stopObservingWake, installTap, runEventTap, applyNativeHotkeySuppression, applyNativeHotkeySuppressionIfTapLive, handle, handleKeyDown, beginPendingSession, finishPendingSession, discardPendingSessionStart, handleShiftBackNavigation, hoverSelectEnded, hoverSelectIconRowEnded, appendSearchText, applySearchFilter, closeWindow, runProtectedLetterAction, performLetterAction, cancelLetterConfirmation, closeSelectedWindow, startObservingTermination, stopObservingTermination, applyClosedWindowRemoval, finishTrackingClose, resumePendingCommitAfterClose, cancelSession, endSession, enqueuePreviewUpdate, cancelPendingPreviewBatch, scheduleShowPanel, showPanel, dismissForClickOutsidePanel, updateIconRowLayoutForCurrentSelection, beginIconRowEdgeHoverIfNeeded, cancelIconRowEdgeHover
+
+## Services/SystemMonitor  [4 files, 2461 L]
+
+### SystemMonitor.swift (1233 L)
+  Memory pressure as reported by the kernel, mapped to the traffic-light
+  indicator shown in the panel.
+  TYPES: MemoryPressure(enum), SystemSnapshot(struct), SystemMonitorPanelNeeds(struct), SystemMonitor(class), SamplingPlan(struct), CachedMemoryReading(struct)
+  API: installPowerSourceObserver, resyncIfPlanChanged, runOnMain, scheduleDeferredGPURefreshIfNeeded, syncPeripheralBatterySampling, stopTimerIfIdle, syncTimerCadence, startTimer, restartTimer, refresh, prepareIfNeeded
+
+### ProcessUsageService.swift (822 L)
+  One row of the per-app breakdown shown when a System stat is expanded.
+  TYPES: ProcessUsage(struct), ProcessUsageService(class), CachedRows(struct)
+  API: startNetworkMonitoring, stopNetworkMonitoring, topEnergy, startNetworkSampler, stopNetworkSampler
+
+## Services/Uninstall  [2 files, 1905 L]
+
+### AppUninstaller.swift (1068 L)
+  Finds the files an app leaves around — caches, preferences, logs, support
+  folders, containers, preference panes, plugins — and removes only what you
+  pick. Ordinary files go to the Trash; after an extra confirmation, a
+  package-managed app is delegated to its package manager before the remaining
+  choices go to the Trash.
+  TYPES: AppUninstaller(class), Phase(enum), Target(struct), Category(enum), Leftover(struct), ScanCandidate(struct), HomebrewRemovalConfirmation(struct)
+  API: appendMatches, appendHit, appendSpotlightMatches
+
+### UninstallerSupport.swift (837 L)
+  Pure ownership and leftover-matching rules for the Uninstaller. Bundle
+  identifiers never become paths by concatenation with a display name;
+  names are only compared against directory listings that already exist.
+  TYPES: UninstallerSupport(enum), Kind(enum), FileIdentity(struct), Selection(struct), Refusal(enum), RefusedApp(struct), Identity(struct), LeftoverMatch(enum), DirListing(struct), Hit(struct), SearchFolder(struct), ScanCancellation(class), LibraryFolderSpec(struct)
+  API: cancel, applicationIsInTrustedInstallRoot
+
+## Services/Update  [4 files, 1195 L]
+
+### UpdateService.swift (616 L)
+  Checks GitHub Releases for a newer version and, when asked, downloads the
+  release DMG and installs it over the running app. Self-update for an app
+  distributed outside the App Store, with no third-party framework.
+  TYPES: UpdateService(class), State(enum), BoundedUpdateDownloadDelegate(class), GitHubRelease(struct), CodingKeys(enum), Asset(struct)
+  API: startAutomaticChecks, downloadAndInstall, launchInstaller, launchUserInstaller, launchAdminInstaller, abortInstall, failInstall, consumeInstallResult
+
+### UpdateInstallerSupport.swift (249 L)
+  Pure helpers for the self-update installer: the shell script text, the
+  quoting for its elevated (admin) variant and the parsing of the result
+  marker the script leaves behind. No AppKit, so the unit tests cover the
+  quoting and the script's failure-reporting contract.
+  TYPES: UpdateInstallerSupport(enum)
+  API: installFailureCode, installerScript, elevatedInstallCommand, shouldForceAdminInstall, downloadByteLimit, downloadIsUsable, runsFromImmutableLocation
+
+## Services/Wallpaper  [3 files, 1264 L]
+
+### WallpaperService.swift (731 L)
+  Apple stills + bookmarked own images. Apply-all hits WallpaperAgent's store.
+  TYPES: WallpaperService(class), OwnSource(struct), ResolvedBookmark(struct), WallpaperThumbnailCache(enum)
+  API: syncWithPreferences, suspend, preparePageThumbs, beginViewing, endViewing, refresh, apply, needsCloudDownload, setApplyGeneration, currentApplyGeneration, openSystemWallpaperSettings, present, loadBookmarks, loadExclusions, loadFilter, stopAccessing, startAccessing, beginGeneration, cancelPending, prefetchSync, load, loadSync
+
+### WallpaperSupport.swift (403 L)
+  Lets a folder scan publish only while its gallery is open and it is the
+  latest scan. The scan reads this from a worker queue while the UI changes
+  visibility on the main thread.
+  TYPES: WallpaperGalleryLifecycle(class), WallpaperSupport(enum), Source(enum), Filter(enum), Entry(struct)
+  API: begin, end, endAll
+
+## Services/WindowLayout  [6 files, 5658 L]
+
+### WindowLayoutService.swift (3169 L)
+  Window placement through explicit panel actions, global shortcuts and an
+  optional pointer gesture. The active taps only perform Accessibility work
+  after a deliberate gesture. Edge snapping changes an event only after the
+  same window has visibly followed the pointer to the top of a screen.
+  TYPES: WindowLayoutError(enum), WindowLayoutResult(enum), WindowLayoutService(class), WindowLayoutTarget(struct), WindowDirectionalSession(struct), Direction(enum), SettleContext(struct), WindowLayoutPlacement(struct), WindowGestureTarget(struct), WindowEdgeSnapPointerInput(enum), WindowEdgeSnapDrag(struct), PendingWindowGesture(struct), WindowPointerGesture(struct), Button(enum), Kind(enum)
+  API: syncWithPreferences, syncIgnoredAppsActivationObserver, suspend, apply, applyPlacement, pruneWindowState, scheduleSettledFrameRefresh, cancelSettle, applyFrame, ensureHotKeyEventHandler, suspendShortcuts, beginDirectionalGesture, startDirectionalModifierTap, stopDirectionalModifierTap, startDirectionalTap, updateDirectionalGesture, cancelDirectionalGesture, stopDirectionalTap, showDirectionalIndicator, updateDirectionalIndicator, hideDirectionalIndicator, startEdgeSnapTap, stopEdgeSnapTap, handleEdgeSnapInput, applyDelayedEdgeSnapIfMoved, beginEdgeSnapResolve, updateEdgeSnapDrag, applyEdgeSnap, cancelEdgeSnapTracking, showEdgeSnapPreview, hideEdgeSnapPreview, startGestureTap, stopGestureTap, handleGestureEvent, endGestureAssistiveMode, flushPending, enqueueGestureApply, updateAppearance
+
+### WindowLayoutSupport.swift (1119 L)
+  TYPES: WindowLayoutTargetCapability(enum), WindowLayoutShortcutConflict(enum), WindowLayoutAction(enum), WindowLayoutGaps(enum), WindowLayoutMargin(enum), WindowLayoutSideRepeat(enum), WindowLayoutGeometry(enum), DisplayDirection(enum), WindowLayoutFrame(struct), WindowLayoutSettledFrame(struct), WindowLayoutWindowKey(struct), WindowLayoutHistory(struct)
+  API: sideCycleResumes, settledFrameRefreshAccepts, isClose
+
+## Support  [4 files, 1835 L]
+
+### NotchPresentationProbe.swift (1379 L)
+  Exercises the production window host without touching user preferences, files,
+  clipboard, keyboard input or hardware controls. Tests keep the window
+  invisible; the separate, explicitly requested notice preview is visible.
+  TYPES: NotchPresentationProbe(enum), Mode(enum)
+  API: runMissionControlAndExit, toggleMissionControl, runQuickAccessClicksAndExit, runAndExit, runProfileAndExit
+
+### SelfTest.swift (230 L)
+  Quick subsystem check, run with `Vorssaint --selftest`.
+  Core capabilities fail the test; hardware-dependent readings only warn.
+  TYPES: SelfTest(enum), SensorDump(enum)
+  API: runAndExit
+
+## UI  [19 files, 3816 L]
+
+### ShortcutRecorderButton.swift (527 L)
+  Shown inside the field while it is listening. Short on purpose: the
+  sentence explaining what to do lives in the caption under the row, so
+  the field never has to grow to fit it.
+  TYPES: ShortcutRecorderButton(struct), RecorderButton(class), ShortcutPreferenceRow(struct), ShortcutRowLabel(struct)
+  API: updateNSView, apply, beginRecording, stopRecording, performKeyEquivalent, handleRecordingKey, refreshTitle, save
+
+### WindowGestureControls.swift (497 L)
+  The screen map of the drop areas. Each area draws where it puts the window,
+  and a click opens its menu: on or off, which placement, and for an edge
+  how many areas it is split into.
+  TYPES: WindowEdgeSnapZonePicker(struct), WindowEdgeSnapAreaButton(struct), WindowEdgeSnapPlacementGlyph(struct), WindowEdgeSnapMenuEntry(enum), WindowEdgeSnapMenuAnchorView(struct), WindowGestureModifierPicker(struct), ModifierChoice(struct), WindowGestureHints(struct)
+  API: updateNSView, toggle
+
+## UI/AppUpdates  [1 files, 460 L]
+
+### AppUpdatesListView.swift (460 L)
+  The app update list, shared by the Settings page and the menu bar panel so
+  both look and behave the same. `compact` shrinks it for the panel.
+  TYPES: AppUpdatesListView(struct)
+
+## UI/CameraPreview  [1 files, 194 L]
+
+### CameraPreviewView.swift (194 L)
+  The floating mirror: the live camera image with a camera picker that
+  appears on hover when more than one camera is around. Esc, a click
+  anywhere else or switching to the meeting app closes it.
+  TYPES: CameraPreviewView(struct), CameraLayerView(struct), LayerHostView(class)
+  API: applyMirroring, updateNSView
+
+## UI/Cleaner  [1 files, 1018 L]
+
+### CleanerView.swift (1018 L)
+  One Settings home for the installable Cleaner module. The system cleaner
+  and WhatsApp downloads keep separate controls and schedules, while sharing
+  the module's availability and permission portal entry.
+  TYPES: CleanerSettings(struct), Tool(enum), CleanerView(struct), SparkleGlyph(struct), DisplayGroup(enum), ScheduleChangeSync(struct), PanelCleanerView(struct)
+  API: refreshNotificationStatus
+
+## UI/CleaningMode  [1 files, 137 L]
+
+### CleaningOverlayView.swift (137 L)
+  Full-screen overlay shown while the keyboard is locked for cleaning. It makes
+  the locked state unmistakable, shows live progress toward the unlock gesture,
+  and offers a mouse-clickable Unlock button so there is always an obvious way
+  out (the mouse is never locked).
+  TYPES: CleaningOverlayView(struct)
+
+## UI/CommandBar  [2 files, 1607 L]
+
+### CommandBarView.swift (1299 L)
+  The command bar's face: one field, one list. Reads top to bottom with no
+  chrome to learn; every row is icon, name in plain words, where it lives,
+  and its shortcut so the bar teaches the faster way while being used.
+  TYPES: CommandBarView(struct), DragHandle(struct), HandleView(class), CommandBarIconCache(enum), CommandBarMascot(struct)
+  API: updateNSView, scheduleSave, uninstallReviewBusy, uninstallCategoryGroup, uninstallReviewRow, uninstallReviewDone, uninstallIncludeBinding, uninstallCategoryLabel, uninstallByteString
+
+### CommandBarDroplet.swift (308 L)
+  The drop that carries the Command Bar out of the Dynamic Island, in a
+  window of its own at the island's level. `CommandBarDropletMotion` works
+  out every frame once. Core Animation plays them, and the app only hears
+  when the drop has landed. The companion rides inside, live.
+  TYPES: CommandBarDroplet(class)
+  API: cancel, prepare
+
+## UI/Feedback  [1 files, 232 L]
+
+### FeedbackView.swift (232 L)
+  TYPES: FeedbackView(struct)
+  API: send
+
+## UI/Finder  [1 files, 156 L]
+
+### CutFeedbackView.swift (156 L)
+  Floating HUD that shows which files are held for a move (after ⌘X) and then
+  confirms the move (after ⌘V). Lives in a borderless panel managed by
+  `FinderCutPaste`.
+  TYPES: CutFeedbackView(struct)
+
+## UI/KillProcess  [1 files, 308 L]
+
+### KillProcessView.swift (308 L)
+  Kill Process, embedded as a Settings page: a live, searchable list of
+  every running process with kill, force-kill, kill-all, kill-tree, and
+  restart actions.
+  TYPES: KillProcessView(struct), PendingAction(enum)
+  API: perform, updateTimer, stopTimer
+
+## UI/Media  [1 files, 1746 L]
+
+### MediaWorkspaceView.swift (1746 L)
+  TYPES: MediaSettings(struct), PanelMediaView(struct), MediaCompressionLevel(enum), MediaWorkspaceView(struct)
+  API: runPanelModal, applyMediaDefaults, openVideoEditor, cancelVideoImport, run, updateSelectedProfile, saveNewProfile, saveImageProfiles, applyImageOptions
+
+## UI/MenuPanel  [35 files, 15164 L]
+
+### MenuPanelView.swift (3258 L)
+  TYPES: MenuPanelFocusRequest(struct), MenuPanelFocusTarget(enum), MenuPanelFocus(class), MenuPanelView(struct), MenuPanelHeader(struct), UtilityPanelItem(enum), UtilitiesSection(struct), ControlPanelItem(enum), ControlCategory(enum), QuickControlsSection(struct), UtilityActionButton(struct), PanelToggleRow(struct), PanelRowMetrics(enum), PanelRowGroup(struct), PanelRowHighlight(struct), PanelRowInsets(struct), PanelSubRowInsets(struct), PanelBetaBadge(struct), OverlayScrollView(struct), Coordinator(class), MenuPanelHeightPreferenceKey(struct), UpdateBanner(struct), KeepAwakeCard(struct), DurationPicker(enum), KeepAwakeChipStyle(struct), KeepAwakeMouseJiggleIntervalPicker(struct)
+  API: showNormalPanel, syncMonitorSampling, applyFocus, startCleaning, showRecentCaptures, isEnabled, updateNSView, installReporter, compactOptionToggle
+
+### MixerSection.swift (1508 L)
+  Per-app volume sliders, the mixer macOS never shipped. Shows every app
+  holding an audio connection (a green dot marks the ones playing right now).
+  100% is untouched passthrough; below it attenuates and above it (up to 200%)
+  boosts, with the slider and percentage turning amber in the boost range.
+  TYPES: MixerSection(struct), MixerOptionsControls(struct), MixerListChoice(struct), SoundOutputSwitcherControls(struct), MixerRow(struct), EditableVolumePercent(struct), AutofocusingVolumeTextField(struct), Coordinator(class), MixerVolumeSlider(struct), LiquidGlassMixerSlider(struct)
+  API: updateArrangement, refreshSliderTint, beginEditing, cancel, updateNSView, controlTextDidEndEditing, startMonitoringEscape, stopMonitoringEscape, updateValue
+
+## UI/Notch  [41 files, 14867 L]
+
+### NotchMascotView.swift (1332 L)
+  A file is being dragged toward the island while it shows where to drop it.
+  TYPES: NotchMascotCue(enum), NotchMascotRig(class), NotchMascotHostView(class), NotchMascotView(struct), NotchMascotTrackView(struct), NotchMascotActivityVisit(struct)
+  API: apply, endVisit, attend, syncBlinking, stopBlinking, pauseBlinking, blinkDidStop, animationDidStop, viewDidHide, viewDidUnhide, updateTrackingAreas, syncIdling, applyPlacement, updateNSView
+
+### NotchView.swift (932 L)
+  An activity arriving over the resting companion fades in as the
+  companion fades out, and one ending fades back into it, instead
+  of cutting from one to the other in a frame. A song leaving has its
+  own departure. A companion that stays to react is drawn over the
+  new strip where it stood, so the swap under it is left
+  unanimated: two of it crossfading in one place would dim it.
+  TYPES: NotchView(struct), NotchClearCapturesButton(struct), NotchFanControlView(struct), NotchRestingBattery(enum), NotchRestingStrip(struct), NotchShape(struct), NotchPageClip(struct), NotchPickedStrip(struct), NotchActivityPicker(struct)
+  API: updateControl
+
+## UI/Onboarding  [4 files, 1675 L]
+
+### OnboardingView.swift (578 L)
+  First-run experience, also reachable later through Settings › About.
+  The person chooses what they want first; only then does the app explain and
+  request the permissions that choice actually needs.
+  TYPES: OnboardingMode(enum), OnboardingStep(enum), OnboardingView(struct), WelcomeStep(struct), PurposeStep(struct), SelectedPermissionsStep(struct), DoneStep(struct), StepHeader(struct)
+
+### WhatsNewView.swift (566 L)
+  Pre-install preview window content: shows the next version's full changelog —
+  the same notes that ship with the release — so the user can decide before any
+  download starts. Opened from both the Settings install button and the menu
+  panel's update banner. Reuses `ReleaseNotesContent`.
+  TYPES: UpdatePreviewView(struct), UpdateShowcaseIntroView(struct), Step(enum), UpdateSupportIntroView(struct), UpdateSupportContent(struct), XLogoShape(struct), ReleaseNotesContent(struct), UpdateShowcaseMediaSurface(struct), AnimatedFileGIF(struct), Coordinator(class), ControlledVideoView(struct)
+  API: updateNSView
+
+## UI/PortManager  [1 files, 203 L]
+
+### PortManagerView.swift (203 L)
+  TYPES: PortManagerView(struct), PortManagerRowActions(struct), PortManagerAllInterfacesBadge(struct)
+
+## UI/QuickLauncher  [1 files, 603 L]
+
+### QuickLauncherView.swift (603 L)
+  Mirrors launcher.editingOptionsItem: the service owns it so Esc can
+  close the card before leaving edit mode.
+  TYPES: QuickLauncherView(struct), FlowLayoutLite(struct)
+
+## UI/QuitProtection  [1 files, 173 L]
+
+### QuitProtectionHUD.swift (173 L)
+  Small, non-activating feedback panel. It is intentionally independent from
+  Settings so showing a confirmation never changes the target application.
+  TYPES: QuitProtectionHUD(class)
+  API: show, hide, update, stopProgress
+
+## UI/RadialMenu  [1 files, 507 L]
+
+### RadialMenuView.swift (507 L)
+  The wheel itself: a glass disc with one chip per action, a highlight wedge
+  under the pointed slice and a hub that names the selection or leads back.
+  TYPES: RadialMenuView(struct), RadialChipView(struct), RadialWedgeShape(struct), RadialMenuIconStore(enum)
+  API: syncWedge, openDelay
+
+## UI/Recorder  [4 files, 2316 L]
+
+### RecorderEditorView.swift (1042 L)
+  The recording editor. Real bands, not floating chrome: the picture lives
+  in its own region and nothing ever slides underneath the controls.
+  TYPES: RecorderEditorView(struct), RecorderSharedLinkView(struct), RecorderAudioLane(struct), RecorderToolbarButtonStyle(struct), RecorderToolbarSplitPartStyle(struct), PlayerSurface(struct), LayerBackedPlayerView(class), Filmstrip(struct), Handle(enum), ClickRuler(struct)
+  API: updateNSView, handle
+
+### RecorderInspector.swift (787 L)
+  The panel down the side of the editor: three looks to start from, then the
+  handful of things worth changing. Everything here changes the picture the
+  preview is already showing, so nothing has to be imagined.
+  TYPES: RecorderInspector(struct), Tab(enum)
+  API: updateBackdrop
+
+## UI/Scratchpad  [2 files, 1056 L]
+
+### ScratchpadView.swift (994 L)
+  The scratchpad card: a slim header, named tabs, the plain-text editor and a
+  quiet footer with an on-demand formatted preview and file actions.
+  TYPES: ScratchpadView(struct), ScratchpadDialog(enum), ScratchpadDragHandle(struct), DragHandleView(class), ScratchpadResizeOverlay(struct), ResizeBorderOverlayView(class), ResizeEdge(enum), MarkdownPreview(struct), ListLevel(struct), Coordinator(class), TaskBoxAttachment(class), TaskPreviewTextView(class)
+  API: presentRename, requestClose, dismissDialog, updateNSView, rendered, applyInlineFormatting, show, accessibilityPerformPress, cursorUpdate, updateTrackingAreas
+
+### ScratchpadFormatBar.swift (62 L)
+  The formatting row, written once for both pads. The floating pad and the
+  island draw their controls differently and nothing else about the row
+  differs, so the appearance is a parameter and the row itself is shared:
+  a mark added here shows up in both, labelled and ordered the same way.
+  TYPES: ScratchpadFormatBar(struct), Style(enum)
+
+## UI/Screenshot  [5 files, 3180 L]
+
+### ScreenshotEditorView.swift (1952 L)
+  Screenshot annotation editor with a tool rail, actions, contextual styles
+  and a shared renderer for the canvas and exported image.
+  TYPES: ScreenshotEditorView(struct), ScreenshotEditorSharedLinkView(struct), ScreenshotArrowStyleSamples(enum)
+  API: updateHoverCursor, updateExpansionFill, render
+
+### ScreenshotBackdropPopover.swift (505 L)
+  The backdrop picker: gradient presets, the user's saved customs, the
+  Mac's current wallpapers and any image from disk, plus a custom solid or
+  gradient builder and the margin and corner sliders. Everything applies
+  live; the save button keeps a custom look in the presets row.
+  Values the picker shares across every editor that shows it. A generic view
+  cannot hold stored statics, so they live here.
+  TYPES: BackdropPickerAssets(enum), BackdropEditing(protocol), ScreenshotBackdropPopover(struct)
+  API: saveCurrentBackdropAsPreset, savedSwatch, apply, applyCustom, loadWallpapers
+
+## UI/Settings  [66 files, 23315 L]
+
+### NotchSettings.swift (1111 L)
+  TYPES: NotchSettings(struct), NotchSilhouetteSample(struct)
+  API: sync, isShown, showModule, openClipboardFeedbackSetup, toggleCard
+
+### FeatureHubSettings.swift (1352 L)
+  The Features hub. Install or uninstall each feature, grouped in plain
+  language: uninstalling removes it from the whole app (Settings, panel,
+  menu bar, shortcuts) and stops its work; its configuration is kept for
+  its return. The Permissions tab is the transparency portal: what each system
+  permission does, which features use it right now, and a gentle nudge when
+  one is granted with nothing using it.
+  TYPES: FeatureHubSettings(struct), Tab(enum), FeatureHubScrollAnchor(struct), AnchorView(class), Geometry(struct), InstalledShareBar(struct), PresetCard(struct), FeatureHubRow(struct), PermissionsPortalSections(struct), PermissionPortalRow(struct), Status(enum)
+  API: revealPendingFeatureTarget, refreshNeverUsed, uninstallNeverUsed, undoNeverUsedUninstall, updateNSView, stop, openSystemSettings, enableReason, showInFeatures
+
+## UI/Shelf  [5 files, 1440 L]
+
+### ShelfTilesView.swift (784 L)
+  A transparent strip that moves the whole panel when dragged. Used over the
+  header and empty shelf space; tiles stay free to start item drags.
+  TYPES: WindowMoveHandle(struct), ShelfPanelMoveView(class), ShelfTilesView(struct), Coordinator(class), ShelfTileView(class)
+  API: updateNSView, draggingUpdated, performDragOperation, syncDraggedTypes, syncChrome, updateTrackingAreas, togglePin, toggleBatchExpansion, openFiles, openFilesWithApplication, beginItemDrag, prepareForDragOperation
+
+### ShelfView.swift (303 L)
+  Contents of the floating shelf panel: a header (a move handle plus actions)
+  and the item tiles. Dropping onto the card adds items; the tiles themselves
+  are AppKit, so they can drag several selected items out at once.
+  TYPES: ShelfView(struct), ShelfSharePickerAnchor(struct), Anchor(class)
+  API: present, updateNSView
+
+## UI/Switcher  [3 files, 2014 L]
+
+### SwitcherView.swift (1234 L)
+  A panel of the icon row. Those panels float on the desktop on their own
+  instead of sitting inside one backdrop like the window grid, so each one
+  draws its own: Liquid Glass when the app's setting asks for it, the solid
+  surface otherwise.
+  TYPES: SwitcherIconStyle(enum), SwitcherIconRowSurface(struct), SwitcherHiddenAppBadge(struct), SwitcherView(struct), SwitcherWindowTitleChip(struct), SwitcherIconTile(struct), SwitcherWindowPreviewTile(struct), WindowCard(struct)
+
+### DockPreviewPanelView.swift (682 L)
+  TYPES: DockPreviewPanelView(struct), DockPreviewPinnedPanelView(struct), DockPreviewPanelContent(struct), NativeWindowDragHandle(struct), DragHandleView(class), DockPreviewCard(struct), DockPreviewMiddleClick(struct), ClickView(class)
+  API: cardRun, updateNSView
+
+## UI/Uninstall  [2 files, 571 L]
+
+### UninstallerView.swift (379 L)
+  The uninstaller, embedded as a Settings page: drop an app (or pick one),
+  review the leftover files it found with their sizes, then move the selected
+  ones to the Trash and see the space recovered.
+  TYPES: UninstallerView(struct), UninstallerHomebrewFailureNote(struct)
+
+### AppPickerView.swift (192 L)
+  Whether a program that is not packaged as an app may be chosen too.
+  Only the lists that can recognize one at runtime ask for this: offering
+  it anywhere else would take an entry that never matches anything
+  (issue #1009).
+  TYPES: AppPickerView(struct), AppPickerRow(struct)
+  API: loadAppsIfNeeded

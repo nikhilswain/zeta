@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Settings: one JSON file, one typed schema, sanitized on decode.
+//!
+//! Storage rules that exist for safety, not style:
+//!   * nothing is written to the registry or to any system directory; the
+//!     root is `%LOCALAPPDATA%\zed` unless `ZED_DATA_DIR` says
+//!     otherwise (tests and `cargo xtask` always point it at `./.sandbox`);
+//!   * writes are atomic (temp file + rename), so a crash cannot truncate the
+//!     only copy of a user's settings;
+//!   * decoding never fails: unknown keys are dropped with a warning.
+
+#![forbid(unsafe_code)]
+
+mod store;
+
+pub use store::{LoadSource, Loaded, Store, Warning};
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use zed_core::{Availability, Feature};
+
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// The whole persisted state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub schema_version: u32,
+    /// Installed features, as upstream ids.
+    pub availability: Vec<String>,
+    /// Per-feature enable switches (`feature.<id>` in upstream defaults).
+    pub enabled: BTreeMap<String, bool>,
+    pub keep_awake: KeepAwakeSettings,
+    pub window_layout: WindowLayoutSettings,
+}
+
+/// Placement gaps and repeat behaviour, mirroring upstream's Window Layout
+/// options. Defaults are upstream's: flush edges, no repeat cycling.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowLayoutSettings {
+    /// Total distance between two neighbouring windows.
+    pub window_gap: f64,
+    /// Inset of the whole layout from the screen edges.
+    pub screen_gap: f64,
+    /// Percentage margin for `marginMaximize`.
+    pub margin_percent: f64,
+    /// A repeated side key cycles half/two thirds/third instead of crossing.
+    pub side_repeat_cycles_thirds: bool,
+}
+
+impl Default for WindowLayoutSettings {
+    fn default() -> Self {
+        Self {
+            window_gap: 0.0,
+            screen_gap: 0.0,
+            margin_percent: 5.0,
+            side_repeat_cycles_thirds: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeepAwakeSettings {
+    /// `None` = indefinite.
+    pub duration_minutes: Option<u32>,
+    /// Whether the display may stay on too (`ES_DISPLAY_REQUIRED`).
+    pub include_display: bool,
+    /// Never let the timer run on battery below this percentage.
+    pub battery_floor: Option<u8>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            availability: Availability::clean_install()
+                .to_ids()
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+            enabled: BTreeMap::new(),
+            keep_awake: KeepAwakeSettings::default(),
+            window_layout: WindowLayoutSettings::default(),
+        }
+    }
+}
+
+impl Default for KeepAwakeSettings {
+    fn default() -> Self {
+        Self {
+            duration_minutes: None,
+            include_display: true,
+            battery_floor: None,
+        }
+    }
+}
+
+impl Settings {
+    pub fn availability(&self) -> (Availability, Vec<String>) {
+        Availability::from_ids(self.availability.iter().map(String::as_str))
+    }
+
+    pub fn set_availability(&mut self, availability: &Availability) {
+        self.availability = availability
+            .to_ids()
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+    }
+
+    pub fn is_enabled(&self, feature: Feature) -> bool {
+        self.enabled.get(feature.id()).copied().unwrap_or(false)
+    }
+
+    pub fn set_enabled(&mut self, feature: Feature, on: bool) {
+        self.enabled.insert(feature.id().to_string(), on);
+    }
+
+    /// Clamp and drop anything this build does not understand. Called on every
+    /// load, never on save (a user's file is only rewritten with valid data).
+    pub fn sanitize(&mut self) -> Vec<Warning> {
+        let mut warnings = Vec::new();
+
+        if self.schema_version > SCHEMA_VERSION {
+            warnings.push(Warning::NewerSchema {
+                found: self.schema_version,
+                supported: SCHEMA_VERSION,
+            });
+        }
+        self.schema_version = self.schema_version.min(SCHEMA_VERSION);
+
+        let before = self.availability.len();
+        self.availability
+            .retain(|id| Feature::from_id(id).is_some());
+        self.availability.dedup();
+        if self.availability.len() != before {
+            warnings.push(Warning::DroppedUnknownAvailability(
+                before - self.availability.len(),
+            ));
+        }
+
+        let unknown_enabled: Vec<String> = self
+            .enabled
+            .keys()
+            .filter(|id| Feature::from_id(id).is_none())
+            .cloned()
+            .collect();
+        for id in unknown_enabled {
+            self.enabled.remove(&id);
+            warnings.push(Warning::DroppedUnknownSwitch(id));
+        }
+
+        if let Some(minutes) = self.keep_awake.duration_minutes {
+            let clamped = minutes.min(24 * 60);
+            if clamped != minutes {
+                self.keep_awake.duration_minutes = Some(clamped);
+                warnings.push(Warning::ClampedField {
+                    field: "keep_awake.duration_minutes",
+                    max: 24 * 60,
+                });
+            }
+        }
+
+        // Gaps are pixel presets upstream; 128 is the largest. Clamp rather
+        // than reject so a hand-edited file still runs.
+        for (field, value) in [
+            (
+                "window_layout.window_gap",
+                &mut self.window_layout.window_gap,
+            ),
+            (
+                "window_layout.screen_gap",
+                &mut self.window_layout.screen_gap,
+            ),
+        ] {
+            if !value.is_finite() {
+                *value = 0.0;
+                warnings.push(Warning::ClampedField { field, max: 128 });
+            } else if *value < 0.0 || *value > 128.0 {
+                *value = value.clamp(0.0, 128.0);
+                warnings.push(Warning::ClampedField { field, max: 128 });
+            }
+        }
+
+        if let Some(floor) = self.keep_awake.battery_floor
+            && !(1..=100).contains(&floor)
+        {
+            self.keep_awake.battery_floor = None;
+            warnings.push(Warning::ClampedField {
+                field: "keep_awake.battery_floor",
+                max: 100,
+            });
+        }
+
+        warnings
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_start_from_the_essential_preset() {
+        let settings = Settings::default();
+        let (availability, unknown) = settings.availability();
+        assert!(unknown.is_empty());
+        assert!(availability.is_installed(Feature::KeepAwake));
+        assert_eq!(settings.schema_version, SCHEMA_VERSION);
+        assert!(settings.keep_awake.include_display);
+    }
+
+    #[test]
+    fn sanitize_drops_unknown_ids_and_keeps_known_ones() {
+        let mut settings = Settings {
+            availability: vec!["keepAwake".into(), "notAFeature".into(), "keepAwake".into()],
+            ..Settings::default()
+        };
+        settings.enabled.insert("notAFeature".into(), true);
+        settings.enabled.insert("switcher".into(), true);
+        let warnings = settings.sanitize();
+
+        assert_eq!(settings.availability, vec!["keepAwake"]);
+        assert!(!settings.enabled.contains_key("notAFeature"));
+        assert_eq!(settings.enabled.get("switcher"), Some(&true));
+        assert!(warnings.iter().any(|w| matches!(
+            w,
+            Warning::DroppedUnknownSwitch(id) if id == "notAFeature"
+        )));
+    }
+
+    #[test]
+    fn sanitize_clamps_out_of_range_values() {
+        let mut settings = Settings {
+            keep_awake: KeepAwakeSettings {
+                duration_minutes: Some(9_999),
+                include_display: false,
+                battery_floor: Some(0),
+            },
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert_eq!(settings.keep_awake.duration_minutes, Some(24 * 60));
+        assert_eq!(settings.keep_awake.battery_floor, None);
+        assert!(!settings.keep_awake.include_display);
+    }
+
+    #[test]
+    fn layout_gaps_are_clamped_and_nan_falls_back() {
+        let mut settings = Settings::default();
+        settings.window_layout.window_gap = 500.0;
+        settings.window_layout.screen_gap = f64::NAN;
+        let warnings = settings.sanitize();
+
+        assert_eq!(settings.window_layout.window_gap, 128.0);
+        assert_eq!(settings.window_layout.screen_gap, 0.0);
+        assert_eq!(
+            warnings
+                .iter()
+                .filter(|w| matches!(w, Warning::ClampedField { .. }))
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn newer_schema_is_kept_readable_not_rejected() {
+        let mut settings = Settings {
+            schema_version: SCHEMA_VERSION + 7,
+            ..Settings::default()
+        };
+        let warnings = settings.sanitize();
+        assert!(matches!(warnings[0], Warning::NewerSchema { .. }));
+        assert_eq!(settings.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn json_round_trip_is_lossless() {
+        let mut original = Settings::default();
+        original.set_enabled(Feature::KeepAwake, true);
+        original.keep_awake.duration_minutes = Some(30);
+        original.keep_awake.battery_floor = Some(20);
+
+        let json = serde_json::to_string(&original).unwrap();
+        let decoded: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, original);
+    }
+
+    #[test]
+    fn missing_fields_use_defaults() {
+        let decoded: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(decoded, Settings::default());
+    }
+}
