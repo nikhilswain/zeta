@@ -21,7 +21,7 @@ pub use layout::{LayoutService, Outcome};
 pub use monitors::{Flip, Monitor, init_process, monitor_handle_for, monitors, work_area_for};
 pub use sys::{ScreenInfo, screen_info};
 pub use tray::{Tray, TrayEvent};
-pub use window::{Window, pump_once};
+pub use window::{Window, pump_once, show_text};
 
 /// True when another copy of this app already owns the per-user mutex. A second
 /// instance would fight the first one for the same global hotkeys.

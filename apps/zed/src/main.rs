@@ -12,6 +12,20 @@ use zed_win::{AwakeMode, KeepAwake, LayoutService, Tray, TrayEvent, Window, scre
 
 mod bindings;
 
+// Output that survives a closed pipe: `zed --rules | head` must not panic.
+macro_rules! out {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+macro_rules! elog {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 const USAGE: &str = "\
 zed — Windows tray host (M0-W)
 
@@ -26,9 +40,19 @@ USAGE:
     zed --clipboard [N]      show the newest N clipboard entries (default 10)
     zed --clipboard-clear    drop every unpinned entry
     zed --clipboard-smoke    copy a marker ourselves and prove the listener saw it
-    zed --clean URL          strip tracking parameters from a link
+    zed --clean URL [--strip a,b]   strip tracking parameters from a link
+    zed --rules              list the cleaning rules (built-in and yours)
+    zed --rules-add TOKEN    add a name globally, or host|name for one site
+    zed --rules-disable TOKEN   switch a built-in name (or |utm_*) off
+    zed --rules-enable TOKEN    switch a disabled name back on
+    zed --rules-reset        drop every rule you added or changed
     zed --clean-clipboard    clean the link currently on the clipboard, in place
-    zed --clean URL          strip tracking parameters from a link
+    zed --clean URL [--strip a,b]   strip tracking parameters from a link
+    zed --rules              list the cleaning rules (built-in and yours)
+    zed --rules-add TOKEN    add a name globally, or host|name for one site
+    zed --rules-disable TOKEN   switch a built-in name (or |utm_*) off
+    zed --rules-enable TOKEN    switch a disabled name back on
+    zed --rules-reset        drop every rule you added or changed
     zed --clean-clipboard    clean the link currently on the clipboard, in place
     zed --settings            print the window-layout options in use
     zed --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle|autoClean on/off
@@ -58,25 +82,35 @@ fn run() -> i32 {
         Some("--clipboard") => clipboard_list(args.get(1)),
         Some("--clipboard-clear") => clipboard_clear(),
         Some("--clipboard-smoke") => clipboard_smoke(args.get(1)),
-        Some("--clean") => clean_url(args.get(1)),
-        Some("--clean-clipboard") => match clean_clipboard() {
-            Some(removed) => {
-                println!("removed: {}", removed.join(", "));
-                0
+        Some("--clean") => {
+            let settings = Store::resolve().load().settings;
+            clean_url(&url_rules(&settings), args.get(1), args.get(3), args.get(2))
+        }
+        Some("--rules") => rules_list(),
+        Some("--rules-add") => rules_edit(args.get(1), RuleAction::Add),
+        Some("--rules-disable") => rules_edit(args.get(1), RuleAction::Disable),
+        Some("--rules-enable") => rules_edit(args.get(1), RuleAction::Enable),
+        Some("--rules-reset") => rules_edit(None, RuleAction::Reset),
+        Some("--clean-clipboard") => {
+            match clean_clipboard(&url_rules(&Store::resolve().load().settings)) {
+                Some(removed) => {
+                    out!("removed: {}", removed.join(", "));
+                    0
+                }
+                None => {
+                    out!("nothing to remove");
+                    0
+                }
             }
-            None => {
-                println!("nothing to remove");
-                0
-            }
-        },
+        }
         Some("--settings") => show_settings(),
         Some("--set") => set_setting(args.get(1), args.get(2)),
         Some("--help" | "-h") => {
-            println!("{USAGE}");
+            out!("{USAGE}");
             0
         }
         Some(other) => {
-            eprintln!("unknown argument: {other}\n\n{USAGE}");
+            elog!("unknown argument: {other}\n\n{USAGE}");
             2
         }
     }
@@ -84,8 +118,8 @@ fn run() -> i32 {
 
 fn selftest() -> i32 {
     let mut failures = 0;
-    println!("zed {}", env!("CARGO_PKG_VERSION"));
-    println!(
+    out!("zed {}", env!("CARGO_PKG_VERSION"));
+    out!(
         "target: {}-{} ({})",
         std::env::consts::ARCH,
         std::env::consts::OS,
@@ -96,14 +130,14 @@ fn selftest() -> i32 {
         },
     );
 
-    println!(
+    out!(
         "features: {} in {} groups",
         zed_core::COUNT,
         FeatureGroup::ALL.len()
     );
     for group in FeatureGroup::ALL {
         let count = catalog().filter(|info| info.group == group).count();
-        println!("  {:16} {:>2}  {}", group.id(), count, group.title());
+        out!("  {:16} {:>2}  {}", group.id(), count, group.title());
     }
 
     let store = Store::resolve();
@@ -113,16 +147,16 @@ fn selftest() -> i32 {
         LoadSource::File => "file",
         LoadSource::Recovered => "recovered (defaults)",
     };
-    println!("data root: {}", store.root().display());
-    println!("settings: {source}, {} warning(s)", loaded.warnings.len());
+    out!("data root: {}", store.root().display());
+    out!("settings: {source}, {} warning(s)", loaded.warnings.len());
     for warning in &loaded.warnings {
-        println!("  ! {warning}");
+        out!("  ! {warning}");
     }
 
     match screen_info() {
         Ok(info) => {
             let (_, _, w, h) = info.work_area;
-            println!(
+            out!(
                 "screen: {} monitor(s), work area {}x{}, uptime {}s",
                 info.monitors,
                 w,
@@ -132,28 +166,29 @@ fn selftest() -> i32 {
         }
         Err(err) => {
             failures += 1;
-            eprintln!("screen: FAILED ({err})");
+            elog!("screen: FAILED ({err})");
         }
     }
 
     match KeepAwake::probe() {
-        Ok(()) => println!("execution state: round-trip ok"),
+        Ok(()) => out!("execution state: round-trip ok"),
         Err(err) => {
             failures += 1;
-            eprintln!("execution state: FAILED ({err})");
+            elog!("execution state: FAILED ({err})");
         }
     }
 
-    println!(
+    out!(
         "keep awake default: {:?} minutes, include display: {}",
-        loaded.settings.keep_awake.duration_minutes, loaded.settings.keep_awake.include_display
+        loaded.settings.keep_awake.duration_minutes,
+        loaded.settings.keep_awake.include_display
     );
 
     if failures == 0 {
-        println!("selftest: ok");
+        out!("selftest: ok");
         0
     } else {
-        eprintln!("selftest: {failures} failure(s)");
+        elog!("selftest: {failures} failure(s)");
         1
     }
 }
@@ -163,7 +198,7 @@ fn keep_awake_demo(seconds: Option<&String>) -> i32 {
         Some(raw) => match raw.parse() {
             Ok(value) if value > 0 => value,
             _ => {
-                eprintln!("expected a positive number of seconds, got {raw:?}");
+                elog!("expected a positive number of seconds, got {raw:?}");
                 return 2;
             }
         },
@@ -172,27 +207,27 @@ fn keep_awake_demo(seconds: Option<&String>) -> i32 {
 
     let mut keep_awake = KeepAwake::new();
     match keep_awake.acquire(AwakeMode::SystemAndDisplay) {
-        Ok(()) => println!("acquired system+display request for {seconds}s"),
+        Ok(()) => out!("acquired system+display request for {seconds}s"),
         Err(err) => {
-            eprintln!("acquire failed: {err}");
+            elog!("acquire failed: {err}");
             return 1;
         }
     }
 
     // A second acquire on the same thread must be harmless.
     if let Err(err) = keep_awake.acquire(AwakeMode::SystemAndDisplay) {
-        eprintln!("re-acquire failed: {err}");
+        elog!("re-acquire failed: {err}");
     }
 
     std::thread::sleep(Duration::from_secs(seconds));
 
     match keep_awake.release() {
         Ok(()) => {
-            println!("released; active={}", keep_awake.is_active());
+            out!("released; active={}", keep_awake.is_active());
             0
         }
         Err(err) => {
-            eprintln!("release failed: {err}");
+            elog!("release failed: {err}");
             1
         }
     }
@@ -203,7 +238,7 @@ fn tray_smoke(millis: Option<&String>) -> i32 {
         Some(raw) => match raw.parse() {
             Ok(value) => value,
             _ => {
-                eprintln!("expected milliseconds, got {raw:?}");
+                elog!("expected milliseconds, got {raw:?}");
                 return 2;
             }
         },
@@ -213,41 +248,67 @@ fn tray_smoke(millis: Option<&String>) -> i32 {
     let mut tray = match Tray::new("zed — smoke test", false) {
         Ok(tray) => tray,
         Err(err) => {
-            eprintln!("tray creation failed: {err}");
+            elog!("tray creation failed: {err}");
             return 1;
         }
     };
 
-    println!("tray created; pumping for {millis}ms (no menu interaction expected)");
+    out!("tray created; pumping for {millis}ms (no menu interaction expected)");
     let events = tray.run_for(Duration::from_millis(millis));
-    println!("tray events: {events:?}");
+    out!("tray events: {events:?}");
     if tray.quit_requested() {
-        println!("quit requested during smoke run");
+        out!("quit requested during smoke run");
     }
-    println!("tray removed");
+    out!("tray removed");
     0
 }
 
 /// Hotkey id for "clean the clipboard in place"; layout actions use 1..=14.
 const CLEAN_CLIPBOARD_HOTKEY: u32 = 15;
 
-fn clean_url(url: Option<&String>) -> i32 {
+fn url_rules(settings: &Settings) -> zed_urlcleaner::Rules {
+    let cleaner = &settings.url_cleaner;
+    zed_urlcleaner::Rules::from_settings(
+        &cleaner.global_params,
+        &cleaner.site_params,
+        &cleaner.disabled_params,
+    )
+}
+
+fn clean_url(
+    rules: &zed_urlcleaner::Rules,
+    url: Option<&String>,
+    strip: Option<&String>,
+    strip_flag: Option<&String>,
+) -> i32 {
     let Some(url) = url else {
-        eprintln!("usage: zed --clean <url>");
+        elog!("usage: zed --clean <url> [--strip a,b]");
         return 2;
     };
-    match zed_urlcleaner::clean(url) {
+    if strip_flag.is_some_and(|flag| flag != "--strip") {
+        elog!("unknown option {strip_flag:?}; only --strip is accepted");
+        return 2;
+    }
+    let mut rules = rules.clone();
+    if let Some(names) = strip {
+        for name in names.split(',') {
+            if let Some(name) = zed_urlcleaner::parameter_name(name) {
+                rules.add(zed_urlcleaner::ALL_SITES, &name);
+            }
+        }
+    }
+    match zed_urlcleaner::clean_with(url, &rules) {
         None => {
-            eprintln!("not an http(s) link");
+            elog!("not an http(s) link");
             2
         }
         Some(cleaned) if cleaned.removed.is_empty() => {
-            println!("unchanged");
+            out!("unchanged");
             0
         }
         Some(cleaned) => {
-            println!("{}", cleaned.url);
-            eprintln!("removed: {}", cleaned.removed.join(", "));
+            out!("{}", cleaned.url);
+            elog!("removed: {}", cleaned.removed.join(", "));
             0
         }
     }
@@ -255,14 +316,109 @@ fn clean_url(url: Option<&String>) -> i32 {
 
 /// Clean whatever link is on the clipboard, in place. Returns the removed names
 /// when it changed, `None` when there was nothing to do.
-fn clean_clipboard() -> Option<Vec<String>> {
+fn clean_clipboard(rules: &zed_urlcleaner::Rules) -> Option<Vec<String>> {
     let text = zed_win::clipboard::read_text()?;
-    let cleaned = zed_urlcleaner::clean(&text)?;
+    let cleaned = zed_urlcleaner::clean_with(&text, rules)?;
     if cleaned.removed.is_empty() {
         return None;
     }
     zed_win::clipboard::write_text(&cleaned.url).ok()?;
     Some(cleaned.removed)
+}
+
+#[derive(Clone, Copy)]
+enum RuleAction {
+    Add,
+    Disable,
+    Enable,
+    Reset,
+}
+
+fn rules_list() -> i32 {
+    let settings = Store::resolve().load().settings;
+    let rules = url_rules(&settings);
+    for group in rules.groups() {
+        let site = if group.site.is_empty() {
+            "everywhere".to_string()
+        } else {
+            group.site.clone()
+        };
+        let enabled = group.entries.iter().filter(|entry| entry.enabled).count();
+        out!("{site}  ({enabled}/{} on)", group.entries.len());
+        for entry in &group.entries {
+            out!(
+                "  {} {}{}",
+                if entry.enabled { "+" } else { "-" },
+                entry.name,
+                if entry.built_in { "" } else { "  (yours)" }
+            );
+        }
+    }
+    0
+}
+
+fn rules_edit(token: Option<&String>, action: RuleAction) -> i32 {
+    let store = Store::resolve();
+    let mut settings = store.load().settings;
+    let current = url_rules(&settings);
+    let mut rules = current.clone();
+
+    if !matches!(action, RuleAction::Reset) {
+        let Some(token) = token else {
+            elog!("usage: zed --rules-add|--rules-disable|--rules-enable <name | host|name>");
+            return 2;
+        };
+        let Some((site, name)) = parse_rule_token(token) else {
+            elog!("not a usable rule: {token:?} (want `name` or `host|name`)");
+            return 2;
+        };
+        let changed = match action {
+            RuleAction::Add => rules.add(&site, &name),
+            RuleAction::Disable => rules.disable(&site, &name),
+            RuleAction::Enable => rules.enable(&site, &name),
+            RuleAction::Reset => unreachable!(),
+        };
+        if !changed {
+            out!("no change");
+            return 0;
+        }
+    } else {
+        rules = zed_urlcleaner::Rules::default();
+    }
+
+    let (global, sites, disabled) = rules.to_settings();
+    settings.url_cleaner.global_params = global;
+    settings.url_cleaner.site_params = sites;
+    settings.url_cleaner.disabled_params = disabled;
+    match store.save(&settings) {
+        Ok(()) => {
+            out!("rules saved");
+            0
+        }
+        Err(err) => {
+            elog!("cannot save settings: {err}");
+            1
+        }
+    }
+}
+
+fn parse_rule_token(token: &str) -> Option<(String, String)> {
+    match token.split_once('|') {
+        Some((host, name)) => {
+            let name = zed_urlcleaner::parameter_name(name)?;
+            // An empty host (`|utm_*`) means "everywhere".
+            let site = if host.trim().is_empty() {
+                zed_urlcleaner::ALL_SITES.to_string()
+            } else {
+                zed_urlcleaner::site_key(host)?
+            };
+            Some((site, name))
+        }
+        None => Some((
+            zed_urlcleaner::ALL_SITES.to_string(),
+            zed_urlcleaner::parameter_name(token)?,
+        )),
+    }
 }
 
 fn now_secs() -> u64 {
@@ -281,29 +437,59 @@ fn clipboard_path() -> std::path::PathBuf {
 ///
 /// Our own write raises another `WM_CLIPBOARDUPDATE`; that second pass finds
 /// nothing to remove and nothing new to record, so the loop stops by itself.
-fn record_clipboard(history: &mut History, auto_clean: bool) -> Option<String> {
+fn record_clipboard(
+    history: &mut History,
+    auto_clean: bool,
+    rules: &zed_urlcleaner::Rules,
+) -> Option<String> {
     let mut text = zed_win::clipboard::read_text()?;
 
     if auto_clean
-        && let Some(cleaned) = zed_urlcleaner::clean(&text)
+        && let Some(cleaned) = zed_urlcleaner::clean_with(&text, rules)
         && !cleaned.removed.is_empty()
     {
         match zed_win::clipboard::write_text(&cleaned.url) {
             Ok(()) => {
-                println!("cleaned: removed {}", cleaned.removed.join(", "));
+                out!("cleaned: removed {}", cleaned.removed.join(", "));
                 text = cleaned.url;
             }
-            Err(err) => eprintln!("cannot rewrite the clipboard: {err}"),
+            Err(err) => elog!("cannot rewrite the clipboard: {err}"),
         }
     }
 
     if history.push(&text, now_secs()) {
         let path = clipboard_path();
         if let Err(err) = history.save(&path) {
-            eprintln!("clipboard save failed: {err}");
+            elog!("clipboard save failed: {err}");
         }
     }
     Some(text)
+}
+
+fn clipboard_summary(history: &History) -> String {
+    if history.is_empty() {
+        return "Nothing copied yet.".to_string();
+    }
+    let mut body = String::new();
+    for (index, entry) in history.iter().take(12).enumerate() {
+        let preview: String = entry
+            .text
+            .chars()
+            .take(120)
+            .collect::<String>()
+            .replace(['\r', '\n'], " ");
+        body.push_str(&format!(
+            "{}{}. {}\n",
+            if entry.pinned { "* " } else { "" },
+            index + 1,
+            preview
+        ));
+    }
+    if history.len() > 12 {
+        body.push_str(&format!("\n... and {} more", history.len() - 12));
+    }
+    body.push_str("\n\nFull list: zed --clipboard");
+    body
 }
 
 fn clipboard_list(limit: Option<&String>) -> i32 {
@@ -312,7 +498,7 @@ fn clipboard_list(limit: Option<&String>) -> i32 {
         .unwrap_or(10)
         .max(1);
     let history = History::load(&clipboard_path());
-    println!(
+    out!(
         "{} entr(ies) in {}",
         history.len(),
         clipboard_path().display()
@@ -320,7 +506,7 @@ fn clipboard_list(limit: Option<&String>) -> i32 {
     for (index, entry) in history.iter().take(limit).enumerate() {
         let preview: String = entry.text.chars().take(72).collect();
         let preview = preview.replace('\n', " ");
-        println!(
+        out!(
             "{:>3} {}{}",
             index + 1,
             if entry.pinned { "* " } else { "" },
@@ -337,7 +523,7 @@ fn clipboard_clear() -> i32 {
     history.clear();
     match history.save(&path) {
         Ok(()) => {
-            println!(
+            out!(
                 "cleared {} entr(ies), {} pinned kept",
                 before - history.len(),
                 history.len()
@@ -345,7 +531,7 @@ fn clipboard_clear() -> i32 {
             0
         }
         Err(err) => {
-            eprintln!("cannot save clipboard history: {err}");
+            elog!("cannot save clipboard history: {err}");
             1
         }
     }
@@ -359,14 +545,14 @@ fn clipboard_smoke(wait_ms: Option<&String>) -> i32 {
     let mut tray = match Tray::new("zed - clipboard smoke", false) {
         Ok(tray) => tray,
         Err(err) => {
-            eprintln!("tray creation failed: {err}");
+            elog!("tray creation failed: {err}");
             return 1;
         }
     };
 
     let marker = format!("zed clipboard smoke {}", std::process::id());
     if let Err(err) = zed_win::clipboard::write_text(&marker) {
-        eprintln!("cannot write the clipboard: {err}");
+        elog!("cannot write the clipboard: {err}");
         return 1;
     }
 
@@ -375,7 +561,8 @@ fn clipboard_smoke(wait_ms: Option<&String>) -> i32 {
         .iter()
         .any(|event| matches!(event, TrayEvent::Clipboard));
     let mut history = History::load(&clipboard_path());
-    let captured = record_clipboard(&mut history, false);
+    let rules = url_rules(&Store::resolve().load().settings);
+    let captured = record_clipboard(&mut history, false, &rules);
 
     // Second half: a link with trackers must arrive clean when auto-clean is on.
     let tracked = "https://www.youtube.com/watch?v=abc&si=share&utm_source=test";
@@ -385,21 +572,22 @@ fn clipboard_smoke(wait_ms: Option<&String>) -> i32 {
             .run_for(Duration::from_millis(200))
             .iter()
             .any(|event| matches!(event, TrayEvent::Clipboard))
-        && record_clipboard(&mut history, true).as_deref() == Some(expected)
+        && record_clipboard(&mut history, true, &zed_urlcleaner::Rules::default()).as_deref()
+            == Some(expected)
         && zed_win::clipboard::read_text().as_deref() == Some(expected);
 
-    println!("listener event: {saw_update}");
-    println!("history captured: {}", captured.is_some());
-    println!("auto-clean: {auto_cleaned}");
-    println!(
+    out!("listener event: {saw_update}");
+    out!("history captured: {}", captured.is_some());
+    out!("auto-clean: {auto_cleaned}");
+    out!(
         "newest entry: {:?}",
         history.iter().next().map(|e| e.text.as_str())
     );
     if saw_update && captured.is_some() && auto_cleaned {
-        println!("clipboard smoke: ok");
+        out!("clipboard smoke: ok");
         0
     } else {
-        eprintln!("clipboard smoke: failed");
+        elog!("clipboard smoke: failed");
         1
     }
 }
@@ -417,18 +605,18 @@ fn show_settings() -> i32 {
     let store = Store::resolve();
     let loaded = store.load();
     let layout = &loaded.settings.window_layout;
-    println!("settings: {}", store.settings_path().display());
-    println!("windowGap      {:.0}", layout.window_gap);
-    println!("screenGap      {:.0}", layout.screen_gap);
-    println!("marginPercent  {:.1}", layout.margin_percent);
-    println!("sideCycle      {}", layout.side_repeat_cycles_thirds);
-    println!("autoClean      {}", loaded.settings.url_cleaner.auto_clean);
+    out!("settings: {}", store.settings_path().display());
+    out!("windowGap      {:.0}", layout.window_gap);
+    out!("screenGap      {:.0}", layout.screen_gap);
+    out!("marginPercent  {:.1}", layout.margin_percent);
+    out!("sideCycle      {}", layout.side_repeat_cycles_thirds);
+    out!("autoClean      {}", loaded.settings.url_cleaner.auto_clean);
     0
 }
 
 fn set_setting(key: Option<&String>, value: Option<&String>) -> i32 {
     let (Some(key), Some(value)) = (key, value) else {
-        eprintln!("usage: zed --set windowGap|screenGap|marginPercent|sideCycle|autoClean <value>");
+        elog!("usage: zed --set windowGap|screenGap|marginPercent|sideCycle|autoClean <value>");
         return 2;
     };
 
@@ -474,16 +662,16 @@ fn set_setting(key: Option<&String>, value: Option<&String>) -> i32 {
     match result {
         Ok(()) => match store.save(&settings) {
             Ok(()) => {
-                println!("{} = {}", key, value);
+                out!("{} = {}", key, value);
                 0
             }
             Err(err) => {
-                eprintln!("cannot save settings: {err}");
+                elog!("cannot save settings: {err}");
                 1
             }
         },
         Err(err) => {
-            eprintln!("{err}");
+            elog!("{err}");
             2
         }
     }
@@ -502,7 +690,7 @@ fn hotkey_pump(id: Option<&String>) -> i32 {
         Some(raw) => match raw.parse() {
             Ok(value) => value,
             _ => {
-                eprintln!("expected a hotkey id, got {raw:?}");
+                elog!("expected a hotkey id, got {raw:?}");
                 return 2;
             }
         },
@@ -512,13 +700,13 @@ fn hotkey_pump(id: Option<&String>) -> i32 {
     let mut tray = match Tray::new("zed — hotkey pump", false) {
         Ok(tray) => tray,
         Err(err) => {
-            eprintln!("tray creation failed: {err}");
+            elog!("tray creation failed: {err}");
             return 1;
         }
     };
 
     if let Err(err) = zed_win::hotkeys::post_hotkey(id) {
-        eprintln!("cannot post the hotkey message: {err}");
+        elog!("cannot post the hotkey message: {err}");
         return 1;
     }
 
@@ -528,34 +716,35 @@ fn hotkey_pump(id: Option<&String>) -> i32 {
         seen.extend(tray.run_for(Duration::from_millis(50)));
     }
 
-    println!("pump saw: {seen:?}");
+    out!("pump saw: {seen:?}");
     let ok = seen
         .iter()
         .any(|event| matches!(event, TrayEvent::Hotkey(got) if *got == id));
     if ok {
-        println!("hotkey path: ok (id {id})");
+        out!("hotkey path: ok (id {id})");
         0
     } else {
-        eprintln!("hotkey path: no event for id {id}");
+        elog!("hotkey path: no event for id {id}");
         1
     }
 }
 
 fn hotkey_list() -> i32 {
-    println!("{:<4} {:<24} action", "id", "chord");
+    out!("{:<4} {:<24} action", "id", "chord");
     for binding in bindings::BINDINGS {
-        println!(
+        out!(
             "{:<4} {:<24} {}",
             binding.id,
             binding.name,
             binding.action.id()
         );
     }
-    println!(
+    out!(
         "{:<4} {:<24} clean clipboard link",
-        CLEAN_CLIPBOARD_HOTKEY, "Ctrl+Alt+L"
+        CLEAN_CLIPBOARD_HOTKEY,
+        "Ctrl+Alt+L"
     );
-    println!("{} shortcut(s)", bindings::BINDINGS.len() + 1);
+    out!("{} shortcut(s)", bindings::BINDINGS.len() + 1);
     0
 }
 
@@ -568,7 +757,7 @@ fn layout_smoke(pause_ms: Option<&String>) -> i32 {
     let window = match Window::create_own("zed layout smoke", start, true) {
         Ok(window) => window,
         Err(err) => {
-            eprintln!("cannot create the test window: {err}");
+            elog!("cannot create the test window: {err}");
             return 1;
         }
     };
@@ -621,7 +810,7 @@ fn layout_smoke(pause_ms: Option<&String>) -> i32 {
         let outcome = match service.apply_to(window, action) {
             Ok(outcome) => outcome,
             Err(err) => {
-                eprintln!("{:<18} failed: {err}", action.id());
+                elog!("{:<18} failed: {err}", action.id());
                 failures += 1;
                 continue;
             }
@@ -630,7 +819,7 @@ fn layout_smoke(pause_ms: Option<&String>) -> i32 {
         if !exact {
             failures += 1;
         }
-        println!(
+        out!(
             "{:<18} {:<22} {}",
             action.id(),
             fmt_rect(outcome.actual),
@@ -642,32 +831,32 @@ fn layout_smoke(pause_ms: Option<&String>) -> i32 {
 
     match service.apply_to(window, LayoutAction::Restore) {
         Ok(outcome) if outcome.actual == start => {
-            println!("restore            {}", fmt_rect(outcome.actual))
+            out!("restore            {}", fmt_rect(outcome.actual))
         }
         Ok(outcome) => {
             failures += 1;
-            println!("restore            {} MISMATCH", fmt_rect(outcome.actual));
+            out!("restore            {} MISMATCH", fmt_rect(outcome.actual));
         }
         Err(err) => {
             failures += 1;
-            eprintln!("restore failed: {err}");
+            elog!("restore failed: {err}");
         }
     }
 
     let _ = window.destroy_own();
     if failures == 0 {
-        println!("layout smoke: ok");
+        out!("layout smoke: ok");
         0
     } else {
-        eprintln!("layout smoke: {failures} failure(s)");
+        elog!("layout smoke: {failures} failure(s)");
         1
     }
 }
 
 fn tray_main() -> i32 {
     if zed_win::already_running() {
-        eprintln!("another zed instance is already running; it holds the global hotkeys.");
-        eprintln!("quit that one (tray menu → Quit, or Ctrl+C its console) and start again.");
+        elog!("another zed instance is already running; it holds the global hotkeys.");
+        elog!("quit that one (tray menu → Quit, or Ctrl+C its console) and start again.");
         return 3;
     }
 
@@ -675,11 +864,11 @@ fn tray_main() -> i32 {
     let loaded = store.load();
     let mut settings: Settings = loaded.settings;
     for warning in &loaded.warnings {
-        eprintln!("settings: {warning}");
+        elog!("settings: {warning}");
     }
-    println!("settings root: {}", store.root().display());
+    out!("settings root: {}", store.root().display());
     if loaded.source == LoadSource::Recovered {
-        eprintln!("settings were unreadable; running on defaults (file left untouched)");
+        elog!("settings were unreadable; running on defaults (file left untouched)");
     }
 
     let mut keep_awake = KeepAwake::new();
@@ -687,7 +876,7 @@ fn tray_main() -> i32 {
     let mut tray = match Tray::new("zed - Ctrl+Alt+arrows place windows", start_on) {
         Ok(tray) => tray,
         Err(err) => {
-            eprintln!("tray creation failed: {err}");
+            elog!("tray creation failed: {err}");
             return 1;
         }
     };
@@ -698,7 +887,7 @@ fn tray_main() -> i32 {
             AwakeMode::System
         };
         if let Err(err) = keep_awake.acquire(mode) {
-            eprintln!("keep awake failed: {err}");
+            elog!("keep awake failed: {err}");
         }
     }
 
@@ -708,7 +897,7 @@ fn tray_main() -> i32 {
     let mut hotkeys = zed_win::hotkeys::Hotkeys::new();
     for binding in bindings::BINDINGS {
         if let Err(err) = hotkeys.register(binding.id, binding.modifiers, binding.key) {
-            eprintln!("hotkey {} unavailable: {err}", binding.name);
+            elog!("hotkey {} unavailable: {err}", binding.name);
         }
     }
     if let Err(err) = hotkeys.register(
@@ -716,42 +905,44 @@ fn tray_main() -> i32 {
         zed_win::hotkeys::CTRL | zed_win::hotkeys::ALT,
         zed_win::hotkeys::KEY_L,
     ) {
-        eprintln!("hotkey Ctrl+Alt+L unavailable: {err}");
+        elog!("hotkey Ctrl+Alt+L unavailable: {err}");
     }
-    println!(
+    out!(
         "hotkeys: {} of {} registered",
         hotkeys.len(),
         bindings::BINDINGS.len() + 1
     );
     if hotkeys.len() < bindings::BINDINGS.len() {
-        println!(
+        out!(
             "  {} chord(s) are owned by another program; the rest work normally.",
             bindings::BINDINGS.len() - hotkeys.len()
         );
     }
-    println!("tray ready.");
-    println!("  icon:     notification area, bottom-right of the taskbar (under ^ if hidden)");
-    println!("  menu:     right-click it for Keep awake / Clean clipboard link / Quit");
-    println!("  test it:  focus any normal window, press Ctrl+Alt+Left, watch this console");
+    out!("tray ready.");
+    out!("  icon:     notification area, bottom-right of the taskbar (under ^ if hidden)");
+    out!("  menu:     right-click it for Keep awake / Clean clipboard link / Quit");
+    out!("  test it:  focus any normal window, press Ctrl+Alt+Left, watch this console");
 
     tray.run_with(|event| match event {
-        TrayEvent::Hotkey(id) if id == CLEAN_CLIPBOARD_HOTKEY => match clean_clipboard() {
-            Some(removed) => println!("clipboard clean: removed {}", removed.join(", ")),
-            None => println!("clipboard clean: nothing to remove"),
-        },
+        TrayEvent::Hotkey(id) if id == CLEAN_CLIPBOARD_HOTKEY => {
+            match clean_clipboard(&url_rules(&settings)) {
+                Some(removed) => out!("clipboard clean: removed {}", removed.join(", ")),
+                None => out!("clipboard clean: nothing to remove"),
+            }
+        }
         TrayEvent::Hotkey(id) => {
             let Some(action) = bindings::action_for(id) else {
                 return;
             };
             match layout.apply_foreground(action) {
                 Ok(Some(outcome)) => {
-                    println!("{:<18} -> {}", action.id(), fmt_rect(outcome.actual))
+                    out!("{:<18} -> {}", action.id(), fmt_rect(outcome.actual))
                 }
-                Ok(None) => println!(
+                Ok(None) => out!(
                     "{:<18} -> no eligible window (foreground must be visible, resizable, not zed)",
                     action.id()
                 ),
-                Err(err) => eprintln!("{:<18} failed: {err}", action.id()),
+                Err(err) => elog!("{:<18} failed: {err}", action.id()),
             }
         }
         TrayEvent::ToggleKeepAwake => {
@@ -763,33 +954,38 @@ fn tray_main() -> i32 {
                     AwakeMode::System
                 };
                 if let Err(err) = keep_awake.acquire(mode) {
-                    eprintln!("keep awake failed: {err}");
+                    elog!("keep awake failed: {err}");
                 }
             } else if let Err(err) = keep_awake.release() {
-                eprintln!("keep awake release failed: {err}");
+                elog!("keep awake release failed: {err}");
             }
             settings.set_enabled(Feature::KeepAwake, keep_awake.is_active());
             if let Err(err) = store.save(&settings) {
-                eprintln!("settings save failed: {err}");
+                elog!("settings save failed: {err}");
             }
-            println!(
+            out!(
                 "keep awake: {}",
                 if keep_awake.is_active() { "on" } else { "off" }
             );
         }
         TrayEvent::Clipboard => {
-            if record_clipboard(&mut clipboard, settings.url_cleaner.auto_clean).is_some() {
-                println!("clipboard: {} entr(ies)", clipboard.len());
+            let rules = url_rules(&settings);
+            if record_clipboard(&mut clipboard, settings.url_cleaner.auto_clean, &rules).is_some() {
+                out!("clipboard: {} entr(ies)", clipboard.len());
             }
         }
-        TrayEvent::CleanClipboard => match clean_clipboard() {
-            Some(removed) => println!("clipboard clean: removed {}", removed.join(", ")),
-            None => println!("clipboard clean: nothing to remove"),
+        TrayEvent::ShowClipboard => {
+            let body = clipboard_summary(&clipboard);
+            zed_win::show_text("zed — clipboard history", &body);
+        }
+        TrayEvent::CleanClipboard => match clean_clipboard(&url_rules(&settings)) {
+            Some(removed) => out!("clipboard clean: removed {}", removed.join(", ")),
+            None => out!("clipboard clean: nothing to remove"),
         },
         TrayEvent::Quit => {}
     });
 
     let _ = keep_awake.release();
-    println!("bye");
+    out!("bye");
     0
 }

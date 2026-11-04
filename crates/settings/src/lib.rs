@@ -43,11 +43,23 @@ pub struct Settings {
 pub struct UrlCleanerSettings {
     /// Rewrite the clipboard when it holds a link with tracking parameters.
     pub auto_clean: bool,
+    /// Names stripped everywhere, comma separated (`utm`, `v`).
+    pub global_params: String,
+    /// `host|name` pairs added for one site.
+    pub site_params: String,
+    /// `host|name` pairs switched off; an empty host means global, and
+    /// `|utm_*` switches the whole prefix rule off.
+    pub disabled_params: String,
 }
 
 impl Default for UrlCleanerSettings {
     fn default() -> Self {
-        Self { auto_clean: true }
+        Self {
+            auto_clean: true,
+            global_params: String::new(),
+            site_params: String::new(),
+            disabled_params: String::new(),
+        }
     }
 }
 
@@ -200,6 +212,24 @@ impl Settings {
                 *value = value.clamp(0.0, 128.0);
                 warnings.push(Warning::ClampedField { field, max: 128 });
             }
+        }
+
+        for (field, value) in [
+            (
+                "url_cleaner.global_params",
+                &mut self.url_cleaner.global_params,
+            ),
+            ("url_cleaner.site_params", &mut self.url_cleaner.site_params),
+            (
+                "url_cleaner.disabled_params",
+                &mut self.url_cleaner.disabled_params,
+            ),
+        ] {
+            if value.chars().count() > 4096 {
+                value.truncate(4096);
+                warnings.push(Warning::ClampedField { field, max: 4096 });
+            }
+            value.retain(|c| !c.is_control());
         }
 
         if let Some(floor) = self.keep_awake.battery_floor

@@ -166,6 +166,24 @@ impl Window {
     }
 }
 
+/// Show text in a plain message box. Used by the clipboard viewer until a real
+/// panel exists; it is our own window and owns nothing.
+pub fn show_text(title: &str, body: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MessageBoxW};
+
+    let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
+    let body: Vec<u16> = body.encode_utf16().chain([0]).collect();
+    // SAFETY: both strings are null-terminated and live for the call.
+    unsafe {
+        MessageBoxW(
+            None,
+            windows::core::PCWSTR(body.as_ptr()),
+            windows::core::PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONINFORMATION,
+        );
+    }
+}
+
 /// Drain the thread's message queue once. Returns `false` on `WM_QUIT`.
 pub fn pump_once() -> bool {
     let mut message = MSG::default();

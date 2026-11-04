@@ -93,6 +93,260 @@ const HOST_RULES: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// The key global rules are stored under, so a token reads `|name` for a name
+/// that applies everywhere and `youtube.com|si` for one site.
+pub const ALL_SITES: &str = "";
+
+/// Matches every `utm_` name at once, so it can be switched off as one row.
+pub const UTM_WILDCARD: &str = "utm_*";
+
+/// What the user changed about the built-in tables: names they added and
+/// built-in names they switched off, keyed by host (`ALL_SITES` for global).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Rules {
+    pub added: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    pub disabled: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+}
+
+impl Rules {
+    pub fn add(&mut self, site: &str, name: &str) -> bool {
+        insert(&mut self.added, site, name)
+    }
+
+    pub fn disable(&mut self, site: &str, name: &str) -> bool {
+        insert(&mut self.disabled, site, name)
+    }
+
+    /// Re-enable a built-in name (removes it from `disabled`).
+    pub fn enable(&mut self, site: &str, name: &str) -> bool {
+        remove(&mut self.disabled, site, name)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.disabled.is_empty()
+    }
+
+    /// The three stored strings, in upstream's format: global names are
+    /// comma-separated, everything else is `host|name` tokens.
+    pub fn from_settings(global: &str, sites: &str, disabled: &str) -> Self {
+        let mut rules = Self::default();
+        for name in global.split(',') {
+            if let Some(name) = parameter_name(name) {
+                rules.add(ALL_SITES, &name);
+            }
+        }
+        for (site, name) in tokens(sites) {
+            rules.add(&site, &name);
+        }
+        for (site, name) in tokens(disabled) {
+            rules.disable(&site, &name);
+        }
+        rules
+    }
+
+    pub fn to_settings(&self) -> (String, String, String) {
+        let mut global: Vec<&str> = self
+            .added
+            .get(ALL_SITES)
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        global.sort_unstable();
+
+        let mut sites = Vec::new();
+        for (site, names) in &self.added {
+            if site == ALL_SITES {
+                continue;
+            }
+            sites.extend(names.iter().map(|name| format!("{site}|{name}")));
+        }
+        sites.sort();
+
+        let mut disabled = Vec::new();
+        for (site, names) in &self.disabled {
+            disabled.extend(names.iter().map(|name| format!("{site}|{name}")));
+        }
+        disabled.sort();
+
+        (global.join(", "), sites.join(","), disabled.join(","))
+    }
+
+    /// Rows the settings page would show, global first, then sites by name.
+    pub fn groups(&self) -> Vec<RuleGroup> {
+        let mut sites: std::collections::BTreeSet<&str> = self
+            .added
+            .keys()
+            .chain(self.disabled.keys())
+            .filter(|site| site.as_str() != ALL_SITES)
+            .map(String::as_str)
+            .collect();
+        for (key, _) in HOST_RULES {
+            sites.insert(key);
+        }
+
+        let mut groups = vec![group_for(ALL_SITES, &self.added, &self.disabled)];
+        groups.extend(
+            sites
+                .into_iter()
+                .map(|site| group_for(site, &self.added, &self.disabled)),
+        );
+        groups
+    }
+}
+
+/// One site's rules, as the settings page shows them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleGroup {
+    pub site: String,
+    pub entries: Vec<RuleEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleEntry {
+    pub name: String,
+    pub built_in: bool,
+    pub enabled: bool,
+}
+
+fn group_for(
+    site: &str,
+    added: &std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    disabled: &std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+) -> RuleGroup {
+    // The utm_* names ride on one wildcard row, so they are not repeated here.
+    let built_in: Vec<String> = if site == ALL_SITES {
+        std::iter::once(UTM_WILDCARD.to_string())
+            .chain(
+                TRACKED
+                    .iter()
+                    .filter(|name| !name.starts_with("utm_"))
+                    .map(|name| (*name).to_string()),
+            )
+            .collect()
+    } else {
+        built_in_names(site)
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect()
+    };
+
+    let off = disabled.get(site);
+    let mut entries: Vec<RuleEntry> = built_in
+        .into_iter()
+        .map(|name| RuleEntry {
+            enabled: !off.is_some_and(|off| off.contains(&name)),
+            name,
+            built_in: true,
+        })
+        .collect();
+    if let Some(names) = added.get(site) {
+        entries.extend(names.iter().map(|name| RuleEntry {
+            name: name.clone(),
+            built_in: false,
+            enabled: true,
+        }));
+    }
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    RuleGroup {
+        site: site.to_string(),
+        entries,
+    }
+}
+
+/// Built-in names for a site key, and the global list.
+fn built_in_names(site: &str) -> &'static [&'static str] {
+    HOST_RULES
+        .iter()
+        .find(|(key, _)| *key == site)
+        .map_or(&[], |(_, names)| names)
+}
+
+fn insert(
+    map: &mut std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    site: &str,
+    name: &str,
+) -> bool {
+    let site = site.trim().to_ascii_lowercase();
+    let name = name.trim().to_ascii_lowercase();
+    if name.is_empty() || name.contains(['|', ',', '&', '=']) {
+        return false;
+    }
+    let site = site_key(&site).unwrap_or(site);
+    map.entry(site).or_default().insert(name)
+}
+
+fn remove(
+    map: &mut std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    site: &str,
+    name: &str,
+) -> bool {
+    let site = site.trim().to_ascii_lowercase();
+    let site = site_key(&site).unwrap_or(site);
+    map.get_mut(&site)
+        .is_some_and(|names| names.remove(name.trim().to_ascii_lowercase().as_str()))
+}
+
+/// `host|name` tokens; a token without `|` is a global name.
+fn tokens(stored: &str) -> Vec<(String, String)> {
+    stored
+        .split(',')
+        .filter_map(|token| {
+            let token = token.trim();
+            if token.is_empty() {
+                return None;
+            }
+            match token.split_once('|') {
+                Some((site, name)) => {
+                    let site = site.trim().to_ascii_lowercase();
+                    let site = site_key(&site).unwrap_or(site);
+                    parameter_name(name).map(|name| (site, name))
+                }
+                None => parameter_name(token).map(|name| (ALL_SITES.to_string(), name)),
+            }
+        })
+        .collect()
+}
+
+/// Accepts a host, a `www.` host or a whole link and returns the rule key.
+pub fn site_key(text: &str) -> Option<String> {
+    let mut value = text.trim().to_ascii_lowercase();
+    if let Some((_, rest)) = value.split_once("://") {
+        value = rest.to_string();
+    }
+    if let Some(end) = value.find(['/', '?', '#']) {
+        value.truncate(end);
+    }
+    if let Some(index) = value.rfind('@') {
+        value = value[index + 1..].to_string();
+    }
+    let search_from = if value.starts_with('[') {
+        value.find(']').map_or(0, |index| index + 1)
+    } else {
+        0
+    };
+    if let Some(offset) = value[search_from..].find(':') {
+        value.truncate(search_from + offset);
+    }
+    if let Some(stripped) = value.strip_prefix("www.") {
+        value = stripped.to_string();
+    }
+    if value.contains('.') && !value.starts_with('.') && !value.ends_with('.') {
+        Some(value)
+    } else {
+        None
+    }
+}
+
+/// A single parameter name, or `None` when the text cannot be one.
+pub fn parameter_name(text: &str) -> Option<String> {
+    let value = text.trim().to_ascii_lowercase();
+    if value.is_empty() || value.contains(['|', ',', '&', '=', ' ']) {
+        return None;
+    }
+    Some(value)
+}
+
 /// A cleaned link and what was taken out of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cleaned {
@@ -103,6 +357,11 @@ pub struct Cleaned {
 /// Clean `text`. `None` means "not an http(s) link", which callers treat as
 /// "leave the clipboard alone"; an unchanged link comes back with no removals.
 pub fn clean(text: &str) -> Option<Cleaned> {
+    clean_with(text, &Rules::default())
+}
+
+/// Clean using the user's rules on top of the built-in tables.
+pub fn clean_with(text: &str, rules: &Rules) -> Option<Cleaned> {
     let trimmed = text.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) {
         return None;
@@ -134,7 +393,7 @@ pub fn clean(text: &str) -> Option<Cleaned> {
 
     for pair in query.split('&') {
         let name = decoded_name(pair);
-        if is_tracking(&name, &host) {
+        if is_tracking_with(&name, &host, rules) {
             if !removed.iter().any(|seen| seen == &name) {
                 removed.push(name);
             }
@@ -159,19 +418,47 @@ pub fn clean(text: &str) -> Option<Cleaned> {
     Some(Cleaned { url, removed })
 }
 
-/// Whether `name` is a tracker on `host`.
+/// Whether `name` is a tracker on `host` with no user rules.
 pub fn is_tracking(name: &str, host: &str) -> bool {
+    is_tracking_with(name, host, &Rules::default())
+}
+
+/// Whether `name` is a tracker on `host` once the user's rules are applied.
+pub fn is_tracking_with(name: &str, host: &str, rules: &Rules) -> bool {
     let name = name.to_ascii_lowercase();
-    if name.starts_with("utm_") {
+    let global_off = rules.disabled.get(ALL_SITES);
+    let is_off = |site: &str| {
+        rules
+            .disabled
+            .get(site)
+            .is_some_and(|off| off.contains(&name))
+    };
+
+    // utm_* is one switchable rule, not a list.
+    if name.starts_with("utm_") && !global_off.is_some_and(|off| off.contains(UTM_WILDCARD)) {
         return true;
     }
-    if TRACKED.contains(&name.as_str()) {
+    // utm_ names are owned by the prefix rule alone, so switching that rule
+    // off really switches all of them off.
+    if !name.starts_with("utm_") && TRACKED.contains(&name.as_str()) && !is_off(ALL_SITES) {
+        return true;
+    }
+    if rules
+        .added
+        .get(ALL_SITES)
+        .is_some_and(|names| names.contains(&name) && !is_off(ALL_SITES))
+    {
         return true;
     }
     HOST_RULES
         .iter()
         .filter(|(key, _)| host_matches(host, key))
-        .any(|(_, names)| names.contains(&name.as_str()))
+        .any(|(key, names)| names.contains(&name.as_str()) && !is_off(key))
+        || rules
+            .added
+            .iter()
+            .filter(|(key, _)| key.as_str() != ALL_SITES && host_matches(host, key))
+            .any(|(key, names)| names.contains(&name) && !is_off(key))
 }
 
 /// `host` is the key itself or a subdomain of it.
@@ -332,6 +619,119 @@ mod tests {
         assert!(clean("https://exa mple.com/?utm_source=x").is_none());
         assert!(clean("").is_none());
         assert!(clean("file:///C:/?utm_source=x").is_none());
+    }
+
+    #[test]
+    fn a_user_rule_can_add_a_name_everywhere() {
+        let mut rules = Rules::default();
+        assert!(rules.add(ALL_SITES, "utm"));
+        assert_eq!(
+            clean_with("https://www.google.com/?utm=x&zx=1", &rules)
+                .unwrap()
+                .url,
+            "https://www.google.com/?zx=1"
+        );
+        // `utm` is a name, not the prefix: utm_source still goes by the prefix rule.
+        assert_eq!(
+            clean_with("https://example.com/?utm_source=x&utm=1", &rules)
+                .unwrap()
+                .removed,
+            ["utm_source", "utm"]
+        );
+    }
+
+    #[test]
+    fn a_user_rule_can_disable_a_built_in_or_the_prefix() {
+        let mut rules = Rules::default();
+        assert!(rules.disable(ALL_SITES, UTM_WILDCARD));
+        assert!(
+            clean_with("https://x.com/?utm_source=1&q=2", &rules)
+                .unwrap()
+                .removed
+                .is_empty()
+        );
+
+        let mut rules = Rules::default();
+        assert!(rules.disable(ALL_SITES, "fbclid"));
+        assert_eq!(
+            clean_with("https://x.com/?fbclid=1&gclid=2", &rules)
+                .unwrap()
+                .removed,
+            ["gclid"]
+        );
+
+        // Re-enabling puts it back.
+        assert!(rules.enable(ALL_SITES, "fbclid"));
+        assert_eq!(
+            clean_with("https://x.com/?fbclid=1", &rules)
+                .unwrap()
+                .removed,
+            ["fbclid"]
+        );
+    }
+
+    #[test]
+    fn site_rules_are_scoped_to_their_host() {
+        let mut rules = Rules::default();
+        assert!(rules.add("youtube.com", "v"));
+        assert_eq!(
+            clean_with("https://m.youtube.com/watch?v=abc&si=x", &rules)
+                .unwrap()
+                .url,
+            "https://m.youtube.com/watch"
+        );
+        assert_eq!(
+            clean_with("https://example.com/watch?v=abc", &rules)
+                .unwrap()
+                .url,
+            "https://example.com/watch?v=abc"
+        );
+    }
+
+    #[test]
+    fn settings_round_trip_preserves_rules() {
+        let mut rules = Rules::default();
+        rules.add(ALL_SITES, "utm");
+        rules.add("youtube.com", "v");
+        rules.disable(ALL_SITES, "fbclid");
+        rules.disable(ALL_SITES, UTM_WILDCARD);
+        rules.add("www.x.com/path", "s");
+
+        let (global, sites, disabled) = rules.to_settings();
+        assert_eq!(global, "utm");
+        assert!(sites.contains("youtube.com|v"));
+        assert!(sites.contains("x.com|s"), "host normalised: {sites}");
+        assert!(disabled.contains("|fbclid"));
+        assert!(disabled.contains("|utm_*"));
+
+        let restored = Rules::from_settings(&global, &sites, &disabled);
+        assert_eq!(restored, rules);
+    }
+
+    #[test]
+    fn rule_groups_show_built_ins_and_user_rows() {
+        let mut rules = Rules::default();
+        rules.add(ALL_SITES, "utm");
+        rules.disable("youtube.com", "si");
+
+        let groups = rules.groups();
+        let global = groups.iter().find(|g| g.site.is_empty()).unwrap();
+        assert!(
+            global
+                .entries
+                .iter()
+                .any(|e| e.name == "utm" && !e.built_in)
+        );
+        assert!(
+            global
+                .entries
+                .iter()
+                .any(|e| e.name == UTM_WILDCARD && e.enabled)
+        );
+
+        let youtube = groups.iter().find(|g| g.site == "youtube.com").unwrap();
+        let si = youtube.entries.iter().find(|e| e.name == "si").unwrap();
+        assert!(si.built_in && !si.enabled);
     }
 
     #[test]

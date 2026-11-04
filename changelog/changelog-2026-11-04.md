@@ -32,6 +32,9 @@
 - 17:52 — Automatic link cleaning: when the clipboard changes and holds a tracking link, it is rewritten in place before it is recorded. Idempotent by construction — our own write raises another update, which finds nothing to remove and nothing new to record, so no loop guard is needed.
 - 17:52 — Settings gain url_cleaner.auto_clean, default on (upstream ships it off; this product's point is that a copied link arrives clean). --set autoClean on|off, and --settings shows it.
 - 17:52 — Tray menu gains 'Clean clipboard link', so the action is reachable without a chord.
+- 18:02 — URL rules layer ported from URLCleaning.swift: per-name rules added globally or per host, built-in names switchable off (including the whole utm_* prefix), stored in upstream's token format, listed with states.
+- 18:02 — zed --rules, --rules-add, --rules-disable, --rules-enable, --rules-reset; --clean URL --strip a,b for a one-off removal without saving.
+- 18:02 — Tray menu gains Show clipboard history (message box with the newest entries) until a real panel exists.
 
 ## Changed
 
@@ -46,6 +49,7 @@
 - 17:38 — Fixed: the repeat action was global, so a Left pressed on window A made the next Left on window B cross displays (or maximize) instead of halving B. Repeat state is now per window id.
 - 17:38 — Window-layout options come from settings: windowGap, screenGap (0-128, clamped with a warning), marginPercent, sideCycle. The tray and the smoke both build Options from the saved file.
 - 17:53 — Startup text now names all three menu items and counts the clipboard chord with the layout ones (14 of 15; Ctrl+Alt+M is owned elsewhere).
+- 18:02 — Clipboard retries OpenClipboard for about a second because PowerToys Clipboard Manager holds it on every copy; a failed write now frees its global block instead of leaking it.
 
 ## Decided
 
@@ -88,6 +92,9 @@
 - 17:47 — cargo xtask all: 93 tests, audit 44 files, exit 0.
 - 17:52 — zed --clipboard-smoke 500: marker captured; then a YouTube link with si+utm_source was rewritten to https://www.youtube.com/watch?v=abc on the clipboard itself and recorded cleaned.
 - 17:52 — cargo xtask all: 94 tests, audit 44 files, exit 0.
+- 18:02 — Tests are resilient to a clipboard manager holding the clipboard; three consecutive runs of the clipboard tests pass.
+- 18:02 — zed --clean on the reported Google link: unchanged with built-ins (utm is not utm_), removes utm after --rules-add utm, removes everything with --strip d,zx. --rules-disable '|utm_*' leaves utm_source alone; youtube.com|v removes v.
+- 18:02 — cargo xtask all: 99 tests, audit 44 files, exit 0.
 
 ## Open
 

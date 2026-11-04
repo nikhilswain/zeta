@@ -6,7 +6,7 @@
 //! (tests and `--clipboard-smoke`). A password manager can mark the clipboard
 //! with the standard `Clipboard Viewer Ignore` format, and we honour it.
 
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
     AddClipboardFormatListener, CloseClipboard, EmptyClipboard, GetClipboardData,
     GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
@@ -26,14 +26,16 @@ pub fn viewer_ignored() -> bool {
     format != 0 && unsafe { IsClipboardFormatAvailable(format) }.is_ok()
 }
 
-/// Another application can hold the clipboard briefly; retry instead of failing.
+/// Another application can hold the clipboard briefly — a clipboard manager such
+/// as PowerToys does this on every copy — so retry for about a second instead of
+/// dropping the change.
 fn open() -> Option<()> {
-    for attempt in 0..5 {
+    for _ in 0..20 {
         // SAFETY: no owner window; every success is paired with a close below.
         if unsafe { OpenClipboard(None) }.is_ok() {
             return Some(());
         }
-        std::thread::sleep(std::time::Duration::from_millis(10 * (attempt + 1)));
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
     None
 }
@@ -88,6 +90,8 @@ pub fn write_text(text: &str) -> Result<()> {
         let _ = GlobalUnlock(global);
 
         if open().is_none() {
+            // The block was never handed over, so free it instead of leaking it.
+            let _ = GlobalFree(global);
             return Err(Error::Unavailable("clipboard"));
         }
         let replaced = (|| {
@@ -133,28 +137,48 @@ mod tests {
         CLIPBOARD.lock().unwrap_or_else(|error| error.into_inner())
     }
 
+    /// A clipboard manager can hold the clipboard for a moment on every change.
+    fn write_when_free(text: &str) {
+        for _ in 0..40 {
+            if write_text(text).is_ok() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("clipboard stayed busy for a second (a clipboard manager is running)");
+    }
+
+    fn read_when_ready() -> String {
+        for _ in 0..40 {
+            if let Some(text) = read_text() {
+                return text;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("clipboard never became readable");
+    }
+
     #[test]
     fn text_round_trips_through_the_clipboard() {
         let _guard = exclusive();
-        write_text("zed clipboard test").expect("write");
-        let text = read_text().expect("read");
-        assert_eq!(text, "zed clipboard test");
+        write_when_free("zed clipboard test");
+        assert_eq!(read_when_ready(), "zed clipboard test");
     }
 
     #[test]
     fn unicode_survives_the_round_trip() {
         let _guard = exclusive();
         let sample = "zed — ünïcode ✓ 日本語";
-        write_text(sample).expect("write");
-        assert_eq!(read_text().as_deref(), Some(sample));
+        write_when_free(sample);
+        assert_eq!(read_when_ready(), sample);
     }
 
     #[test]
     fn sequence_number_moves_when_content_changes() {
         let _guard = exclusive();
-        write_text("one").expect("write");
+        write_when_free("one");
         let first = sequence();
-        write_text("two").expect("write");
+        write_when_free("two");
         assert_ne!(first, sequence());
     }
 }
