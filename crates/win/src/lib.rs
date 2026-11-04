@@ -7,6 +7,7 @@
 //! Safety rule for this crate: every `unsafe` block is small, wrapped in a safe
 //! API, and must not unwind (release builds use `panic = "abort"`).
 
+pub mod clipboard;
 mod execution_state;
 pub mod hotkeys;
 mod layout;

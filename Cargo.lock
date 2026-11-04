@@ -239,10 +239,19 @@ version = "0.1.0"
 name = "zed"
 version = "0.1.0"
 dependencies = [
+ "zed-clipboard",
  "zed-core",
  "zed-layout",
  "zed-settings",
  "zed-win",
+]
+
+[[package]]
+name = "zed-clipboard"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

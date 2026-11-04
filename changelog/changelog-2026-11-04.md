@@ -24,6 +24,9 @@
 - 17:32 — Startup now prints where the icon is (notification area, under ^), how to open the menu, and how to test; the tray tooltip names the chords.
 - 17:38 — zed --settings prints the layout options; zed --set windowGap|screenGap|marginPercent|sideCycle writes them (sanitized on load).
 - 17:43 — Renamed the project to zed: packages zed-core, zed-layout, zed-settings, zed-win and the zed binary (apps/zed); data root %LOCALAPPDATA%\zed, env ZED_DATA_DIR, mutex and window classes zed*; docs and changelog follow. Upstream "Vorssaint" references stay for GPL attribution.
+- 17:46 — zed-clipboard: text history, newest first, with dedupe/promotion, a 1M-character cap, pinned entries that survive clear and eviction, sanitized load and atomic save.
+- 17:46 — zed-win clipboard layer: text read/write with retry, Clipboard Viewer Ignore honoured, WM_CLIPBOARDUPDATE listener on the tray window.
+- 17:46 — zed records every clipboard change to clipboard.json; --clipboard, --clipboard-clear and --clipboard-smoke (writes a marker itself, proves the listener and the capture).
 
 ## Changed
 
@@ -73,6 +76,8 @@
 - 17:38 — Gapped smoke with windowGap 24 + screenGap 12: leftHalf (12,12 936x1056), rightHalf (972,12 936x1056), topHalf (12,552 1896x516); gaps reset to 0 afterwards.
 - 17:38 — cargo test --workspace: 75 tests (core 14, layout 30, settings 12, win 19); cargo xtask all exit 0.
 - 17:38 — Hotkeys confirmed working by the user on 2026-11-04 (Ctrl+Alt+arrows placed a real window).
+- 17:46 — zed --clipboard-smoke 700: listener event true, captured true, newest entry the marker; --clipboard listed it, --clipboard-clear removed it.
+- 17:46 — cargo xtask all: 85 tests, audit 42 files, exit 0.
 
 ## Open
 
@@ -82,3 +87,4 @@
 - 16:41 — Is >100% audio boost (DSP/virtual device) ever in scope? WASAPI alone cannot do it.
 - 16:58 — Keep the tray smoke test out of cargo xtask all? It shows an icon for ~1.5s (tier 3: visible UI) and is currently opt-in.
 - 16:58 — Icon, bundle identity and update feed are still unset; the crate and binary name is zed.
+- 17:46 — Clipboard capture is text-only for now; images, search, pins in the UI and paste-back are not built yet.

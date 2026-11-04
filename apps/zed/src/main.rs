@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use zed_clipboard::History;
 use zed_core::{Feature, FeatureGroup, catalog};
 use zed_layout::{LayoutAction, Rect};
 use zed_settings::{LoadSource, Settings, Store};
@@ -22,6 +23,9 @@ USAGE:
     zed --layout-smoke [MS]   place our own window through every action and verify
     zed --hotkeys             print the layout shortcuts and exit
     zed --hotkey-pump [ID]    post hotkey ID to our own queue and show what the pump saw
+    zed --clipboard [N]      show the newest N clipboard entries (default 10)
+    zed --clipboard-clear    drop every unpinned entry
+    zed --clipboard-smoke    copy a marker ourselves and prove the listener saw it
     zed --settings            print the window-layout options in use
     zed --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle on/off
     zed --help
@@ -47,6 +51,9 @@ fn run() -> i32 {
         Some("--layout-smoke") => layout_smoke(args.get(1)),
         Some("--hotkeys") => hotkey_list(),
         Some("--hotkey-pump") => hotkey_pump(args.get(1)),
+        Some("--clipboard") => clipboard_list(args.get(1)),
+        Some("--clipboard-clear") => clipboard_clear(),
+        Some("--clipboard-smoke") => clipboard_smoke(args.get(1)),
         Some("--settings") => show_settings(),
         Some("--set") => set_setting(args.get(1), args.get(2)),
         Some("--help" | "-h") => {
@@ -204,6 +211,117 @@ fn tray_smoke(millis: Option<&String>) -> i32 {
     }
     println!("tray removed");
     0
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0)
+}
+
+fn clipboard_path() -> std::path::PathBuf {
+    Store::resolve().root().join("clipboard.json")
+}
+
+fn record_clipboard(history: &mut History) -> bool {
+    let Some(text) = zed_win::clipboard::read_text() else {
+        return false;
+    };
+    if !history.push(&text, now_secs()) {
+        return false;
+    }
+    let path = clipboard_path();
+    if let Err(err) = history.save(&path) {
+        eprintln!("clipboard save failed: {err}");
+    }
+    true
+}
+
+fn clipboard_list(limit: Option<&String>) -> i32 {
+    let limit = limit
+        .and_then(|raw| raw.parse::<usize>().ok())
+        .unwrap_or(10)
+        .max(1);
+    let history = History::load(&clipboard_path());
+    println!(
+        "{} entr(ies) in {}",
+        history.len(),
+        clipboard_path().display()
+    );
+    for (index, entry) in history.iter().take(limit).enumerate() {
+        let preview: String = entry.text.chars().take(72).collect();
+        let preview = preview.replace('\n', " ");
+        println!(
+            "{:>3} {}{}",
+            index + 1,
+            if entry.pinned { "* " } else { "" },
+            preview
+        );
+    }
+    0
+}
+
+fn clipboard_clear() -> i32 {
+    let path = clipboard_path();
+    let mut history = History::load(&path);
+    let before = history.len();
+    history.clear();
+    match history.save(&path) {
+        Ok(()) => {
+            println!(
+                "cleared {} entr(ies), {} pinned kept",
+                before - history.len(),
+                history.len()
+            );
+            0
+        }
+        Err(err) => {
+            eprintln!("cannot save clipboard history: {err}");
+            1
+        }
+    }
+}
+
+fn clipboard_smoke(wait_ms: Option<&String>) -> i32 {
+    let millis = wait_ms
+        .and_then(|raw| raw.parse::<u64>().ok())
+        .unwrap_or(600);
+
+    let mut tray = match Tray::new("zed - clipboard smoke", false) {
+        Ok(tray) => tray,
+        Err(err) => {
+            eprintln!("tray creation failed: {err}");
+            return 1;
+        }
+    };
+
+    let marker = format!("zed clipboard smoke {}", std::process::id());
+    if let Err(err) = zed_win::clipboard::write_text(&marker) {
+        eprintln!("cannot write the clipboard: {err}");
+        return 1;
+    }
+
+    let events = tray.run_for(Duration::from_millis(millis));
+    let saw_update = events
+        .iter()
+        .any(|event| matches!(event, TrayEvent::Clipboard));
+    let mut history = History::load(&clipboard_path());
+    let captured = record_clipboard(&mut history);
+
+    println!("listener event: {saw_update}");
+    println!("history captured: {captured}");
+    println!(
+        "newest entry: {:?}",
+        history.iter().next().map(|e| e.text.as_str())
+    );
+    if saw_update && captured {
+        println!("clipboard smoke: ok");
+        0
+    } else {
+        eprintln!("clipboard smoke: failed");
+        1
+    }
 }
 
 fn layout_options(settings: &Settings) -> zed_layout::Options {
@@ -488,6 +606,7 @@ fn tray_main() -> i32 {
         }
     }
 
+    let mut clipboard = History::load(&clipboard_path());
     let mut layout = LayoutService::with_options(layout_options(&settings));
     layout.set_side_repeat_cycles_thirds(settings.window_layout.side_repeat_cycles_thirds);
     let mut hotkeys = zed_win::hotkeys::Hotkeys::new();
@@ -550,6 +669,11 @@ fn tray_main() -> i32 {
                 "keep awake: {}",
                 if keep_awake.is_active() { "on" } else { "off" }
             );
+        }
+        TrayEvent::Clipboard => {
+            if record_clipboard(&mut clipboard) {
+                println!("clipboard: {} entr(ies)", clipboard.len());
+            }
         }
         TrayEvent::Quit => {}
     });

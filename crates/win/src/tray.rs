@@ -28,6 +28,9 @@ use windows::core::w;
 use crate::{Error, Result};
 
 const CALLBACK_MESSAGE: u32 = WM_APP + 1;
+
+/// `WM_CLIPBOARDUPDATE`; not in this feature set on windows 0.58.
+const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const TRAY_UID: u32 = 1;
 
 const MENU_TOGGLE: usize = 1;
@@ -40,6 +43,8 @@ pub enum TrayEvent {
     ToggleKeepAwake,
     /// A registered global hotkey fired (`WM_HOTKEY`), carrying its id.
     Hotkey(u32),
+    /// The clipboard changed (`WM_CLIPBOARDUPDATE`).
+    Clipboard,
     Quit,
 }
 
@@ -129,6 +134,10 @@ impl Tray {
             }
             return Err(Error::Unavailable("notification area"));
         }
+
+        // Clipboard history is a listener on this window; the feature is off if
+        // the OS refuses, and nothing else changes.
+        let _ = crate::clipboard::listen(hwnd);
 
         Ok(Self {
             hwnd,
@@ -225,6 +234,7 @@ impl Drop for Tray {
         // SAFETY: removing our own icon, then our own window and class.
         unsafe {
             let _ = Shell_NotifyIconW(NIM_DELETE, &self.nid);
+            crate::clipboard::stop_listening(self.hwnd);
             let _ = DestroyWindow(self.hwnd);
             let _ = windows::Win32::UI::WindowsAndMessaging::UnregisterClassW(
                 w!("ZedTrayWindow"),
@@ -270,7 +280,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 
 /// Thread-registered hotkeys arrive in this queue, not at a window.
 fn event_for(msg: &MSG) -> Option<TrayEvent> {
-    (msg.message == WM_HOTKEY).then_some(TrayEvent::Hotkey(msg.wParam.0 as u32))
+    match msg.message {
+        WM_HOTKEY => Some(TrayEvent::Hotkey(msg.wParam.0 as u32)),
+        WM_CLIPBOARDUPDATE => Some(TrayEvent::Clipboard),
+        _ => None,
+    }
 }
 
 fn show_menu(hwnd: HWND, state: &mut TrayState) {
@@ -334,6 +348,15 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(event_for(&message), Some(TrayEvent::Hotkey(7)));
+    }
+
+    #[test]
+    fn clipboard_updates_map_to_one_event() {
+        let message = MSG {
+            message: WM_CLIPBOARDUPDATE,
+            ..Default::default()
+        };
+        assert_eq!(event_for(&message), Some(TrayEvent::Clipboard));
     }
 
     #[test]

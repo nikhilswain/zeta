@@ -11,6 +11,7 @@ name = "zed"
 path = "src/main.rs"
 
 [dependencies]
+zed-clipboard.workspace = true
 zed-core.workspace = true
 zed-layout.workspace = true
 zed-settings.workspace = true

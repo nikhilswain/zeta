@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "apps/zed",
+    "crates/clipboard",
     "crates/core",
     "crates/layout",
     "crates/settings",
@@ -16,6 +17,7 @@ license = "GPL-3.0-or-later"
 rust-version = "1.88"
 
 [workspace.dependencies]
+zed-clipboard = { path = "crates/clipboard" }
 zed-core = { path = "crates/core" }
 zed-layout = { path = "crates/layout" }
 zed-settings = { path = "crates/settings" }
