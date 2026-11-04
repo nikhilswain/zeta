@@ -40,6 +40,7 @@ USAGE:
     zed --clipboard [N]      show the newest N clipboard entries (default 10)
     zed --clipboard-clear    drop every unpinned entry
     zed --clipboard-smoke    copy a marker ourselves and prove the listener saw it
+    zed --scroll-probe [SECS]   log every wheel event the hook sees, then exit
     zed --clean URL [--strip a,b]   strip tracking parameters from a link
     zed --ui [0|1|2|3]     panel: clipboard, links, this link, layout
     zed --rules              list the cleaning rules (built-in and yours)
@@ -48,6 +49,7 @@ USAGE:
     zed --rules-enable TOKEN    switch a disabled name back on
     zed --rules-reset        drop every rule you added or changed
     zed --clean-clipboard    clean the link currently on the clipboard, in place
+    zed --scroll-probe [SECS]   log every wheel event the hook sees, then exit
     zed --clean URL [--strip a,b]   strip tracking parameters from a link
     zed --ui [0|1|2|3]     panel: clipboard, links, this link, layout
     zed --rules              list the cleaning rules (built-in and yours)
@@ -88,6 +90,7 @@ fn run() -> i32 {
             let settings = Store::resolve().load().settings;
             clean_url(&url_rules(&settings), args.get(1), args.get(3), args.get(2))
         }
+        Some("--scroll-probe") => scroll_probe(args.get(1)),
         Some("--ui") => ui_main(args.get(1)),
         Some("--rules") => rules_list(),
         Some("--rules-add") => rules_edit(args.get(1), RuleAction::Add),
@@ -268,6 +271,38 @@ fn tray_smoke(millis: Option<&String>) -> i32 {
 
 /// Hotkey id for "clean the clipboard in place"; layout actions use 1..=14.
 const CLEAN_CLIPBOARD_HOTKEY: u32 = 15;
+
+/// Install the hook for a few seconds and print every wheel event it sees.
+/// This is the diagnostic for "does my input reach the hook at all".
+fn scroll_probe(seconds: Option<&String>) -> i32 {
+    let seconds: u64 = seconds
+        .and_then(|raw| raw.parse().ok())
+        .unwrap_or(12)
+        .clamp(1, 120);
+
+    let settings = Store::resolve().load().settings;
+    let preferences = scroll_preferences(&settings);
+    out!("preferences: {preferences:?}");
+    let hook = match zed_win::ScrollHook::start(preferences) {
+        Ok(hook) => hook,
+        Err(err) => {
+            elog!("cannot install the hook: {err}");
+            return 1;
+        }
+    };
+    hook.set_debug(true);
+    out!("hook installed; scroll now for {seconds}s (touchpad or wheel)");
+    out!("  columns: app | axis | delta | decision");
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
+    while std::time::Instant::now() < deadline {
+        // Keep this thread's queue moving; the hook has its own.
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    drop(hook);
+    out!("probe finished");
+    0
+}
 
 fn scroll_preferences(settings: &Settings) -> zed_scroll::Preferences {
     let scroll = &settings.scroll;

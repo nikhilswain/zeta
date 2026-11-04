@@ -65,7 +65,7 @@ struct Shared {
     /// Executable names by process id; resolved once per process.
     apps: Mutex<HashMap<u32, String>>,
     emission: Mutex<Emission>,
-    debug: bool,
+    debug: AtomicBool,
 }
 
 static SHARED: LazyLock<Arc<Shared>> = LazyLock::new(|| {
@@ -74,7 +74,7 @@ static SHARED: LazyLock<Arc<Shared>> = LazyLock::new(|| {
         enabled: AtomicBool::new(false),
         apps: Mutex::new(HashMap::new()),
         emission: Mutex::new(Emission::default()),
-        debug: std::env::var_os("ZED_SCROLL_DEBUG").is_some(),
+        debug: AtomicBool::new(std::env::var_os("ZED_SCROLL_DEBUG").is_some()),
     })
 });
 
@@ -123,6 +123,11 @@ impl ScrollHook {
             .unwrap_or_else(|e| e.into_inner()) = preferences;
         // New settings get a fresh chance at emitting.
         self.shared.reset_emission();
+    }
+
+    /// Turn per-event logging on or off while the hook runs.
+    pub fn set_debug(&self, debug: bool) {
+        self.shared.debug.store(debug, Ordering::Relaxed);
     }
 
     pub fn set_enabled(&self, enabled: bool) {
@@ -236,7 +241,7 @@ fn pump_due_frames() {
             if emission.failures >= 2 {
                 emission.blocked = true;
                 emission.queue.clear();
-                if shared.debug {
+                if shared.debug.load(Ordering::Relaxed) {
                     eprintln!("scroll: emission blocked after two failures");
                 }
                 break;
@@ -305,7 +310,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
     };
     let action = decide(&event, &preferences);
 
-    if shared.debug {
+    if shared.debug.load(Ordering::Relaxed) {
         // Debug only: stderr from a hook is slow, never a product path.
         eprintln!(
             "scroll: app={app:?} h={} delta={delta} extra=0x{:x} -> {action:?}",

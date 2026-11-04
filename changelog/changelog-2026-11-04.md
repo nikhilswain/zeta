@@ -53,6 +53,7 @@
 - 19:26 — Emitter safety: every frame tagged 0x5A454453, queue capped at 48, the original is swallowed only after the frames are queued and the timer is running, a failed frame is retried, and two consecutive failures stop emission until the settings change.
 - 19:26 — Settings: scroll.smooth, frames_per_notch (1-30), horizontal_modifier; --set scrollSmooth/scrollFrames/scrollMod; panel rows for smooth and the modifier.
 - 19:38 — Panel Layout now shows every scroll setting: hook, invert v/h, linear, smooth, frames, horizontal modifier and the exclusion list, with an Exclude button that uses the text field.
+- 19:55 — zed --scroll-probe [SECS]: installs the hook and logs every wheel event with app, axis, delta and decision, so 'does my input reach the hook' is answerable without guessing.
 
 ## Changed
 
@@ -79,6 +80,7 @@
 - 19:38 — Fixed: the panel's Change handler still mapped the old five rows, so the scroll rows toggled auto clean. Each row now has its own action.
 - 19:38 — Fixed: panel button clicks were only handled when another message happened to arrive, because commands are queued during GetMessage; the window proc now posts a wake-up so the loop drains them immediately.
 - 19:38 — Fixed: linear scrolling turned precision-touchpad deltas (1-60) into a full 120 notch; it now only normalises real notches, so touchpads pass through untouched.
+- 19:55 — Fixed: tools/env.ps1 forced ZED_DATA_DIR at the repo sandbox, so normal runs read test fixtures (where the hook was left disabled) instead of %LOCALAPPDATA%\zed. Real state is now the default; -Sandbox is opt-in.
 
 ## Decided
 
@@ -139,6 +141,8 @@
 - 19:26 — cargo xtask all: 122 tests, audit 48 files, exit 0.
 - 19:38 — Panel toggle verified end to end: turning the scroll hook off stopped the running hook within the 2s tick ('scroll hook: removed'), turning it on installed it.
 - 19:38 — cargo xtask all: 123 tests, exit 0.
+- 19:55 — Probe verified against both sandbox and real state: synthetic notch logs 'delta=120 -> Pass' with defaults, and 'Emit { frames: 8 }' when smoothing is on.
+- 19:55 — cargo xtask all: 123 tests, exit 0.
 
 ## Open
 
