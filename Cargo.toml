@@ -5,6 +5,7 @@ members = [
     "crates/clipboard",
     "crates/core",
     "crates/layout",
+    "crates/scroll",
     "crates/settings",
     "crates/urlcleaner",
     "crates/win",
@@ -21,6 +22,7 @@ rust-version = "1.88"
 zed-clipboard = { path = "crates/clipboard" }
 zed-core = { path = "crates/core" }
 zed-layout = { path = "crates/layout" }
+zed-scroll = { path = "crates/scroll" }
 zed-settings = { path = "crates/settings" }
 zed-urlcleaner = { path = "crates/urlcleaner" }
 zed-win = { path = "crates/win" }

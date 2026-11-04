@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Thin, audited Win32 surface (tray, execution state, metrics)"
 
 [dependencies]
+zed-scroll.workspace = true
 zed-layout.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",

@@ -1,0 +1,9 @@
+[package]
+name = "zed-scroll"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Pure wheel-event decisions: invert, linear, exclusions"
+
+[dependencies]

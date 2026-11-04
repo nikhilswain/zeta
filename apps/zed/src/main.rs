@@ -57,7 +57,7 @@ USAGE:
     zed --rules-reset        drop every rule you added or changed
     zed --clean-clipboard    clean the link currently on the clipboard, in place
     zed --settings            print the window-layout options in use
-    zed --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle|autoClean on/off
+    zed --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle|autoClean|scroll|scrollV|scrollH|scrollLinear on/off, scrollExclude list
     zed --help
 
 STATE:
@@ -268,6 +268,22 @@ fn tray_smoke(millis: Option<&String>) -> i32 {
 
 /// Hotkey id for "clean the clipboard in place"; layout actions use 1..=14.
 const CLEAN_CLIPBOARD_HOTKEY: u32 = 15;
+
+fn scroll_preferences(settings: &Settings) -> zed_scroll::Preferences {
+    let scroll = &settings.scroll;
+    zed_scroll::Preferences {
+        invert_vertical: scroll.invert_vertical,
+        invert_horizontal: scroll.invert_horizontal,
+        linear: scroll.linear,
+        excluded: scroll
+            .excluded
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+            .collect(),
+    }
+}
 
 fn url_rules(settings: &Settings) -> zed_urlcleaner::Rules {
     let cleaner = &settings.url_cleaner;
@@ -1104,6 +1120,18 @@ fn show_settings() -> i32 {
     out!("marginPercent  {:.1}", layout.margin_percent);
     out!("sideCycle      {}", layout.side_repeat_cycles_thirds);
     out!("autoClean      {}", loaded.settings.url_cleaner.auto_clean);
+    let scroll = &loaded.settings.scroll;
+    out!(
+        "scroll         {}",
+        if scroll.enabled { "on" } else { "off" }
+    );
+    out!(
+        "  invert       v={} h={}",
+        scroll.invert_vertical,
+        scroll.invert_horizontal
+    );
+    out!("  linear       {}", scroll.linear);
+    out!("  excluded     {:?}", scroll.excluded);
     0
 }
 
@@ -1127,6 +1155,34 @@ fn set_setting(key: Option<&String>, value: Option<&String>) -> i32 {
         "marginPercent" => parse_number(value).map(|n| {
             layout.margin_percent = n;
         }),
+        "scroll" => match value.as_str() {
+            "on" | "true" | "1" => {
+                settings.scroll.enabled = true;
+                Ok(())
+            }
+            "off" | "false" | "0" => {
+                settings.scroll.enabled = false;
+                Ok(())
+            }
+            _ => Err("scroll takes on or off"),
+        },
+        "scrollV" | "scrollH" | "scrollLinear" => {
+            let on = match value.as_str() {
+                "on" | "true" | "1" => true,
+                "off" | "false" | "0" => false,
+                _ => return 2,
+            };
+            match key.as_str() {
+                "scrollV" => settings.scroll.invert_vertical = on,
+                "scrollH" => settings.scroll.invert_horizontal = on,
+                _ => settings.scroll.linear = on,
+            }
+            Ok(())
+        }
+        "scrollExclude" => {
+            settings.scroll.excluded = value.clone();
+            Ok(())
+        }
         "autoClean" => match value.as_str() {
             "on" | "true" | "1" => {
                 settings.url_cleaner.auto_clean = true;
@@ -1405,6 +1461,19 @@ fn tray_main() -> i32 {
         hotkeys.len(),
         bindings::BINDINGS.len() + 1
     );
+
+    let mut scroll: Option<zed_win::ScrollHook> = None;
+    if settings.scroll.enabled {
+        match zed_win::ScrollHook::start(scroll_preferences(&settings)) {
+            Ok(hook) => {
+                out!("scroll hook: installed");
+                scroll = Some(hook);
+            }
+            Err(err) => elog!("scroll hook failed: {err}"),
+        }
+    }
+    // Settings changed in the panel reach this process within two seconds.
+    tray.set_timer(2000);
     if hotkeys.len() < bindings::BINDINGS.len() {
         out!(
             "  {} chord(s) are owned by another program; the rest work normally.",
@@ -1465,6 +1534,34 @@ fn tray_main() -> i32 {
             let rules = url_rules(&settings);
             if record_clipboard(&mut clipboard, settings.url_cleaner.auto_clean, &rules).is_some() {
                 out!("clipboard: {} entr(ies)", clipboard.len());
+            }
+        }
+        TrayEvent::Tick => {
+            let fresh = store.load().settings;
+            if fresh == settings {
+                return;
+            }
+            settings = fresh;
+            let preferences = scroll_preferences(&settings);
+            match (settings.scroll.enabled, scroll.is_some()) {
+                (true, false) => match zed_win::ScrollHook::start(preferences) {
+                    Ok(hook) => {
+                        scroll = Some(hook);
+                        out!("scroll hook: installed");
+                    }
+                    Err(err) => elog!("scroll hook failed: {err}"),
+                },
+                (false, true) => {
+                    scroll = None;
+                    out!("scroll hook: removed");
+                }
+                (true, true) => {
+                    if let Some(hook) = &scroll {
+                        hook.update(preferences);
+                    }
+                    out!("scroll settings updated");
+                }
+                (false, false) => {}
             }
         }
         TrayEvent::OpenPanel => {

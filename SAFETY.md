@@ -83,6 +83,15 @@ Conditions attached to that approval:
 - a chord another app already owns is reported and skipped, never forced;
 - no new chord outside `Ctrl+Alt` without asking again.
 
+| 2026-11-04 | Wheel observation: `SetWindowsHookExW(WH_MOUSE_LL)` on a dedicated thread; rewrite `mouseData` in place; exclusions by executable name | wheel messages only, no keyboard, no clicks, no synthesis; hook removed on disable, on quit and on drop | `UnhookWindowsHookEx` on the hook thread's exit; a killed process releases the hook | approved ("yeha approved go ahead") |
+
+Conditions attached to that approval:
+
+- the hook observes wheel messages only and never synthesises input;
+- our own synthesised events carry a tag in `dwExtraInfo` and are skipped;
+- the hook exists only while the feature is enabled — off means no hook;
+- a per-application exclusion list must exist before any default-on.
+
 ## Enforcement
 
 `cargo xtask audit` scans `crates/`, `apps/`, `xtask/` and `tools/` for tokens

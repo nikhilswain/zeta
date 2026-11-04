@@ -242,6 +242,7 @@ dependencies = [
  "zed-clipboard",
  "zed-core",
  "zed-layout",
+ "zed-scroll",
  "zed-settings",
  "zed-urlcleaner",
  "zed-win",
@@ -264,6 +265,10 @@ name = "zed-layout"
 version = "0.1.0"
 
 [[package]]
+name = "zed-scroll"
+version = "0.1.0"
+
+[[package]]
 name = "zed-settings"
 version = "0.1.0"
 dependencies = [
@@ -282,6 +287,7 @@ version = "0.1.0"
 dependencies = [
  "windows",
  "zed-layout",
+ "zed-scroll",
 ]
 
 [[package]]

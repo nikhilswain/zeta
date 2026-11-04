@@ -44,6 +44,9 @@
 - 18:47 — Clipboard images: copied pictures are stored as raw CF_DIB bytes (plus PNG when the source offers one) under clipboard-images/, deduped by content hash, listed as [image WxH - MB], and Copy puts the picture back on the clipboard.
 - 18:47 — zed-win: CF_DIB and PNG reading with size from the bitmap header, and writing both formats back; tested with a 2x2 DIB round trip.
 - 18:47 — Image payload files are deleted with their entry (remove, clear, eviction).
+- 18:52 — zed-scroll: pure wheel decisions — vertical/horizontal inversion, linear (one notch per event), per-app exclusions, and a tag so our own synthetic events are skipped. Six tests.
+- 18:52 — zed-win hook: WH_MOUSE_LL on its own thread with its own pump, rewrites mouseData in place, resolves the foreground executable with a pid cache, and unhooks on drop. Debug logging behind ZED_SCROLL_DEBUG.
+- 18:52 — Settings gain scroll {enabled, invert_vertical, invert_horizontal, linear, excluded}; --set scroll/scrollV/scrollH/scrollLinear/scrollExclude; panel Layout rows for the same; a 2s tray timer reloads settings so panel changes apply to the running hook.
 
 ## Changed
 
@@ -64,6 +67,7 @@
 - 18:29 — Panel supports up to four buttons per section and notifies the model when the text field changes; the list refreshes without clearing what was typed.
 - 18:31 — Panel calls section_changed on open and on every switch, so 'This link' always reflects the current clipboard.
 - 18:47 — Fixed: sanitize dropped image entries because their text is empty, and the dedupe pass collapsed all pictures into one; images are kept and keyed by hash.
+- 18:52 — Narrowed the skip rule: only events tagged with our own dwExtraInfo are ignored, so wheel input synthesised by other tools still inverts. Found live when mouse_event input passed untouched.
 
 ## Decided
 
@@ -118,6 +122,8 @@
 - 18:31 — cargo xtask all: 107 tests, exit 0.
 - 18:47 — Real copy of a 64x48 bitmap from PowerShell was captured by the tray (18 entries, file on disk); the panel listed [image 64x48 - 0.0 MB] and Copy restored it (Clipboard.ContainsImage true, 64x48). --clipboard-smoke reports image captured: true.
 - 18:47 — cargo xtask all: 111 tests, exit 0.
+- 18:52 — Live: ZED_SCROLL_DEBUG log shows 'app="Arc.exe" delta=-120 -> Replace { delta: 120 }' and the reverse for +120; after --set scrollExclude arc.exe the same event logs Pass; the tray printed 'scroll settings updated' from the tick reload. Hook install/reinstall covered by a test.
+- 18:52 — cargo xtask all: 118 tests, audit 48 files, exit 0.
 
 ## Open
 
@@ -129,3 +135,4 @@
 - 16:58 — Icon, bundle identity and update feed are still unset; the crate and binary name is zed.
 - 17:46 — Clipboard capture is text-only for now; images, search, pins in the UI and paste-back are not built yet.
 - 17:47 — URL cleaning is manual for now (hotkey or CLI); automatic cleaning on copy is a separate opt-in decision.
+- 18:52 — Smooth scrolling and vertical-to-horizontal conversion are not built: both need synthetic input with the ZED_TAG, which is the next step if wanted.

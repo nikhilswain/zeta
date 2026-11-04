@@ -21,7 +21,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LoadIconW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PM_REMOVE, PeekMessageW,
     PostMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow, SetWindowLongPtrW,
     TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU,
-    WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPED,
+    WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
+    WS_OVERLAPPED,
 };
 use windows::core::w;
 
@@ -46,6 +47,8 @@ pub enum TrayEvent {
     ToggleKeepAwake,
     /// A registered global hotkey fired (`WM_HOTKEY`), carrying its id.
     Hotkey(u32),
+    /// The panel timer fired; the app reloads settings.
+    Tick,
     /// The clipboard changed (`WM_CLIPBOARDUPDATE`).
     Clipboard,
     /// "Clean clipboard" was chosen from the menu.
@@ -183,6 +186,15 @@ impl Tray {
         self.state.events.drain(..).collect()
     }
 
+    /// Ask for a `Tick` event every `millis` milliseconds; used to pick up
+    /// settings changes made in the panel.
+    pub fn set_timer(&mut self, millis: u32) {
+        // SAFETY: a timer on our own window; the id is fixed and passed back.
+        unsafe {
+            windows::Win32::UI::WindowsAndMessaging::SetTimer(self.hwnd, 1, millis, None);
+        }
+    }
+
     pub fn quit_requested(&self) -> bool {
         self.state.quit
     }
@@ -292,6 +304,7 @@ fn event_for(msg: &MSG) -> Option<TrayEvent> {
     match msg.message {
         WM_HOTKEY => Some(TrayEvent::Hotkey(msg.wParam.0 as u32)),
         WM_CLIPBOARDUPDATE => Some(TrayEvent::Clipboard),
+        WM_TIMER => Some(TrayEvent::Tick),
         _ => None,
     }
 }

@@ -34,6 +34,20 @@ pub struct Settings {
     pub keep_awake: KeepAwakeSettings,
     pub window_layout: WindowLayoutSettings,
     pub url_cleaner: UrlCleanerSettings,
+    pub scroll: ScrollSettings,
+}
+
+/// The wheel hook's switches. Off by default: it observes every wheel event in
+/// every application, so it is a deliberate choice.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScrollSettings {
+    pub enabled: bool,
+    pub invert_vertical: bool,
+    pub invert_horizontal: bool,
+    pub linear: bool,
+    /// Comma-separated executable names left untouched.
+    pub excluded: String,
 }
 
 /// Link cleaning. Upstream ships its switch off; here it is on, because the
@@ -113,6 +127,7 @@ impl Default for Settings {
             keep_awake: KeepAwakeSettings::default(),
             window_layout: WindowLayoutSettings::default(),
             url_cleaner: UrlCleanerSettings::default(),
+            scroll: ScrollSettings::default(),
         }
     }
 }
@@ -231,6 +246,15 @@ impl Settings {
             }
             value.retain(|c| !c.is_control());
         }
+
+        if self.scroll.excluded.chars().count() > 4096 {
+            self.scroll.excluded.truncate(4096);
+            warnings.push(Warning::ClampedField {
+                field: "scroll.excluded",
+                max: 4096,
+            });
+        }
+        self.scroll.excluded.retain(|c| !c.is_control());
 
         if let Some(floor) = self.keep_awake.battery_floor
             && !(1..=100).contains(&floor)
