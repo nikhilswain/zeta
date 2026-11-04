@@ -29,6 +29,9 @@
 - 17:46 — zed records every clipboard change to clipboard.json; --clipboard, --clipboard-clear and --clipboard-smoke (writes a marker itself, proves the listener and the capture).
 - 17:47 — zed-urlcleaner: tracking-parameter removal ported from URLCleaning.swift — global list, utm_ prefix rule, per-host rules for YouTube/X/Reddit/TikTok and friends, percent-decoded names, bare flags, fragment and escapes preserved, non-http links rejected.
 - 17:47 — zed --clean URL prints the cleaned link and the names removed; --clean-clipboard rewrites the clipboard in place; Ctrl+Alt+L does the same from the tray.
+- 17:52 — Automatic link cleaning: when the clipboard changes and holds a tracking link, it is rewritten in place before it is recorded. Idempotent by construction — our own write raises another update, which finds nothing to remove and nothing new to record, so no loop guard is needed.
+- 17:52 — Settings gain url_cleaner.auto_clean, default on (upstream ships it off; this product's point is that a copied link arrives clean). --set autoClean on|off, and --settings shows it.
+- 17:52 — Tray menu gains 'Clean clipboard link', so the action is reachable without a chord.
 
 ## Changed
 
@@ -82,6 +85,8 @@
 - 17:46 — cargo xtask all: 85 tests, audit 42 files, exit 0.
 - 17:47 — zed --clean on a YouTube link: si and utm_source removed, t=43 kept. --clean-clipboard on an X link: s and t removed, keep=1 kept.
 - 17:47 — cargo xtask all: 93 tests, audit 44 files, exit 0.
+- 17:52 — zed --clipboard-smoke 500: marker captured; then a YouTube link with si+utm_source was rewritten to https://www.youtube.com/watch?v=abc on the clipboard itself and recorded cleaned.
+- 17:52 — cargo xtask all: 94 tests, audit 44 files, exit 0.
 
 ## Open
 

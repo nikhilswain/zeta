@@ -31,7 +31,7 @@ USAGE:
     zed --clean URL          strip tracking parameters from a link
     zed --clean-clipboard    clean the link currently on the clipboard, in place
     zed --settings            print the window-layout options in use
-    zed --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle on/off
+    zed --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle|autoClean on/off
     zed --help
 
 STATE:
@@ -276,18 +276,34 @@ fn clipboard_path() -> std::path::PathBuf {
     Store::resolve().root().join("clipboard.json")
 }
 
-fn record_clipboard(history: &mut History) -> bool {
-    let Some(text) = zed_win::clipboard::read_text() else {
-        return false;
-    };
-    if !history.push(&text, now_secs()) {
-        return false;
+/// Read the clipboard, clean it in place when it is a link with trackers, then
+/// record what the clipboard actually holds. Returns the text it settled on.
+///
+/// Our own write raises another `WM_CLIPBOARDUPDATE`; that second pass finds
+/// nothing to remove and nothing new to record, so the loop stops by itself.
+fn record_clipboard(history: &mut History, auto_clean: bool) -> Option<String> {
+    let mut text = zed_win::clipboard::read_text()?;
+
+    if auto_clean
+        && let Some(cleaned) = zed_urlcleaner::clean(&text)
+        && !cleaned.removed.is_empty()
+    {
+        match zed_win::clipboard::write_text(&cleaned.url) {
+            Ok(()) => {
+                println!("cleaned: removed {}", cleaned.removed.join(", "));
+                text = cleaned.url;
+            }
+            Err(err) => eprintln!("cannot rewrite the clipboard: {err}"),
+        }
     }
-    let path = clipboard_path();
-    if let Err(err) = history.save(&path) {
-        eprintln!("clipboard save failed: {err}");
+
+    if history.push(&text, now_secs()) {
+        let path = clipboard_path();
+        if let Err(err) = history.save(&path) {
+            eprintln!("clipboard save failed: {err}");
+        }
     }
-    true
+    Some(text)
 }
 
 fn clipboard_list(limit: Option<&String>) -> i32 {
@@ -359,15 +375,27 @@ fn clipboard_smoke(wait_ms: Option<&String>) -> i32 {
         .iter()
         .any(|event| matches!(event, TrayEvent::Clipboard));
     let mut history = History::load(&clipboard_path());
-    let captured = record_clipboard(&mut history);
+    let captured = record_clipboard(&mut history, false);
+
+    // Second half: a link with trackers must arrive clean when auto-clean is on.
+    let tracked = "https://www.youtube.com/watch?v=abc&si=share&utm_source=test";
+    let expected = "https://www.youtube.com/watch?v=abc";
+    let auto_cleaned = zed_win::clipboard::write_text(tracked).is_ok()
+        && tray
+            .run_for(Duration::from_millis(200))
+            .iter()
+            .any(|event| matches!(event, TrayEvent::Clipboard))
+        && record_clipboard(&mut history, true).as_deref() == Some(expected)
+        && zed_win::clipboard::read_text().as_deref() == Some(expected);
 
     println!("listener event: {saw_update}");
-    println!("history captured: {captured}");
+    println!("history captured: {}", captured.is_some());
+    println!("auto-clean: {auto_cleaned}");
     println!(
         "newest entry: {:?}",
         history.iter().next().map(|e| e.text.as_str())
     );
-    if saw_update && captured {
+    if saw_update && captured.is_some() && auto_cleaned {
         println!("clipboard smoke: ok");
         0
     } else {
@@ -394,12 +422,13 @@ fn show_settings() -> i32 {
     println!("screenGap      {:.0}", layout.screen_gap);
     println!("marginPercent  {:.1}", layout.margin_percent);
     println!("sideCycle      {}", layout.side_repeat_cycles_thirds);
+    println!("autoClean      {}", loaded.settings.url_cleaner.auto_clean);
     0
 }
 
 fn set_setting(key: Option<&String>, value: Option<&String>) -> i32 {
     let (Some(key), Some(value)) = (key, value) else {
-        eprintln!("usage: zed --set windowGap|screenGap|marginPercent|sideCycle <value>");
+        eprintln!("usage: zed --set windowGap|screenGap|marginPercent|sideCycle|autoClean <value>");
         return 2;
     };
 
@@ -417,6 +446,17 @@ fn set_setting(key: Option<&String>, value: Option<&String>) -> i32 {
         "marginPercent" => parse_number(value).map(|n| {
             layout.margin_percent = n;
         }),
+        "autoClean" => match value.as_str() {
+            "on" | "true" | "1" => {
+                settings.url_cleaner.auto_clean = true;
+                Ok(())
+            }
+            "off" | "false" | "0" => {
+                settings.url_cleaner.auto_clean = false;
+                Ok(())
+            }
+            _ => Err("autoClean takes on or off"),
+        },
         "sideCycle" => match value.as_str() {
             "on" | "true" | "1" => {
                 layout.side_repeat_cycles_thirds = true;
@@ -738,10 +778,14 @@ fn tray_main() -> i32 {
             );
         }
         TrayEvent::Clipboard => {
-            if record_clipboard(&mut clipboard) {
+            if record_clipboard(&mut clipboard, settings.url_cleaner.auto_clean).is_some() {
                 println!("clipboard: {} entr(ies)", clipboard.len());
             }
         }
+        TrayEvent::CleanClipboard => match clean_clipboard() {
+            Some(removed) => println!("clipboard clean: removed {}", removed.join(", ")),
+            None => println!("clipboard clean: nothing to remove"),
+        },
         TrayEvent::Quit => {}
     });
 

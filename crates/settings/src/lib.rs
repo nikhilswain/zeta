@@ -33,6 +33,22 @@ pub struct Settings {
     pub enabled: BTreeMap<String, bool>,
     pub keep_awake: KeepAwakeSettings,
     pub window_layout: WindowLayoutSettings,
+    pub url_cleaner: UrlCleanerSettings,
+}
+
+/// Link cleaning. Upstream ships its switch off; here it is on, because the
+/// point of the feature is that a copied link arrives clean.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UrlCleanerSettings {
+    /// Rewrite the clipboard when it holds a link with tracking parameters.
+    pub auto_clean: bool,
+}
+
+impl Default for UrlCleanerSettings {
+    fn default() -> Self {
+        Self { auto_clean: true }
+    }
 }
 
 /// Placement gaps and repeat behaviour, mirroring upstream's Window Layout
@@ -84,6 +100,7 @@ impl Default for Settings {
             enabled: BTreeMap::new(),
             keep_awake: KeepAwakeSettings::default(),
             window_layout: WindowLayoutSettings::default(),
+            url_cleaner: UrlCleanerSettings::default(),
         }
     }
 }
@@ -246,6 +263,13 @@ mod tests {
         assert_eq!(settings.keep_awake.duration_minutes, Some(24 * 60));
         assert_eq!(settings.keep_awake.battery_floor, None);
         assert!(!settings.keep_awake.include_display);
+    }
+
+    #[test]
+    fn url_cleaning_defaults_to_on() {
+        assert!(Settings::default().url_cleaner.auto_clean);
+        let decoded: Settings = serde_json::from_str("{}").unwrap();
+        assert!(decoded.url_cleaner.auto_clean);
     }
 
     #[test]

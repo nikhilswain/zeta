@@ -34,7 +34,8 @@ const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 const TRAY_UID: u32 = 1;
 
 const MENU_TOGGLE: usize = 1;
-const MENU_QUIT: usize = 2;
+const MENU_CLEAN: usize = 2;
+const MENU_QUIT: usize = 3;
 
 /// Something the user asked for from the tray menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +46,8 @@ pub enum TrayEvent {
     Hotkey(u32),
     /// The clipboard changed (`WM_CLIPBOARDUPDATE`).
     Clipboard,
+    /// "Clean clipboard" was chosen from the menu.
+    CleanClipboard,
     Quit,
 }
 
@@ -305,6 +308,7 @@ fn show_menu(hwnd: HWND, state: &mut TrayState) {
             MF_UNCHECKED
         };
         if AppendMenuW(menu, MF_STRING | check, MENU_TOGGLE, w!("Keep awake")).is_ok()
+            && AppendMenuW(menu, MF_STRING, MENU_CLEAN, w!("Clean clipboard link")).is_ok()
             && AppendMenuW(menu, MF_SEPARATOR, 0, w!("")).is_ok()
             && AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit")).is_ok()
         {
@@ -325,6 +329,7 @@ fn show_menu(hwnd: HWND, state: &mut TrayState) {
                     state.keep_awake = !state.keep_awake;
                     state.events.push_back(TrayEvent::ToggleKeepAwake);
                 }
+                MENU_CLEAN => state.events.push_back(TrayEvent::CleanClipboard),
                 MENU_QUIT => {
                     state.quit = true;
                     state.events.push_back(TrayEvent::Quit);
