@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A small native panel: one window, three sections, a list, one text field and
-//! two buttons per section.
+//! A small native panel: one window, N sections, a list, an optional text field
+//! and up to four buttons.
 //!
 //! Deliberately not a UI framework. The app owns the data and the meaning; this
 //! owns only Win32 control plumbing, so the panel costs no dependency and stays
@@ -29,7 +29,7 @@ pub trait PanelModel {
         0
     }
     fn rows(&self, section: usize) -> Vec<String>;
-    /// Button labels for the current section; at most two.
+    /// Button labels for the current section; at most [`MAX_BUTTONS`].
     fn buttons(&self, section: usize) -> Vec<&'static str>;
     /// Whether the text field is shown for this section.
     fn needs_text(&self, section: usize) -> bool;
@@ -46,16 +46,28 @@ pub trait PanelModel {
         selected: Option<usize>,
         text: &str,
     ) -> String;
-    /// A row was selected (double click means "run button 0").
-    fn selected(&mut self, section: usize, index: Option<usize>);
+    /// A row was selected (double click means "press the first button").
+    fn selected(&mut self, section: usize, index: Option<usize>) {
+        let _ = (section, index);
+    }
+    /// The text field changed without a button press.
+    fn text_changed(&mut self, section: usize, text: &str) {
+        let _ = (section, text);
+    }
 }
+
+pub const MAX_BUTTONS: usize = 4;
 
 const ID_SECTION: i32 = 100;
 const ID_LIST: i32 = 200;
 const ID_TEXT: i32 = 201;
-const ID_BUTTON_A: i32 = 301;
-const ID_BUTTON_B: i32 = 302;
+const ID_BUTTON: i32 = 300;
 const ID_STATUS: i32 = 400;
+
+const SECTION_HEIGHT: i32 = 28;
+const STATUS_HEIGHT: i32 = 20;
+const ROW_HEIGHT: i32 = 30;
+const BUTTON_WIDTH: i32 = 96;
 
 // A control sends WM_COMMAND synchronously, so it arrives inside
 // DispatchMessage rather than through GetMessage. The window proc queues it and
@@ -66,19 +78,32 @@ thread_local! {
     static RESIZE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-const SECTION_HEIGHT: i32 = 28;
-const STATUS_HEIGHT: i32 = 20;
-const ROW_HEIGHT: i32 = 30;
+const BN_CLICKED: u32 = 0;
+const EN_CHANGE: u32 = 0x0300;
+const LBN_SELCHANGE: u32 = 1;
+const LBN_DBLCLK: u32 = 2;
 
 struct Panel {
     hwnd: HWND,
     sections: Vec<(&'static str, HWND)>,
     list: HWND,
     text: HWND,
-    button_a: HWND,
-    button_b: HWND,
+    buttons: Vec<HWND>,
     status: HWND,
     section: usize,
+}
+
+/// Run the panel on this thread until the window closes.
+pub fn run(model: &mut impl PanelModel) -> Result<()> {
+    let mut panel = Panel::create(model)?;
+    panel.layout();
+    panel.refresh(model, true);
+    // SAFETY: showing our own window.
+    unsafe {
+        let _ = ShowWindow(panel.hwnd, SW_SHOW);
+    }
+    panel.message_loop(model);
+    Ok(())
 }
 
 /// Bring an already-open panel forward instead of stacking a second one.
@@ -91,32 +116,6 @@ pub fn focus_existing() -> bool {
     };
     // SAFETY: activating our own window.
     unsafe { SetForegroundWindow(hwnd).as_bool() }
-}
-
-/// Run the panel on this thread until the window closes.
-pub fn run(model: &mut impl PanelModel) -> Result<()> {
-    let mut panel = Panel::create(model)?;
-    let debug = std::env::var_os("ZED_PANEL_DEBUG").is_some();
-    if debug {
-        eprintln!("panel: window {:?}", panel.hwnd);
-    }
-    panel.layout();
-    if debug {
-        eprintln!("panel: laid out");
-    }
-    panel.refresh(model);
-    if debug {
-        eprintln!("panel: refreshed");
-    }
-    // SAFETY: showing our own window.
-    unsafe {
-        let _ = ShowWindow(panel.hwnd, SW_SHOW);
-    }
-    if debug {
-        eprintln!("panel: shown");
-    }
-    panel.message_loop(model);
-    Ok(())
 }
 
 impl Panel {
@@ -146,7 +145,7 @@ impl Panel {
                 WS_OVERLAPPEDWINDOW,
                 120,
                 90,
-                680,
+                720,
                 560,
                 None,
                 None,
@@ -178,11 +177,13 @@ impl Panel {
             }
             .map_err(Error::Win)?;
             // SAFETY: sending a font to a control we created.
-            unsafe { SendMessageW(control, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1)) };
+            unsafe {
+                SendMessageW(control, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1));
+            }
             Ok(control)
         };
 
-        let sections_len = model.sections().len();
+        let sections_len = model.sections().len().max(1);
         let sections = model
             .sections()
             .iter()
@@ -214,18 +215,16 @@ impl Panel {
             WS_CHILD.0 | ES_AUTOHSCROLL as u32 | WS_TABSTOP.0,
             ID_TEXT,
         )?;
-        let button_a = create(
-            w!("BUTTON"),
-            "",
-            WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-            ID_BUTTON_A,
-        )?;
-        let button_b = create(
-            w!("BUTTON"),
-            "",
-            WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-            ID_BUTTON_B,
-        )?;
+        let buttons = (0..MAX_BUTTONS)
+            .map(|index| {
+                create(
+                    w!("BUTTON"),
+                    "",
+                    WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
+                    ID_BUTTON + index as i32,
+                )
+            })
+            .collect::<Result<Vec<_>>>()?;
         let status = create(w!("STATIC"), "ready", WS_CHILD.0 | WS_VISIBLE.0, ID_STATUS)?;
 
         Ok(Self {
@@ -233,10 +232,9 @@ impl Panel {
             sections,
             list,
             text,
-            button_a,
-            button_b,
+            buttons,
             status,
-            section: model.initial_section().min(sections_len.saturating_sub(1)),
+            section: model.initial_section().min(sections_len - 1),
         })
     }
 
@@ -251,9 +249,9 @@ impl Panel {
         let height = client.bottom - client.top;
 
         let section_width = width / self.sections.len().max(1) as i32;
-        for (index, (_, control)) in self.sections.iter().enumerate() {
-            // SAFETY: moving our own child controls.
-            unsafe {
+        // SAFETY: moving our own child controls.
+        unsafe {
+            for (index, (_, control)) in self.sections.iter().enumerate() {
                 let _ = MoveWindow(
                     *control,
                     index as i32 * section_width,
@@ -263,11 +261,8 @@ impl Panel {
                     true,
                 );
             }
-        }
 
-        let footer = STATUS_HEIGHT + ROW_HEIGHT + 6;
-        // SAFETY: as above.
-        unsafe {
+            let footer = STATUS_HEIGHT + ROW_HEIGHT + 6;
             let _ = MoveWindow(
                 self.list,
                 0,
@@ -276,30 +271,26 @@ impl Panel {
                 height - SECTION_HEIGHT - footer,
                 true,
             );
-            let _ = MoveWindow(
-                self.button_a,
-                8,
-                height - footer + 4,
-                84,
-                ROW_HEIGHT - 6,
-                true,
-            );
-            let _ = MoveWindow(
-                self.button_b,
-                100,
-                height - footer + 4,
-                84,
-                ROW_HEIGHT - 6,
-                true,
-            );
-            let _ = MoveWindow(
-                self.text,
-                192,
-                height - footer + 4,
-                width - 200,
-                ROW_HEIGHT - 6,
-                true,
-            );
+
+            let row = height - footer + 2;
+            let mut x = 8;
+            for button in &self.buttons {
+                if !is_visible(*button) {
+                    continue;
+                }
+                let _ = MoveWindow(*button, x, row, BUTTON_WIDTH, ROW_HEIGHT - 8, true);
+                x += BUTTON_WIDTH + 8;
+            }
+            if is_visible(self.text) {
+                let _ = MoveWindow(
+                    self.text,
+                    x,
+                    row,
+                    (width - x - 8).max(80),
+                    ROW_HEIGHT - 8,
+                    true,
+                );
+            }
             let _ = MoveWindow(
                 self.status,
                 8,
@@ -311,10 +302,40 @@ impl Panel {
         }
     }
 
-    fn refresh(&mut self, model: &mut impl PanelModel) {
+    /// Rebuild the list, buttons and (optionally) the text field.
+    fn refresh(&mut self, model: &mut impl PanelModel, reset_text: bool) {
+        self.refresh_rows(model);
+
+        let labels = model.buttons(self.section);
+        for (index, button) in self.buttons.iter().enumerate() {
+            match labels.get(index) {
+                Some(label) => {
+                    set_text(*button, label);
+                    show(*button, true);
+                }
+                None => show(*button, false),
+            }
+        }
+
+        let wants_text = model.needs_text(self.section);
+        show(self.text, wants_text);
+        if wants_text {
+            if reset_text {
+                set_text(self.text, "");
+            }
+            let hint = wide(model.text_hint(self.section));
+            // SAFETY: EM_SETCUEBANNER on our own edit control.
+            unsafe {
+                SendMessageW(self.text, 0x1501, WPARAM(1), LPARAM(hint.as_ptr() as isize));
+            }
+        }
+        self.layout();
+    }
+
+    fn refresh_rows(&mut self, model: &mut impl PanelModel) {
         // SAFETY: standard control messages on controls we own.
         unsafe {
-            SendMessageW(self.list, LB_RESETCONTENT, None, None);
+            SendMessageW(self.list, LB_RESETCONTENT, WPARAM(0), LPARAM(0));
             for row in model.rows(self.section) {
                 let row = wide(&row);
                 SendMessageW(
@@ -322,30 +343,6 @@ impl Panel {
                     LB_ADDSTRING,
                     WPARAM(0),
                     LPARAM(row.as_ptr() as isize),
-                );
-            }
-        }
-
-        let labels = model.buttons(self.section);
-        set_text(self.button_a, labels.first().copied().unwrap_or(""));
-        set_text(self.button_b, labels.get(1).copied().unwrap_or(""));
-
-        // SAFETY: showing/hiding our own controls.
-        unsafe {
-            let show = |control: HWND, visible: bool| {
-                let _ = ShowWindow(control, if visible { SW_SHOW } else { SW_HIDE });
-            };
-            show(self.button_a, !labels.is_empty());
-            show(self.button_b, labels.get(1).is_some());
-            show(self.text, model.needs_text(self.section));
-            if model.needs_text(self.section) {
-                set_text(self.text, "");
-                let hint = wide(model.text_hint(self.section));
-                let _ = SendMessageW(
-                    self.text,
-                    0x1501, // EM_SETCUEBANNER
-                    WPARAM(1),
-                    LPARAM(hint.as_ptr() as isize),
                 );
             }
         }
@@ -386,19 +383,28 @@ impl Panel {
         {
             self.section = index as usize;
             model.selected(self.section, None);
-            self.refresh(model);
-        } else if id == ID_BUTTON_A || id == ID_BUTTON_B {
-            let button = usize::from(id == ID_BUTTON_B);
+            self.refresh(model, true);
+        } else if let Some(button) = id
+            .checked_sub(ID_BUTTON)
+            .filter(|index| event == BN_CLICKED && (*index as usize) < MAX_BUTTONS)
+        {
             let selected = self.selected_index();
             let text = get_text(self.text);
-            let status = model.activate(self.section, button, selected, &text);
+            let status = model.activate(self.section, button as usize, selected, &text);
             set_text(self.status, &status);
-            self.refresh(model);
+            self.refresh(model, false);
+        } else if id == ID_TEXT && event == EN_CHANGE {
+            let text = get_text(self.text);
+            if std::env::var_os("ZED_PANEL_DEBUG").is_some() {
+                eprintln!("panel: text changed to {text:?}");
+            }
+            model.text_changed(self.section, &text);
+            self.refresh_rows(model);
         } else if id == ID_LIST && event == LBN_DBLCLK {
             let selected = self.selected_index();
             let status = model.activate(self.section, 0, selected, "");
             set_text(self.status, &status);
-            self.refresh(model);
+            self.refresh(model, false);
         } else if id == ID_LIST && event == LBN_SELCHANGE {
             model.selected(self.section, self.selected_index());
         }
@@ -411,12 +417,8 @@ impl Panel {
     }
 }
 
-/// Double-click in the list means "press the first button".
-const LBN_DBLCLK: u32 = 2;
-const LBN_SELCHANGE: u32 = 1;
-
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    use windows::Win32::UI::WindowsAndMessaging::WM_COMMAND;
+    use windows::Win32::UI::WindowsAndMessaging::{WM_COMMAND, WM_DESTROY, WM_SIZE};
 
     match msg {
         WM_COMMAND => {
@@ -425,21 +427,33 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             COMMANDS.with(|queue| queue.borrow_mut().push((id, event)));
             return LRESULT(0);
         }
-        windows::Win32::UI::WindowsAndMessaging::WM_SIZE => {
+        WM_SIZE => {
             RESIZE.set(true);
+            return LRESULT(0);
+        }
+        WM_DESTROY => {
+            // SAFETY: ends the panel's message loop.
+            unsafe { PostQuitMessage(0) };
             return LRESULT(0);
         }
         _ => {}
     }
 
-    if msg == windows::Win32::UI::WindowsAndMessaging::WM_DESTROY {
-        // SAFETY: ends the panel's message loop.
-        unsafe { PostQuitMessage(0) };
-        return LRESULT(0);
-    }
     // SAFETY: default handling for everything we do not own. The panel keeps no
     // state in the window, so this proc stays stateless.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+fn is_visible(control: HWND) -> bool {
+    // SAFETY: pure query on our own control.
+    unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(control).as_bool() }
+}
+
+fn show(control: HWND, visible: bool) {
+    // SAFETY: showing/hiding our own control.
+    unsafe {
+        let _ = ShowWindow(control, if visible { SW_SHOW } else { SW_HIDE });
+    }
 }
 
 fn wide(text: &str) -> Vec<u16> {

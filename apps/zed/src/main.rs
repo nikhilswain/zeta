@@ -477,6 +477,9 @@ struct PanelUi {
     rules: zed_urlcleaner::Rules,
     /// Rows of the Links section, in display order.
     link_rows: Vec<LinkRow>,
+    clipboard_query: String,
+    /// Indices into `history` that the current filter shows, newest first.
+    clipboard_rows: Vec<usize>,
     start_section: usize,
 }
 
@@ -504,10 +507,21 @@ impl PanelUi {
             history_path,
             rules,
             link_rows: Vec::new(),
+            clipboard_query: String::new(),
+            clipboard_rows: Vec::new(),
             start_section: 0,
         };
         panel.rebuild_links();
+        panel.rebuild_clipboard();
         panel
+    }
+
+    fn rebuild_clipboard(&mut self) {
+        self.clipboard_rows = self.history.matching(&self.clipboard_query);
+    }
+
+    fn selected_entry(&self, selected: Option<usize>) -> Option<usize> {
+        selected.and_then(|row| self.clipboard_rows.get(row).copied())
     }
 
     fn rebuild_links(&mut self) {
@@ -551,23 +565,25 @@ impl zed_win::PanelModel for PanelUi {
     fn rows(&self, section: usize) -> Vec<String> {
         match section {
             0 => self
-                .history
+                .clipboard_rows
                 .iter()
                 .take(200)
                 .enumerate()
-                .map(|(index, entry)| {
-                    let preview: String = entry
-                        .text
-                        .chars()
-                        .take(90)
-                        .collect::<String>()
-                        .replace(['\r', '\n'], " ");
-                    format!(
-                        "{}{}. {}",
-                        if entry.pinned { "* " } else { "" },
-                        index + 1,
-                        preview
-                    )
+                .filter_map(|(row, index)| {
+                    self.history.iter().nth(*index).map(|entry| {
+                        let preview: String = entry
+                            .text
+                            .chars()
+                            .take(90)
+                            .collect::<String>()
+                            .replace(['\r', '\n'], " ");
+                        format!(
+                            "{}{}. {}",
+                            if entry.pinned { "* " } else { "" },
+                            row + 1,
+                            preview
+                        )
+                    })
                 })
                 .collect(),
             1 => self
@@ -617,21 +633,21 @@ impl zed_win::PanelModel for PanelUi {
 
     fn buttons(&self, section: usize) -> Vec<&'static str> {
         match section {
-            0 => vec!["Copy", "Clear"],
+            0 => vec!["Copy", "Pin", "Delete", "Clear"],
             1 => vec!["Add", "Toggle"],
             _ => vec!["Change", "Reset"],
         }
     }
 
     fn needs_text(&self, section: usize) -> bool {
-        section == 1
+        section <= 1
     }
 
     fn text_hint(&self, section: usize) -> &'static str {
-        if section == 1 {
-            "name, or site|name"
-        } else {
-            ""
+        match section {
+            0 => "search",
+            1 => "name, or site|name",
+            _ => "",
         }
     }
 
@@ -644,17 +660,47 @@ impl zed_win::PanelModel for PanelUi {
     ) -> String {
         match section {
             0 if button == 0 => {
-                let Some(entry) = selected.and_then(|index| self.history.iter().nth(index)) else {
+                let Some(index) = self.selected_entry(selected) else {
                     return "select an entry first".to_string();
                 };
-                match zed_win::clipboard::write_text(&entry.text) {
+                let text = self
+                    .history
+                    .iter()
+                    .nth(index)
+                    .map(|entry| entry.text.clone())
+                    .unwrap_or_default();
+                match zed_win::clipboard::write_text(&text) {
                     Ok(()) => "copied".to_string(),
                     Err(err) => format!("cannot copy: {err}"),
                 }
             }
+            0 if button == 1 => {
+                let Some(index) = self.selected_entry(selected) else {
+                    return "select an entry first".to_string();
+                };
+                let pinned = self
+                    .history
+                    .iter()
+                    .nth(index)
+                    .is_some_and(|entry| entry.pinned);
+                self.history.set_pinned(index, !pinned);
+                let _ = self.history.save(&self.history_path);
+                self.rebuild_clipboard();
+                if pinned { "unpinned" } else { "pinned" }.to_string()
+            }
+            0 if button == 2 => {
+                let Some(index) = self.selected_entry(selected) else {
+                    return "select an entry first".to_string();
+                };
+                self.history.remove(index);
+                let _ = self.history.save(&self.history_path);
+                self.rebuild_clipboard();
+                "deleted".to_string()
+            }
             0 => {
                 self.history.clear();
                 let _ = self.history.save(&self.history_path);
+                self.rebuild_clipboard();
                 format!("{} kept", self.history.len())
             }
             1 if button == 0 => {
@@ -730,6 +776,13 @@ impl zed_win::PanelModel for PanelUi {
     }
 
     fn selected(&mut self, _section: usize, _index: Option<usize>) {}
+
+    fn text_changed(&mut self, section: usize, text: &str) {
+        if section == 0 {
+            self.clipboard_query = text.to_string();
+            self.rebuild_clipboard();
+        }
+    }
 }
 
 fn next_gap(current: f64) -> f64 {

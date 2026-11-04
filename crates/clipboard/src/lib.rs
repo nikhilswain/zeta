@@ -97,6 +97,38 @@ impl History {
         self.entries.retain(|entry| entry.pinned);
     }
 
+    /// Pin or unpin one entry. Returns true when it changed.
+    pub fn set_pinned(&mut self, index: usize, pinned: bool) -> bool {
+        match self.entries.get_mut(index) {
+            Some(entry) if entry.pinned != pinned => {
+                entry.pinned = pinned;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Drop one entry. Returns true when the index existed.
+    pub fn remove(&mut self, index: usize) -> bool {
+        if index < self.entries.len() {
+            self.entries.remove(index);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Indices of the entries whose text contains `query`, newest first.
+    pub fn matching(&self, query: &str) -> Vec<usize> {
+        let needle = query.trim().to_lowercase();
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| needle.is_empty() || entry.text.to_lowercase().contains(&needle))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
     /// Evict the oldest unpinned entries beyond capacity.
     fn trim(&mut self) {
         while self.entries.len() > self.capacity {
@@ -238,6 +270,24 @@ mod tests {
         assert_eq!(loaded.entries.len(), 1);
         assert_eq!(loaded.entries[0].at, 1);
         assert_eq!(loaded.capacity, 5000);
+    }
+
+    #[test]
+    fn pinning_deleting_and_searching() {
+        let mut history = history_with(&["apple", "banana", "apple pie"]);
+        // newest first: apple pie, banana, apple
+        assert!(history.set_pinned(1, true));
+        assert!(!history.set_pinned(1, true), "already pinned");
+        assert_eq!(history.entries[1].text, "banana");
+        assert!(history.entries[1].pinned);
+
+        assert_eq!(history.matching("apple"), vec![0, 2]);
+        assert_eq!(history.matching("BAN"), vec![1]);
+        assert_eq!(history.matching("  "), vec![0, 1, 2]);
+
+        assert!(history.remove(2));
+        assert!(!history.remove(9));
+        assert_eq!(history.len(), 2);
     }
 
     #[test]

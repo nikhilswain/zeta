@@ -37,6 +37,8 @@
 - 18:02 — Tray menu gains Show clipboard history (message box with the newest entries) until a real panel exists.
 - 18:18 — Native panel (Win32 controls, no UI framework): sections Clipboard, Links and Layout; list, text field, two buttons and a status line; opens from the tray menu or zed --ui [0|1|2].
 - 18:18 — Panel actions: copy an entry back to the clipboard, clear history, add or toggle a URL rule, cycle gaps/margin, toggle side-cycle and auto-clean, reset layout defaults. Every change is saved immediately.
+- 18:29 — Clipboard panel: search box filters entries as you type, plus Pin/Unpin, Delete one entry and Clear (pinned entries survive).
+- 18:29 — zed-clipboard: set_pinned, remove and matching (newest-first index search) with tests.
 
 ## Changed
 
@@ -54,6 +56,7 @@
 - 18:02 — Clipboard retries OpenClipboard for about a second because PowerToys Clipboard Manager holds it on every copy; a failed write now frees its global block instead of leaking it.
 - 18:18 — The tray spawns the panel with CREATE_NO_WINDOW and focuses an already-open one instead of stacking windows.
 - 18:18 — Fixed while testing the panel: WM_COMMAND is sent synchronously by controls, so handling it in the message loop never fired; the window proc now queues commands and the loop drains them.
+- 18:29 — Panel supports up to four buttons per section and notifies the model when the text field changes; the list refreshes without clearing what was typed.
 
 ## Decided
 
@@ -102,6 +105,8 @@
 - 18:02 — cargo xtask all: 99 tests, audit 44 files, exit 0.
 - 18:18 — Panel verified by screenshot for all three sections; a simulated Add click (WM_SETTEXT + WM_COMMAND) added a rule and updated the status line.
 - 18:18 — cargo xtask all: 103 tests, audit 45 files, exit 0.
+- 18:29 — Verified by simulated input: typing 'youtube' filtered 17 entries to 4, Pin marked the row and reported 'pinned', Delete removed the row and reported 'deleted'.
+- 18:29 — cargo xtask all: 104 tests, exit 0.
 
 ## Open
 
