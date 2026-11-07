@@ -10,8 +10,12 @@ description = "Thin, audited Win32 surface (tray, backdrops, execution state, ho
 zeta-scroll.workspace = true
 zeta-layout.workspace = true
 windows-core = "0.58"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 windows = { workspace = true, features = [
     "implement",
+    "Foundation",
+    "Media_Control",
+    "Storage_Streams",
     "Wdk_System_SystemServices",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

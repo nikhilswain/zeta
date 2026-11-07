@@ -5885,6 +5885,7 @@ version = "0.1.0"
 name = "zeta-win"
 version = "0.1.0"
 dependencies = [
+ "image",
  "windows 0.58.0",
  "windows-core 0.58.0",
  "zeta-layout",

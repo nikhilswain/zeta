@@ -56,6 +56,7 @@ USAGE:
                                save a PNG of each under <data>\\ui-smoke
     zeta --island-smoke        draw the island in each pose off-screen and save
                                a PNG of each under <data>\\ui-smoke
+    zeta --media-probe         print what is playing (title, app, art size)
     zeta --rules             list the cleaning rules (built-in and yours)
     zeta --rules-add TOKEN    add a name globally, or host|name for one site
     zeta --rules-disable TOKEN   switch a built-in name (or |utm_*) off
@@ -101,6 +102,26 @@ fn run() -> i32 {
         Some("--ui") => open_settings(args.get(1).map(String::as_str)),
         Some("--ui-smoke") => ui_smoke(),
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
+        Some("--media-probe") => match zeta_win::media::probe() {
+            Some(now) => {
+                out!(
+                    "{} - {} ({}) playing={} {}/{} ms art={}",
+                    now.title,
+                    now.artist,
+                    now.app,
+                    now.playing,
+                    now.position_ms,
+                    now.duration_ms,
+                    now.art
+                        .map_or("none".into(), |a| format!("{}x{}", a.width, a.height))
+                );
+                0
+            }
+            None => {
+                out!("nothing is playing");
+                0
+            }
+        },
         Some("--ui-probe") => probe::ui_probe(),
         Some("--rules") => rules_list(),
         Some("--rules-add") => rules_edit(args.get(1), RuleAction::Add),

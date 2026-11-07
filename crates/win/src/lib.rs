@@ -14,6 +14,7 @@ pub mod fluent;
 pub mod hotkeys;
 pub mod island;
 mod layout;
+pub mod media;
 mod monitors;
 pub mod scroll;
 mod sys;

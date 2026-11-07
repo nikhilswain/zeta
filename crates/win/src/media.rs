@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What is playing, from Windows' media controls (the ones behind the volume
+//! flyout), and play/pause/skip for it. A worker thread polls the current
+//! session; the UI reads the latest snapshot and sends commands.
+
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// Album art, decoded and scaled down for the island.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Art {
+    pub width: u32,
+    pub height: u32,
+    /// Straight (not premultiplied) RGBA.
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NowPlaying {
+    /// The playing app, readable ("Spotify", "Chrome").
+    pub app: String,
+    pub title: String,
+    pub artist: String,
+    pub playing: bool,
+    pub can_previous: bool,
+    pub can_next: bool,
+    /// Where playback was when sampled, and the track length; 0 when unknown.
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    pub art: Option<Art>,
+}
+
+impl NowPlaying {
+    fn same_track(&self, other: &NowPlaying) -> bool {
+        self.app == other.app && self.title == other.title && self.artist == other.artist
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    PlayPause,
+    Next,
+    Previous,
+}
+
+/// A readable app name from an app user model ID.
+pub fn app_label(id: &str) -> String {
+    let file = id.rsplit(['\\', '/']).next().unwrap_or(id);
+    let name = match file.split_once('!') {
+        // A Store app: "Publisher.Package_hash!App.Entry" -> "Entry".
+        Some((_, entry)) => entry.rsplit('.').next().unwrap_or(entry),
+        None => {
+            let lower = file.to_ascii_lowercase();
+            if lower.ends_with(".exe") {
+                &file[..file.len() - 4]
+            } else {
+                file
+            }
+        }
+    };
+    let mut chars = name.trim().chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => "Media".into(),
+    }
+}
+
+/// The latest snapshot, with a counter that moves on every change.
+type Latest = Arc<Mutex<(u64, Option<NowPlaying>)>>;
+
+/// The running media watcher; dropping it stops the thread.
+pub struct Media {
+    commands: Sender<Option<Command>>,
+    latest: Latest,
+}
+
+impl Media {
+    pub fn start() -> Media {
+        let (commands, inbox) = mpsc::channel();
+        let latest: Latest = Arc::new(Mutex::new((0, None)));
+        let shared = latest.clone();
+        let spawned = std::thread::Builder::new()
+            .name("zeta-media".into())
+            .spawn(move || watch(&inbox, &shared));
+        if let Err(err) = spawned {
+            eprintln!("media: cannot start: {err}");
+        }
+        Media { commands, latest }
+    }
+
+    /// The snapshot, when it changed since `seen`; with its new counter.
+    pub fn changed(&self, seen: u64) -> Option<(u64, Option<NowPlaying>)> {
+        let latest = self.latest.lock().ok()?;
+        (latest.0 != seen).then(|| latest.clone())
+    }
+
+    pub fn send(&self, command: Command) {
+        let _ = self.commands.send(Some(command));
+    }
+}
+
+impl Drop for Media {
+    fn drop(&mut self) {
+        let _ = self.commands.send(None);
+    }
+}
+
+const POLL: Duration = Duration::from_millis(400);
+
+fn watch(inbox: &Receiver<Option<Command>>, latest: &Latest) {
+    let mut reader = Reader::default();
+    loop {
+        let now = reader.read();
+        if let Ok(mut slot) = latest.lock()
+            && slot.1 != now
+        {
+            slot.0 += 1;
+            slot.1 = now;
+        }
+        match inbox.recv_timeout(POLL) {
+            Ok(Some(command)) => reader.run(command),
+            Ok(None) | Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+use windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSession as Session,
+    GlobalSystemMediaTransportControlsSessionManager as Manager,
+    GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
+};
+
+#[derive(Default)]
+struct Reader {
+    manager: Option<Manager>,
+    last: Option<NowPlaying>,
+}
+
+impl Reader {
+    fn session(&mut self) -> Option<Session> {
+        if self.manager.is_none() {
+            self.manager = Manager::RequestAsync().and_then(|op| op.get()).ok();
+        }
+        self.manager.as_ref()?.GetCurrentSession().ok()
+    }
+
+    fn read(&mut self) -> Option<NowPlaying> {
+        let session = self.session()?;
+        let mut now = snapshot(&session).ok()?;
+        // Art is fetched once per track.
+        match &self.last {
+            Some(last) if last.same_track(&now) && last.art.is_some() => now.art = last.art.clone(),
+            _ => now.art = art(&session),
+        }
+        self.last = Some(now.clone());
+        Some(now)
+    }
+
+    fn run(&mut self, command: Command) {
+        let Some(session) = self.session() else {
+            return;
+        };
+        let sent = match command {
+            Command::PlayPause => session.TryTogglePlayPauseAsync(),
+            Command::Next => session.TrySkipNextAsync(),
+            Command::Previous => session.TrySkipPreviousAsync(),
+        };
+        if let Err(err) = sent.and_then(|op| op.get()) {
+            eprintln!("media: {command:?} failed: {err}");
+        }
+    }
+}
+
+/// 100 ns ticks to milliseconds.
+fn ticks_ms(ticks: i64) -> u64 {
+    u64::try_from(ticks / 10_000).unwrap_or(0)
+}
+
+fn snapshot(session: &Session) -> windows::core::Result<NowPlaying> {
+    let props = session.TryGetMediaPropertiesAsync()?.get()?;
+    let info = session.GetPlaybackInfo()?;
+    let controls = info.Controls()?;
+    let timeline = session.GetTimelineProperties()?;
+    let playing = info.PlaybackStatus()? == Status::Playing;
+    let mut position = ticks_ms(timeline.Position()?.Duration);
+    let duration = ticks_ms(timeline.EndTime()?.Duration - timeline.StartTime()?.Duration);
+    // Apps report the position now and then; add the time since, while playing.
+    if playing && let Ok(updated) = timeline.LastUpdatedTime() {
+        let since = ticks_ms(now_ticks() - updated.UniversalTime);
+        if since < 24 * 3600 * 1000 {
+            position += since;
+        }
+    }
+    Ok(NowPlaying {
+        app: app_label(&session.SourceAppUserModelId()?.to_string()),
+        title: props.Title()?.to_string(),
+        artist: props.Artist()?.to_string(),
+        playing,
+        can_previous: controls.IsPreviousEnabled()?,
+        can_next: controls.IsNextEnabled()?,
+        position_ms: if duration > 0 {
+            position.min(duration)
+        } else {
+            position
+        },
+        duration_ms: duration,
+        art: None,
+    })
+}
+
+/// Now in Windows' DateTime ticks (100 ns since 1601).
+fn now_ticks() -> i64 {
+    const UNIX_TO_1601_SECS: i64 = 11_644_473_600;
+    let unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    (unix.as_secs() as i64 + UNIX_TO_1601_SECS) * 10_000_000 + i64::from(unix.subsec_nanos() / 100)
+}
+
+/// The track's cover, scaled to fit 128 px.
+fn art(session: &Session) -> Option<Art> {
+    use windows::Storage::Streams::DataReader;
+    const MAX_BYTES: u64 = 16 << 20;
+    let props = session.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
+    let stream = props.Thumbnail().ok()?.OpenReadAsync().ok()?.get().ok()?;
+    let size = stream.Size().ok()?;
+    if size == 0 || size > MAX_BYTES {
+        return None;
+    }
+    let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0).ok()?).ok()?;
+    reader.LoadAsync(size as u32).ok()?.get().ok()?;
+    let mut bytes = vec![0u8; size as usize];
+    reader.ReadBytes(&mut bytes).ok()?;
+    let picture = image::load_from_memory(&bytes)
+        .ok()?
+        .thumbnail(128, 128)
+        .to_rgba8();
+    Some(Art {
+        width: picture.width(),
+        height: picture.height(),
+        rgba: picture.into_raw(),
+    })
+}
+
+/// Print what is playing; a read-only check of this module on a real machine.
+pub fn probe() -> Option<NowPlaying> {
+    Reader::default().read()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_ids_read_as_app_names() {
+        assert_eq!(app_label("Spotify.exe"), "Spotify");
+        assert_eq!(app_label("chrome"), "Chrome");
+        assert_eq!(app_label("C:\\Program Files\\Arc\\Arc.exe"), "Arc");
+        assert_eq!(
+            app_label("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"),
+            "ZuneMusic"
+        );
+        assert_eq!(
+            app_label("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"),
+            "Spotify"
+        );
+        assert_eq!(app_label(""), "Media");
+    }
+}
