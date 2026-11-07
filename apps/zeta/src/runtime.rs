@@ -90,6 +90,7 @@ pub struct Runtime<S: Services = RealServices> {
     store: Store,
     settings: Settings,
     history: Option<History>,
+    shelf: Option<zeta_shelf::Shelf>,
     layout: Option<LayoutService>,
     scroll_failure: Option<String>,
     awake_failure: Option<String>,
@@ -122,6 +123,7 @@ impl<S: Services> Runtime<S> {
             store,
             settings: loaded.settings,
             history: None,
+            shelf: None,
             layout: None,
             scroll_failure: None,
             awake_failure: None,
@@ -173,6 +175,7 @@ impl<S: Services> Runtime<S> {
                 }
                 self.services.scroll_running()
             }
+            Feature::Notch => self.settings.island.enabled,
             _ => true,
         };
         if running {
@@ -236,6 +239,8 @@ impl<S: Services> Runtime<S> {
                 }
                 Feature::SmoothScroll => s.scroll.smooth,
                 Feature::LinearScroll => s.scroll.linear,
+                Feature::Notch => s.island != defaults.island,
+                Feature::Shelf => self.shelf_path().exists(),
                 _ => false,
             })
             .collect()
@@ -326,6 +331,27 @@ impl<S: Services> Runtime<S> {
             elog!("clipboard save failed: {err}");
         }
         self.notify();
+    }
+
+    pub fn shelf(&self) -> Option<&zeta_shelf::Shelf> {
+        self.shelf.as_ref()
+    }
+
+    /// Change the shelf; `edit` returns whether anything changed, and only
+    /// then is it saved and subscribers told.
+    pub fn shelf_edit(&mut self, edit: impl FnOnce(&mut zeta_shelf::Shelf) -> bool) -> bool {
+        let path = self.shelf_path();
+        let Some(shelf) = self.shelf.as_mut() else {
+            return false;
+        };
+        if !edit(shelf) {
+            return false;
+        }
+        if let Err(err) = shelf.save(&path) {
+            elog!("shelf save failed: {err}");
+        }
+        self.notify();
+        true
     }
 
     /// Pin, delete or clear from the Clipboard page. Copy needs the OS
@@ -439,6 +465,10 @@ impl<S: Services> Runtime<S> {
         self.store.root().join("clipboard.json")
     }
 
+    fn shelf_path(&self) -> PathBuf {
+        self.store.root().join("shelf.json")
+    }
+
     fn set_keep_awake(&mut self, on: bool) {
         let result = if on {
             let mode = if self.settings.keep_awake.include_display {
@@ -482,6 +512,14 @@ impl<S: Services> Runtime<S> {
         ) {
             (true, false) => self.history = Some(History::load(&self.history_path())),
             (false, true) => self.history = None,
+            _ => {}
+        }
+        match (
+            self.settings.is_installed(Feature::Shelf),
+            self.shelf.is_some(),
+        ) {
+            (true, false) => self.shelf = Some(zeta_shelf::Shelf::load(&self.shelf_path())),
+            (false, true) => self.shelf = None,
             _ => {}
         }
         self.layout = layout_service(&self.settings);
@@ -824,6 +862,32 @@ mod tests {
     fn texts(runtime: &Runtime<Fake>) -> Vec<String> {
         let history = runtime.history().expect("clipboard history is installed");
         history.iter().map(|entry| entry.text.clone()).collect()
+    }
+
+    #[test]
+    fn shelf_changes_are_saved_and_removal_drops_it() {
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(sandbox("shelf"), &state);
+        runtime.set_feature_installed(Feature::Shelf, true);
+        let added =
+            runtime.shelf_edit(|shelf| shelf.add_paths(&[PathBuf::from("shelf-a.png")], 5) > 0);
+        assert!(added);
+        assert_eq!(runtime.shelf().map(|s| s.items.len()), Some(1));
+        let saved = zeta_shelf::Shelf::load(&runtime.data_root().join("shelf.json"));
+        assert_eq!(saved.items.len(), 1);
+        runtime.set_feature_installed(Feature::Shelf, false);
+        assert!(runtime.shelf().is_none());
+        assert_eq!(runtime.settings_kept(), [Feature::Shelf]);
+    }
+
+    #[test]
+    fn the_island_reads_off_when_switched_off() {
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(sandbox("island"), &state);
+        runtime.set_feature_installed(Feature::Notch, true);
+        assert_eq!(runtime.status(Feature::Notch), FeatureStatus::Running);
+        runtime.update(|s| s.island.enabled = false);
+        assert_eq!(runtime.status(Feature::Notch), FeatureStatus::Off);
     }
 
     #[test]

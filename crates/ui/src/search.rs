@@ -51,7 +51,7 @@ pub fn default_index() -> Vec<SearchEntry> {
     for id in PageId::ALL {
         index.push(entry(Page::Feature(id), id.title(), None, &[]));
     }
-    let settings: [(PageId, &[&str]); 4] = [
+    let settings: [(PageId, &[&str]); 5] = [
         (
             PageId::KeepAwake,
             &["Keep display on", "Stop after", "Battery floor"],
@@ -78,6 +78,14 @@ pub fn default_index() -> Vec<SearchEntry> {
                 "Frames per notch",
                 "Horizontal modifier",
                 "Excluded apps",
+            ],
+        ),
+        (
+            PageId::Island,
+            &[
+                "Hide when an app is fullscreen",
+                "Clear shelf",
+                "Shake while dragging to open the shelf",
             ],
         ),
     ];

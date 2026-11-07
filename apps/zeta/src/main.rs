@@ -49,7 +49,8 @@ USAGE:
     zeta --scroll-probe [SECS]   log every wheel event the hook sees, then exit
     zeta --clean URL [--strip a,b]   strip tracking parameters from a link
     zeta --ui [PAGE]           open settings: home, features, general, keep-awake,
-                               window-layout, clipboard, clean-url or scrolling
+                               window-layout, clipboard, clean-url, scrolling
+                               or island
     zeta --ui-smoke            show every page for 400 ms without taking focus and
                                save a PNG of each under <data>\\ui-smoke
     zeta --rules              list the cleaning rules (built-in and yours)
@@ -1183,7 +1184,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 12] = [
+const SMOKE_PAGES: [&str; 14] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1196,6 +1197,8 @@ const SMOKE_PAGES: [&str; 12] = [
     "clipboard",
     "clean-url",
     "scrolling",
+    "dynamicIsland",
+    "island",
 ];
 
 /// `zeta --ui-smoke`: every settings page, shown without focus, saved as PNG.

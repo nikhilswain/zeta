@@ -16,6 +16,7 @@ use zeta_ui::pages::clean_url::{
     CleanUrlChange, CleanUrlView, link_picker, rule_groups, strip_chosen,
 };
 use zeta_ui::pages::clipboard::{ClipboardAction, Thumbnail, dib_thumbnail};
+use zeta_ui::pages::island::{IslandChange, IslandView};
 use zeta_ui::pages::keep_awake::{KeepAwakeChange, KeepAwakeView, remaining_text};
 use zeta_ui::pages::scrolling::{
     ScrollChange, ScrollView, add_excluded, join_excluded, master_state, parse_excluded,
@@ -445,6 +446,25 @@ impl UiHost {
             refresh(&ui, &runtime.borrow());
         });
 
+        let runtime = self.runtime.clone();
+        ui.on_island(move |change| {
+            let mut runtime = runtime.borrow_mut();
+            match change {
+                IslandChange::On(on) => runtime.update(|s| s.island.enabled = on),
+                IslandChange::HideFullscreen(on) => {
+                    runtime.update(|s| s.island.hide_fullscreen = on)
+                }
+                IslandChange::Shake(on) => runtime.update(|s| s.island.shake = on),
+                IslandChange::ClearShelf => {
+                    runtime.shelf_edit(|shelf| {
+                        let had = !shelf.items.is_empty();
+                        shelf.clear();
+                        had
+                    });
+                }
+            }
+        });
+
         let (weak, runtime, tray) = (Rc::downgrade(&ui), self.runtime.clone(), self.tray.clone());
         ui.on_scroll(move |change| {
             let Some(ui) = weak.upgrade() else { return };
@@ -538,10 +558,23 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_window_layout(&window_layout_view(runtime));
     ui.set_clean_url(&clean_url_view(runtime));
     ui.set_scroll(&scroll_view(runtime));
+    ui.set_island(&island_view(runtime));
     let images = runtime.clipboard_images_dir();
     ui.set_clipboard(runtime.history(), unix_now(), &|meta| {
         thumbnail(&images, meta.hash, &meta.file)
     });
+}
+
+fn island_view(runtime: &Runtime) -> IslandView {
+    let settings = runtime.settings();
+    IslandView {
+        island_installed: settings.is_installed(Feature::Notch),
+        on: settings.island.enabled,
+        hide_fullscreen: settings.island.hide_fullscreen,
+        shelf_installed: settings.is_installed(Feature::Shelf),
+        shelf_count: runtime.shelf().map_or(0, |shelf| shelf.items.len()),
+        shake: settings.island.shake,
+    }
 }
 
 fn scroll_view(runtime: &Runtime) -> ScrollView {
@@ -797,6 +830,25 @@ impl StatusSource for Runtime {
                 "Cleans links as you copy them".into()
             }
             PageId::CleanUrl => "Cleans the copied link when you press the shortcut".into(),
+            PageId::Island => {
+                let shelf = match self.shelf().map(|shelf| shelf.items.len()) {
+                    Some(1) => "1 item on the shelf".to_string(),
+                    Some(n) => format!("{n} items on the shelf"),
+                    None => String::new(),
+                };
+                let island = if !settings.is_installed(Feature::Notch) {
+                    ""
+                } else if settings.island.enabled {
+                    "At the top of the screen"
+                } else {
+                    "Island off"
+                };
+                match (island.is_empty(), shelf.is_empty()) {
+                    (false, false) => format!("{island} · {shelf}"),
+                    (true, _) => shelf,
+                    (_, true) => island.to_string(),
+                }
+            }
             PageId::Scrolling if !settings.scroll.enabled => "Off".into(),
             PageId::Scrolling => {
                 let direction = if settings.scroll.invert_vertical {

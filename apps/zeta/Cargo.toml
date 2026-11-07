@@ -16,6 +16,7 @@ zeta-core.workspace = true
 zeta-layout.workspace = true
 zeta-scroll.workspace = true
 zeta-settings.workspace = true
+zeta-shelf.workspace = true
 zeta-ui.workspace = true
 zeta-urlcleaner.workspace = true
 zeta-win.workspace = true

@@ -51,15 +51,17 @@ pub enum PageId {
     Clipboard,
     CleanUrl,
     Scrolling,
+    Island,
 }
 
 impl PageId {
-    pub const ALL: [PageId; 5] = [
+    pub const ALL: [PageId; 6] = [
         PageId::KeepAwake,
         PageId::WindowLayout,
         PageId::Clipboard,
         PageId::CleanUrl,
         PageId::Scrolling,
+        PageId::Island,
     ];
 
     pub fn key(self) -> &'static str {
@@ -69,6 +71,7 @@ impl PageId {
             PageId::Clipboard => "clipboard",
             PageId::CleanUrl => "clean-url",
             PageId::Scrolling => "scrolling",
+            PageId::Island => "island",
         }
     }
 
@@ -79,6 +82,7 @@ impl PageId {
             PageId::Clipboard => "Clipboard history",
             PageId::CleanUrl => "Clean URLs",
             PageId::Scrolling => "Scrolling",
+            PageId::Island => "Island",
         }
     }
 
@@ -90,6 +94,7 @@ impl PageId {
             PageId::Clipboard => Feature::ClipboardHistory,
             PageId::CleanUrl => Feature::UrlCleaner,
             PageId::Scrolling => Feature::ScrollInverter,
+            PageId::Island => Feature::Notch,
         }
     }
 }
@@ -105,6 +110,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         | Feature::ScrollHorizontal
         | Feature::SmoothScroll
         | Feature::LinearScroll => Some(PageId::Scrolling),
+        Feature::Notch | Feature::Shelf => Some(PageId::Island),
         _ => None,
     }
 }
@@ -152,6 +158,17 @@ pub fn breadcrumb(p: &Page) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn island_and_shelf_share_the_island_page() {
+        assert_eq!(page_id(Feature::Notch), Some(PageId::Island));
+        assert_eq!(page_id(Feature::Shelf), Some(PageId::Island));
+        assert_eq!(group_of(PageId::Island), FeatureGroup::DynamicIsland);
+        assert_eq!(
+            Page::from_key("island"),
+            Some(Page::Feature(PageId::Island))
+        );
+    }
 
     #[test]
     fn scroll_features_share_page() {

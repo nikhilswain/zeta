@@ -14,6 +14,7 @@ use crate::nav::{self, Page, PageId};
 use crate::notes::{NOTES, parse_notes};
 use crate::pages::clean_url::{CleanUrlChange, CleanUrlView, LinkPicker, RuleGroupView};
 use crate::pages::clipboard::{ClipRow, ClipboardAction, Thumbnail, clipboard_rows};
+use crate::pages::island::{IslandChange, IslandView, shelf_status};
 use crate::pages::keep_awake::{
     KeepAwakeChange, KeepAwakeView, battery_floor_at, battery_floor_options, duration_at,
     duration_options,
@@ -27,7 +28,7 @@ use crate::pages::window_layout::{
 use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
     Awake, CleanUrl, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features,
-    General, Home, HomeCardData, Motion, Nav, NavEntry, PickerParamData, ReleaseData,
+    General, Home, HomeCardData, Motion, Nav, NavEntry, Notch, PickerParamData, ReleaseData,
     RuleGroupData, RuleRowData, SearchRow, SettingsWindow, ShortcutData, Wheel, WindowLayout,
 };
 
@@ -628,6 +629,30 @@ impl SettingsUi {
         self.state.borrow_mut().scroll = view.clone();
     }
 
+    pub fn set_island(&self, view: &IslandView) {
+        let notch = self.window.global::<Notch>();
+        notch.set_island_installed(view.island_installed);
+        notch.set_on(view.on);
+        notch.set_hide_fullscreen(view.hide_fullscreen);
+        notch.set_shelf_installed(view.shelf_installed);
+        notch.set_shelf_status(shelf_status(view.shelf_count).into());
+        notch.set_shelf_empty(view.shelf_count == 0);
+        notch.set_shake(view.shake);
+    }
+
+    pub fn on_island(&self, f: impl Fn(IslandChange) + 'static) {
+        let f = Rc::new(f);
+        let notch = self.window.global::<Notch>();
+        let send = |make: fn(bool) -> IslandChange| {
+            let f = f.clone();
+            move |on: bool| f(make(on))
+        };
+        notch.on_on_toggled(send(IslandChange::On));
+        notch.on_hide_fullscreen_toggled(send(IslandChange::HideFullscreen));
+        notch.on_shake_toggled(send(IslandChange::Shake));
+        notch.on_clear_shelf(move || f(IslandChange::ClearShelf));
+    }
+
     /// Message under the add-app box; an empty `error` also clears the box.
     pub fn set_app_error(&self, error: &str) {
         let wheel = self.window.global::<Wheel>();
@@ -945,12 +970,49 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Clipboard => "\u{E77F}",
         PageId::CleanUrl => "\u{E71B}",
         PageId::Scrolling => "\u{E962}",
+        PageId::Island => "\u{E8BD}",
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_island_page_shows_its_parts_and_reports_changes() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = SettingsUi::new().expect("window");
+        ui.set_island(&IslandView {
+            island_installed: true,
+            on: true,
+            hide_fullscreen: false,
+            shelf_installed: true,
+            shelf_count: 2,
+            shake: true,
+        });
+        let notch = ui.window.global::<Notch>();
+        assert!(notch.get_island_installed() && notch.get_on());
+        assert!(!notch.get_hide_fullscreen());
+        assert_eq!(notch.get_shelf_status(), "2 items on the shelf");
+        assert!(!notch.get_shelf_empty());
+
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let log = seen.clone();
+        ui.on_island(move |change| log.borrow_mut().push(change));
+        notch.invoke_on_toggled(false);
+        notch.invoke_hide_fullscreen_toggled(true);
+        notch.invoke_shake_toggled(false);
+        notch.invoke_clear_shelf();
+        assert_eq!(
+            *seen.borrow(),
+            [
+                IslandChange::On(false),
+                IslandChange::HideFullscreen(true),
+                IslandChange::Shake(false),
+                IslandChange::ClearShelf,
+            ]
+        );
+    }
 
     #[test]
     fn an_unchanged_refresh_keeps_the_models() {

@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 2;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 8] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 10] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -34,6 +34,8 @@ pub const IMPLEMENTED_FEATURES: [Feature; 8] = [
     Feature::ScrollHorizontal,
     Feature::SmoothScroll,
     Feature::LinearScroll,
+    Feature::Shelf,
+    Feature::Notch,
 ];
 
 /// The whole persisted state.
@@ -49,10 +51,33 @@ pub struct Settings {
     pub window_layout: WindowLayoutSettings,
     pub url_cleaner: UrlCleanerSettings,
     pub scroll: ScrollSettings,
+    pub island: IslandSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
     pub appearance: Appearance,
+}
+
+/// The island and its shelf.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IslandSettings {
+    /// Show the island at the top of the screen.
+    pub enabled: bool,
+    /// Hide it while an app fills the monitor (games, video).
+    pub hide_fullscreen: bool,
+    /// Shaking the mouse during a drag opens the shelf at the cursor.
+    pub shake: bool,
+}
+
+impl Default for IslandSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            hide_fullscreen: true,
+            shake: true,
+        }
+    }
 }
 
 /// App theme. `System` follows Windows' "Choose your app mode".
@@ -205,6 +230,7 @@ impl Default for Settings {
             window_layout: WindowLayoutSettings::default(),
             url_cleaner: UrlCleanerSettings::default(),
             scroll: ScrollSettings::default(),
+            island: IslandSettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
         }
@@ -381,6 +407,18 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_island_is_on_and_hides_for_fullscreen_by_default() {
+        let settings = Settings::default();
+        assert!(settings.is_installed(Feature::Notch));
+        assert!(settings.is_installed(Feature::Shelf));
+        assert!(settings.island.enabled);
+        assert!(settings.island.hide_fullscreen);
+        assert!(settings.island.shake);
+        let old: Settings = serde_json::from_str("{\"schema_version\":2}").unwrap();
+        assert_eq!(old.island, IslandSettings::default());
+    }
 
     #[test]
     fn defaults_install_only_features_with_a_windows_runtime() {

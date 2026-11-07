@@ -1,0 +1,77 @@
+// Island: the liquid shelf at the top of the screen.
+
+import { Button, Palette } from "std-widgets.slint";
+import { SettingCard, CardGroup, OnOffSwitch } from "../controls.slint";
+
+export global Notch {
+    in property <bool> island-installed;
+    in-out property <bool> on;
+    in-out property <bool> hide-fullscreen;
+    in property <bool> shelf-installed;
+    in property <string> shelf-status;
+    in property <bool> shelf-empty;
+    in-out property <bool> shake;
+    callback on-toggled(bool);
+    callback hide-fullscreen-toggled(bool);
+    callback shake-toggled(bool);
+    callback clear-shelf();
+}
+
+component Heading inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Palette.foreground;
+}
+
+export component IslandPage inherits VerticalLayout {
+    spacing: 4px;
+
+    if Notch.island-installed: CardGroup {
+        SettingCard {
+            icon: "\u{E8BD}";
+            title: "Island";
+            description: "A liquid shelf at the top of the screen; hover it or drag files onto it";
+            OnOffSwitch {
+                checked <=> Notch.on;
+                label: "Island";
+                toggled(on) => { Notch.on-toggled(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Hide when an app is fullscreen";
+            description: "Keeps it out of games and videos";
+            OnOffSwitch {
+                checked <=> Notch.hide-fullscreen;
+                label: "Hide when an app is fullscreen";
+                toggled(on) => { Notch.hide-fullscreen-toggled(on); }
+            }
+        }
+    }
+
+    if Notch.shelf-installed: VerticalLayout {
+        spacing: 4px;
+        Rectangle { height: 12px; }
+        Heading { text: "Shelf"; }
+        Rectangle { height: 4px; }
+        SettingCard {
+            icon: "\u{E7B8}";
+            title: "Shelf";
+            description: Notch.shelf-status;
+            Button {
+                text: "Clear";
+                enabled: !Notch.shelf-empty;
+                clicked => { Notch.clear-shelf(); }
+            }
+        }
+        SettingCard {
+            title: "Shake while dragging to open the shelf";
+            description: "The shelf pops up at the pointer, so you don't have to reach the top";
+            OnOffSwitch {
+                checked <=> Notch.shake;
+                label: "Shake while dragging to open the shelf";
+                toggled(on) => { Notch.shake-toggled(on); }
+            }
+        }
+    }
+}

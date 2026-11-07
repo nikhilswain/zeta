@@ -5820,6 +5820,7 @@ dependencies = [
  "zeta-layout",
  "zeta-scroll",
  "zeta-settings",
+ "zeta-shelf",
  "zeta-ui",
  "zeta-urlcleaner",
  "zeta-win",
