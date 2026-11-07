@@ -49,6 +49,16 @@ struct State {
     picker: Option<LinkPicker>,
     picker_strip: Vec<bool>,
     scroll: ScrollView,
+    /// What each setter last put on screen; an equal refresh is skipped so
+    /// models are not replaced under focus or an open list.
+    shown_installed: Option<Vec<Feature>>,
+    shown_home: Option<Vec<HomeCard>>,
+    shown_awake: bool,
+    shown_layout: bool,
+    shown_scroll: bool,
+    /// Set only during a periodic refresh: after a user's own change the page
+    /// is always rewritten, so a refused click never stays on screen.
+    reuse: bool,
     index: Vec<SearchEntry>,
     hits: Vec<SearchHit>,
     on_navigate: Option<Rc<dyn Fn(Page)>>,
@@ -189,18 +199,40 @@ impl SettingsUi {
     }
 
     pub fn set_installed(&self, installed: &[Feature]) {
-        self.state.borrow_mut().installed = installed.to_vec();
-        refresh_features(&self.window, &self.state.borrow());
-        self.window
-            .global::<Nav>()
-            .set_entries(model(sidebar_entries(installed)));
+        let unchanged = {
+            let state = self.state.borrow();
+            state.reuse && state.shown_installed.as_deref() == Some(installed)
+        };
+        if !unchanged {
+            {
+                let mut state = self.state.borrow_mut();
+                state.installed = installed.to_vec();
+                state.shown_installed = Some(installed.to_vec());
+            }
+            refresh_features(&self.window, &self.state.borrow());
+            self.window
+                .global::<Nav>()
+                .set_entries(model(sidebar_entries(installed)));
+        }
         let current = Page::from_key(&self.window.global::<Nav>().get_current());
         if !current.is_some_and(|page| page_visible(&page, installed)) {
             self.set_page(Page::Home);
         }
     }
 
+    /// For the periodic refresh: inside `f`, views equal to what is already
+    /// shown leave their models alone (keeps focus and open lists).
+    pub fn refresh_unchanged(&self, f: impl FnOnce()) {
+        self.state.borrow_mut().reuse = true;
+        f();
+        self.state.borrow_mut().reuse = false;
+    }
+
     pub fn set_home(&self, cards: &[HomeCard]) {
+        if self.state.borrow().reuse && self.state.borrow().shown_home.as_deref() == Some(cards) {
+            return;
+        }
+        self.state.borrow_mut().shown_home = Some(cards.to_vec());
         let rows = cards
             .iter()
             .map(|card| HomeCardData {
@@ -223,6 +255,13 @@ impl SettingsUi {
     }
 
     pub fn set_keep_awake(&self, view: &KeepAwakeView) {
+        {
+            let mut state = self.state.borrow_mut();
+            if state.reuse && state.shown_awake && state.awake == *view {
+                return;
+            }
+            state.shown_awake = true;
+        }
         let awake = self.window.global::<Awake>();
         awake.set_on(view.on);
         awake.set_status(view.status.as_str().into());
@@ -271,6 +310,13 @@ impl SettingsUi {
     }
 
     pub fn set_window_layout(&self, view: &WindowLayoutView) {
+        {
+            let mut state = self.state.borrow_mut();
+            if state.reuse && state.shown_layout && state.layout == *view {
+                return;
+            }
+            state.shown_layout = true;
+        }
         let layout = self.window.global::<WindowLayout>();
         let (labels, index) = gap_options(view.window_gap);
         layout.set_window_gaps(model(labels.into_iter().map(Into::into).collect()));
@@ -546,6 +592,13 @@ impl SettingsUi {
     }
 
     pub fn set_scroll(&self, view: &ScrollView) {
+        {
+            let mut state = self.state.borrow_mut();
+            if state.reuse && state.shown_scroll && state.scroll == *view {
+                return;
+            }
+            state.shown_scroll = true;
+        }
         let wheel = self.window.global::<Wheel>();
         wheel.set_on(view.on);
         wheel.set_status(view.status.as_str().into());
@@ -897,6 +950,59 @@ pub fn page_icon(page: PageId) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unchanged_refresh_keeps_the_models() {
+        // Replacing a model every 2 s tick drops keyboard focus and closes open lists.
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = SettingsUi::new().expect("window");
+        let installed = [Feature::KeepAwake, Feature::ScrollInverter];
+        let awake = KeepAwakeView::default();
+        let layout = WindowLayoutView::default();
+        let scroll = ScrollView::default();
+        ui.set_installed(&installed);
+        ui.set_home(&[]);
+        ui.set_keep_awake(&awake);
+        ui.set_window_layout(&layout);
+        ui.set_scroll(&scroll);
+        let before = (
+            ui.window.global::<Nav>().get_entries(),
+            ui.window.global::<Home>().get_cards(),
+            ui.window.global::<Awake>().get_durations(),
+            ui.window.global::<WindowLayout>().get_shortcuts(),
+            ui.window.global::<Wheel>().get_modifiers(),
+        );
+        ui.refresh_unchanged(|| {
+            ui.set_installed(&installed);
+            ui.set_home(&[]);
+            ui.set_keep_awake(&awake);
+            ui.set_window_layout(&layout);
+            ui.set_scroll(&scroll);
+        });
+        assert!(
+            before.0 == ui.window.global::<Nav>().get_entries(),
+            "sidebar"
+        );
+        assert!(before.1 == ui.window.global::<Home>().get_cards(), "home");
+        assert!(
+            before.2 == ui.window.global::<Awake>().get_durations(),
+            "keep awake"
+        );
+        assert!(
+            before.3 == ui.window.global::<WindowLayout>().get_shortcuts(),
+            "layout"
+        );
+        assert!(
+            before.4 == ui.window.global::<Wheel>().get_modifiers(),
+            "scrolling"
+        );
+        // Outside the periodic refresh (after the user's own change) it rewrites.
+        ui.set_keep_awake(&awake);
+        assert!(
+            before.2 != ui.window.global::<Awake>().get_durations(),
+            "rewritten"
+        );
+    }
 
     #[test]
     fn sidebar_lists_visible_groups() {

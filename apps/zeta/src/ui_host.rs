@@ -18,7 +18,8 @@ use zeta_ui::pages::clean_url::{
 use zeta_ui::pages::clipboard::{ClipboardAction, Thumbnail, dib_thumbnail};
 use zeta_ui::pages::keep_awake::{KeepAwakeChange, KeepAwakeView, remaining_text};
 use zeta_ui::pages::scrolling::{
-    ScrollChange, ScrollView, add_excluded, join_excluded, parse_excluded, scroll_sections,
+    ScrollChange, ScrollView, add_excluded, join_excluded, master_state, parse_excluded,
+    scroll_sections,
 };
 use zeta_ui::pages::window_layout::{WindowLayoutChange, WindowLayoutView, shortcut_rows};
 use zeta_ui::slint;
@@ -46,6 +47,9 @@ pub struct UiHost {
     /// When the flyout last closed by losing focus: a click on the tray icon
     /// closes it that way first, and must not reopen it.
     flyout_closed: Rc<Cell<Option<Instant>>>,
+    /// Focus loss closes the flyout only once it has been brought forward;
+    /// a blur while it is still being shown is not the user clicking away.
+    flyout_armed: Rc<Cell<bool>>,
     /// `--ui-smoke`: show off-screen and never take focus.
     quiet: bool,
 }
@@ -59,6 +63,7 @@ impl UiHost {
             look: Rc::default(),
             flyout: None,
             flyout_closed: Rc::default(),
+            flyout_armed: Rc::default(),
             quiet: false,
         }
     }
@@ -134,16 +139,18 @@ impl UiHost {
         fill_flyout(&flyout, &self.runtime.borrow());
         let dark = is_dark(self.runtime.borrow().settings().appearance);
         flyout.set_look(true, dark);
+        self.flyout_armed.set(false);
         if let Err(err) = flyout.window().show() {
             elog!("flyout failed: {err}");
             return;
         }
         // Styles, backdrop and position need the native window, which exists
         // once the event loop has run the show.
-        let (weak, runtime, tray) = (
+        let (weak, runtime, tray, armed) = (
             Rc::downgrade(&flyout),
             self.runtime.clone(),
             self.tray.clone(),
+            self.flyout_armed.clone(),
         );
         slint::Timer::single_shot(Duration::ZERO, move || {
             let Some(flyout) = weak.upgrade() else { return };
@@ -165,6 +172,13 @@ impl UiHost {
             flyout.set_look(applied.is_ok() && backdrop != Backdrop::Opaque, dark);
             place_flyout(&flyout, &tray.borrow());
             fluent::bring_forward(hwnd);
+            armed.set(true);
+            // A style change shows nothing until the next frame is asked for,
+            // and winit may rewrite the styles once it has drawn.
+            flyout.window().request_redraw();
+            slint::Timer::single_shot(Duration::from_millis(50), move || {
+                fluent::make_popup(hwnd);
+            });
         });
     }
 
@@ -176,10 +190,10 @@ impl UiHost {
                 return None;
             }
         };
-        let closed = self.flyout_closed.clone();
+        let (closed, armed) = (self.flyout_closed.clone(), self.flyout_armed.clone());
         flyout.window().on_winit_window_event(move |window, event| {
             use zeta_ui::slint::winit_030::{EventResult, winit::event::WindowEvent};
-            if matches!(event, WindowEvent::Focused(false)) && window.is_visible() {
+            if matches!(event, WindowEvent::Focused(false)) && armed.get() && window.is_visible() {
                 closed.set(Some(Instant::now()));
                 let _ = window.hide();
             }
@@ -248,7 +262,7 @@ impl UiHost {
         if !ui.window().is_visible() {
             return;
         }
-        refresh(ui, &self.runtime.borrow());
+        ui.refresh_unchanged(|| refresh(ui, &self.runtime.borrow()));
         let appearance = self.runtime.borrow().settings().appearance;
         apply_look(ui, &self.look, appearance, false);
     }
@@ -548,13 +562,15 @@ fn scroll_view(runtime: &Runtime) -> ScrollView {
             _ => None,
         })
     });
+    let (on, status, failed) = master_state(
+        scroll.enabled,
+        failure.as_deref(),
+        &runtime.summary(PageId::Scrolling),
+    );
     ScrollView {
-        on: scroll.enabled,
-        status: match &failure {
-            Some(reason) => format!("Couldn't change the mouse wheel: {reason}"),
-            None => runtime.summary(PageId::Scrolling),
-        },
-        failed: failure.is_some(),
+        on,
+        status,
+        failed,
         sections,
         invert_vertical: scroll.invert_vertical,
         invert_horizontal: scroll.invert_horizontal,

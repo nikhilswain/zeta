@@ -62,6 +62,9 @@ fn read_format(format: u32) -> Option<Vec<u8>> {
 
 /// The picture on the clipboard, if there is one.
 pub fn read_image() -> Option<ClipboardImage> {
+    if viewer_ignored() {
+        return None;
+    }
     open()?;
     // SAFETY: reading formats while the clipboard is open; closed below.
     let (dib, png) = unsafe {
@@ -129,11 +132,34 @@ unsafe fn copy_block(bytes: &[u8]) -> Result<HGLOBAL> {
     }
 }
 
-/// True when the clipboard is marked as not-for-history by its owner.
+/// True when the clipboard's owner (a password manager, say) asked clipboard
+/// tools not to keep this copy.
 pub fn viewer_ignored() -> bool {
-    // SAFETY: registering a standard format name is a pure lookup.
-    let format = unsafe { RegisterClipboardFormatW(windows::core::w!("Clipboard Viewer Ignore")) };
-    format != 0 && unsafe { IsClipboardFormatAvailable(format) }.is_ok()
+    let present = |name: windows::core::PCWSTR| {
+        // SAFETY: registering a standard format name is a pure lookup.
+        let format = unsafe { RegisterClipboardFormatW(name) };
+        (format != 0 && unsafe { IsClipboardFormatAvailable(format) }.is_ok()).then_some(format)
+    };
+    let ignore = present(windows::core::w!("Clipboard Viewer Ignore")).is_some();
+    let exclude = present(windows::core::w!(
+        "ExcludeClipboardContentFromMonitorProcessing"
+    ))
+    .is_some();
+    let can_include =
+        present(windows::core::w!("CanIncludeInClipboardHistory")).and_then(|format| {
+            open()?;
+            let bytes = read_format(format);
+            // SAFETY: pairs the successful open above.
+            let _ = unsafe { CloseClipboard() };
+            bytes
+        });
+    private_copy(ignore, exclude, can_include.as_deref())
+}
+
+/// The standard "do not record" markers: two flag formats, and
+/// `CanIncludeInClipboardHistory` holding a DWORD 0.
+fn private_copy(ignore: bool, exclude: bool, can_include: Option<&[u8]>) -> bool {
+    ignore || exclude || can_include.is_some_and(|bytes| bytes.get(..4) == Some(&[0, 0, 0, 0]))
 }
 
 /// Another application can hold the clipboard briefly — a clipboard manager such
@@ -237,6 +263,21 @@ pub fn sequence() -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn copies_marked_private_are_not_recorded() {
+        assert!(!private_copy(false, false, None));
+        assert!(private_copy(true, false, None), "Clipboard Viewer Ignore");
+        assert!(
+            private_copy(false, true, None),
+            "ExcludeClipboardContentFromMonitorProcessing"
+        );
+        assert!(
+            private_copy(false, false, Some(&[0, 0, 0, 0])),
+            "CanIncludeInClipboardHistory = 0"
+        );
+        assert!(!private_copy(false, false, Some(&[1, 0, 0, 0])));
+    }
+
     use super::*;
     use std::sync::Mutex;
 
@@ -269,6 +310,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "writes the system clipboard; run with --ignored when nobody is using it"]
     fn text_round_trips_through_the_clipboard() {
         let _guard = exclusive();
         write_when_free("Zeta clipboard test");
@@ -276,6 +318,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "writes the system clipboard; run with --ignored when nobody is using it"]
     fn unicode_survives_the_round_trip() {
         let _guard = exclusive();
         let sample = "Zeta — ünïcode ✓ 日本語";
@@ -298,6 +341,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "writes the system clipboard; run with --ignored when nobody is using it"]
     fn an_image_round_trips_with_its_size() {
         let _guard = exclusive();
         let dib = test_dib();
@@ -330,6 +374,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "writes the system clipboard; run with --ignored when nobody is using it"]
     fn sequence_number_moves_when_content_changes() {
         let _guard = exclusive();
         write_when_free("one");

@@ -130,8 +130,32 @@ pub fn add_excluded(list: &mut Vec<String>, entry: &str) -> bool {
     true
 }
 
+/// The master switch and its line: On only while the hook really runs, and a
+/// refused hook says why instead of the usual summary.
+pub fn master_state(enabled: bool, failure: Option<&str>, summary: &str) -> (bool, String, bool) {
+    match failure {
+        Some(reason) => (
+            false,
+            format!("Couldn't change the mouse wheel: {reason}"),
+            true,
+        ),
+        None => (enabled, summary.to_string(), false),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_refused_hook_reads_off_with_its_reason() {
+        let (on, status, failed) = master_state(true, Some("hook refused"), "Mouse wheel reversed");
+        assert!(!on, "the switch must not claim the hook is running");
+        assert!(failed);
+        assert_eq!(status, "Couldn't change the mouse wheel: hook refused");
+        let (on, status, failed) = master_state(true, None, "Mouse wheel reversed");
+        assert!(on && !failed);
+        assert_eq!(status, "Mouse wheel reversed");
+    }
+
     use super::*;
 
     #[test]

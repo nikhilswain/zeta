@@ -199,6 +199,16 @@ impl Tray {
         }
     }
 
+    /// Take the icon out of the notification area now (on Quit), rather than
+    /// whenever the last owner lets go of the tray.
+    pub fn remove_icon(&mut self) {
+        if self.nid.cbSize != 0 {
+            // SAFETY: deleting our own icon with the data it was added with.
+            let _ = unsafe { Shell_NotifyIconW(NIM_DELETE, &self.nid) };
+            self.nid.cbSize = 0;
+        }
+    }
+
     /// Queue an event as if the tray had raised it (the flyout's gear uses
     /// this to open settings); the waker defers handling to the next turn.
     pub fn queue(&mut self, event: TrayEvent) {
@@ -313,11 +323,9 @@ impl Tray {
 
 impl Drop for Tray {
     fn drop(&mut self) {
-        // SAFETY: removing our own icon, then our own window and class.
+        self.remove_icon();
+        // SAFETY: our own window and class.
         unsafe {
-            if self.nid.cbSize != 0 {
-                let _ = Shell_NotifyIconW(NIM_DELETE, &self.nid);
-            }
             if self.listening_to_clipboard {
                 crate::clipboard::stop_listening(self.hwnd);
             }
@@ -480,6 +488,24 @@ fn show_menu(hwnd: HWND, state: &mut TrayState) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn removing_the_icon_deletes_it_from_the_shell() {
+        use windows::Win32::UI::Shell::NIM_MODIFY;
+        let mut tray = Tray::with_clipboard("Zeta test", false).expect("tray icon");
+        let nid = tray.nid;
+        // SAFETY: NIM_MODIFY with an unchanged copy of our own icon's data.
+        assert!(
+            unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) }.as_bool(),
+            "icon exists"
+        );
+        tray.remove_icon();
+        // SAFETY: as above; fails once the shell no longer knows the icon.
+        assert!(
+            !unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) }.as_bool(),
+            "icon gone"
+        );
+    }
+
     use super::*;
 
     #[test]

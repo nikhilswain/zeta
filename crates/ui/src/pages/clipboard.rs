@@ -103,11 +103,17 @@ pub fn dib_thumbnail(dib: &[u8], max_w: u32, max_h: u32) -> Option<Thumbnail> {
     } else {
         0
     };
-    let start = header + masks + palette * 4;
     let (w, h) = (width as usize, height.unsigned_abs() as usize);
     let pixel = usize::from(bits / 8);
-    let stride = (w * usize::from(bits)).div_ceil(32) * 4;
-    if dib.len() < start + stride * h {
+    // Header values come from whatever app owns the clipboard: no overflow.
+    let start = header
+        .checked_add(masks)?
+        .checked_add(palette.checked_mul(4)?)?;
+    let stride = w
+        .checked_mul(usize::from(bits))?
+        .div_ceil(32)
+        .checked_mul(4)?;
+    if dib.len() < start.checked_add(stride.checked_mul(h)?)? {
         return None;
     }
 
@@ -135,6 +141,17 @@ pub fn dib_thumbnail(dib: &[u8], max_w: u32, max_h: u32) -> Option<Thumbnail> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_huge_dib_header_is_rejected_not_a_panic() {
+        let mut dib = vec![0u8; 64];
+        dib[0..4].copy_from_slice(&40u32.to_le_bytes());
+        dib[4..8].copy_from_slice(&0x7fff_ffffu32.to_le_bytes());
+        dib[8..12].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+        dib[14..16].copy_from_slice(&32u16.to_le_bytes());
+        dib[32..36].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(dib_thumbnail(&dib, 96, 72).is_none());
+    }
+
     use super::*;
 
     fn history() -> History {

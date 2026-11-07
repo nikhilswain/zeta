@@ -110,14 +110,18 @@ impl History {
             return false;
         }
 
-        // Re-copying an old entry promotes it instead of duplicating it.
+        // Re-copying an old entry promotes it instead of duplicating it, pin and all.
+        let pinned = self
+            .entries
+            .iter()
+            .any(|entry| entry.text == text && entry.pinned);
         self.entries.retain(|entry| entry.text != text);
         self.entries.insert(
             0,
             Entry {
                 text: text.to_string(),
                 at,
-                pinned: false,
+                pinned,
                 image: None,
             },
         );
@@ -135,14 +139,15 @@ impl History {
         {
             return false;
         }
-        self.entries
-            .retain(|entry| entry.image.as_ref().map(|other| other.hash) != Some(image.hash));
+        let same = |entry: &Entry| entry.image.as_ref().map(|other| other.hash) == Some(image.hash);
+        let pinned = self.entries.iter().any(|entry| same(entry) && entry.pinned);
+        self.entries.retain(|entry| !same(entry));
         self.entries.insert(
             0,
             Entry {
                 text: String::new(),
                 at,
-                pinned: false,
+                pinned,
                 image: Some(image),
             },
         );
@@ -301,6 +306,20 @@ impl History {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn recopying_a_pinned_entry_keeps_its_pin() {
+        let mut history = History::default();
+        history.push("address", 1);
+        history.push("other", 2);
+        history.set_pinned(1, true);
+        assert!(history.push("address", 3));
+        assert_eq!(history.entries[0].text, "address");
+        assert!(
+            history.entries[0].pinned,
+            "copying a pin back must not unpin it"
+        );
+    }
+
     use super::*;
 
     fn history_with(texts: &[&str]) -> History {

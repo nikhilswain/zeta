@@ -1343,6 +1343,10 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
         host.borrow_mut().show(Some(page));
     }
     let result = slint::run_event_loop_until_quit();
+    // The waker and the drain closure hold each other, so the tray would never
+    // drop on its own: take the icon away explicitly and break the cycle.
+    tray.borrow_mut().remove_icon();
+    tray.borrow_mut().set_waker(Box::new(|| {}));
     runtime.borrow_mut().shutdown();
     if let Err(err) = result {
         elog!("event loop failed: {err}");
