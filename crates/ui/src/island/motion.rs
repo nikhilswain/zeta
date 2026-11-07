@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Where the island sits, when it hides, and the shake that opens the shelf
+//! at the cursor. Screen units are physical pixels.
+
+use crate::flyout::Rect;
+
+/// Cursor travel before a press counts as a drag.
+pub const DRAG_START: i32 = 10;
+/// Smallest swing that counts as one shake.
+pub const SWING: i32 = 24;
+/// Direction changes needed, all inside [`WINDOW_MS`].
+pub const REVERSALS: usize = 4;
+pub const WINDOW_MS: u64 = 700;
+
+/// Watches cursor samples while the left button is held and fires once per
+/// press when the cursor is shaken left and right.
+#[derive(Debug, Default)]
+pub struct Shake {
+    /// Where the press started, until the cursor has moved far enough to drag.
+    start: Option<(i32, i32)>,
+    dragging: bool,
+    /// Current swing direction (-1, 0, 1) and its furthest x.
+    direction: i32,
+    extreme: i32,
+    reversals: Vec<u64>,
+    fired: bool,
+}
+
+impl Shake {
+    pub fn sample(&mut self, t_ms: u64, x: i32, y: i32, down: bool) -> bool {
+        if !down {
+            *self = Shake::default();
+            return false;
+        }
+        let Some(start) = self.start else {
+            self.start = Some((x, y));
+            self.extreme = x;
+            return false;
+        };
+        if !self.dragging {
+            if (x - start.0).abs().max((y - start.1).abs()) < DRAG_START {
+                return false;
+            }
+            self.dragging = true;
+        }
+        let travel = x - self.extreme;
+        if self.direction == 0 {
+            if travel.abs() >= SWING {
+                self.direction = travel.signum();
+                self.extreme = x;
+            }
+        } else if travel.signum() == self.direction {
+            self.extreme = x;
+        } else if travel.abs() >= SWING {
+            self.direction = -self.direction;
+            self.extreme = x;
+            self.reversals.push(t_ms);
+            self.reversals
+                .retain(|&at| t_ms.saturating_sub(at) <= WINDOW_MS);
+        }
+        if !self.fired && self.reversals.len() >= REVERSALS {
+            self.fired = true;
+            return true;
+        }
+        false
+    }
+}
+
+/// Top-left of an island window `width` physical pixels wide: top centre.
+pub fn island_origin(monitor: Rect, width: i32) -> (i32, i32) {
+    let span = monitor.right - monitor.left;
+    (monitor.left + (span - width) / 2, monitor.top)
+}
+
+/// Top-left for the shelf popped up at the cursor: the window's horizontal
+/// centre on the cursor, its top `lift` above it, kept inside the work area.
+pub fn popup_origin(cursor: (i32, i32), work: Rect, size: (i32, i32), lift: i32) -> (i32, i32) {
+    let x = (cursor.0 - size.0 / 2).clamp(work.left, (work.right - size.0).max(work.left));
+    let y = (cursor.1 - lift).clamp(work.top, (work.bottom - size.1).max(work.top));
+    (x, y)
+}
+
+/// A window that covers its whole monitor and is not the desktop or taskbar.
+pub fn is_fullscreen(window: Rect, monitor: Rect, class: &str) -> bool {
+    const SHELL: [&str; 3] = ["Progman", "WorkerW", "Shell_TrayWnd"];
+    !SHELL.contains(&class)
+        && window.left <= monitor.left
+        && window.top <= monitor.top
+        && window.right >= monitor.right
+        && window.bottom >= monitor.bottom
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(shake: &mut Shake, samples: &[(u64, i32)]) -> usize {
+        samples
+            .iter()
+            .filter(|&&(t, x)| shake.sample(t, x, 500, true))
+            .count()
+    }
+
+    fn zigzag(start: u64, step_ms: u64, amplitude: i32, swings: usize) -> Vec<(u64, i32)> {
+        let mut out = vec![(start, 500)];
+        let mut t = start;
+        for i in 0..swings {
+            t += step_ms;
+            let x = if i % 2 == 0 {
+                500 + amplitude
+            } else {
+                500 - amplitude
+            };
+            out.push((t, x));
+        }
+        out
+    }
+
+    #[test]
+    fn a_quick_shake_fires_once_per_press() {
+        let mut shake = Shake::default();
+        assert_eq!(run(&mut shake, &zigzag(0, 60, 40, 10)), 1);
+        assert!(!shake.sample(2000, 500, 500, false));
+        assert_eq!(run(&mut shake, &zigzag(3000, 60, 40, 10)), 1);
+    }
+
+    #[test]
+    fn slow_or_small_swings_do_not_fire() {
+        let mut shake = Shake::default();
+        assert_eq!(run(&mut shake, &zigzag(0, 400, 40, 10)), 0);
+        let mut shake = Shake::default();
+        assert_eq!(run(&mut shake, &zigzag(0, 60, 8, 10)), 0);
+    }
+
+    #[test]
+    fn a_straight_drag_does_not_fire() {
+        let mut shake = Shake::default();
+        let line: Vec<(u64, i32)> = (0..30).map(|i| (i * 16, 500 + i as i32 * 30)).collect();
+        assert_eq!(run(&mut shake, &line), 0);
+    }
+
+    #[test]
+    fn releasing_the_button_resets_the_count() {
+        let mut shake = Shake::default();
+        assert_eq!(run(&mut shake, &zigzag(0, 60, 40, 3)), 0);
+        shake.sample(300, 500, 500, false);
+        assert_eq!(run(&mut shake, &zigzag(400, 60, 40, 3)), 0);
+    }
+
+    const MON: Rect = Rect {
+        left: 1920,
+        top: 0,
+        right: 1920 + 2560,
+        bottom: 1440,
+    };
+
+    #[test]
+    fn the_island_sits_top_centre_of_its_monitor() {
+        assert_eq!(island_origin(MON, 900), (1920 + (2560 - 900) / 2, 0));
+    }
+
+    #[test]
+    fn the_popup_centres_on_the_cursor_and_stays_on_screen() {
+        assert_eq!(popup_origin((3000, 700), MON, (900, 390), 40), (2550, 660));
+        assert_eq!(popup_origin((1930, 5), MON, (900, 390), 40), (1920, 0));
+        assert_eq!(
+            popup_origin((4470, 1430), MON, (900, 390), 40),
+            (4480 - 900, 1440 - 390)
+        );
+    }
+
+    #[test]
+    fn fullscreen_means_covering_the_monitor_and_not_being_the_desktop() {
+        assert!(is_fullscreen(MON, MON, "UnrealWindow"));
+        let bigger = Rect {
+            left: MON.left - 8,
+            top: -8,
+            right: MON.right + 8,
+            bottom: MON.bottom + 8,
+        };
+        assert!(is_fullscreen(bigger, MON, "Chrome_WidgetWin_1"));
+        assert!(!is_fullscreen(MON, MON, "Progman"));
+        assert!(!is_fullscreen(MON, MON, "WorkerW"));
+        let maximised = Rect {
+            bottom: MON.bottom - 48,
+            ..MON
+        };
+        assert!(!is_fullscreen(maximised, MON, "Notepad"));
+    }
+}
