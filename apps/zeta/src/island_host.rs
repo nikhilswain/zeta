@@ -20,6 +20,7 @@ use zeta_ui::island::{IslandUi, tiles};
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::slint::{self, Image};
 use zeta_win::RECT;
+use zeta_win::drop::{self, DropEvent, Dropped};
 use zeta_win::fluent;
 use zeta_win::island as os;
 
@@ -60,7 +61,9 @@ struct Surface {
     goo: Goo,
     presence: Presence,
     file_over: Rc<Cell<bool>>,
-    dropped: Rc<RefCell<Vec<PathBuf>>>,
+    dropped: Rc<RefCell<Vec<Dropped>>>,
+    /// Our own drop target is in place (it replaces winit's).
+    drop_ready: bool,
     shown_items: Option<Vec<Item>>,
     last_step: Instant,
     /// Overlay styles applied once the native window exists.
@@ -146,22 +149,6 @@ impl Surface {
         };
         let file_over = Rc::new(Cell::new(false));
         let dropped = Rc::new(RefCell::new(Vec::new()));
-        {
-            let (file_over, dropped) = (file_over.clone(), dropped.clone());
-            ui.window().on_winit_window_event(move |_, event| {
-                use zeta_ui::slint::winit_030::{EventResult, winit::event::WindowEvent};
-                match event {
-                    WindowEvent::HoveredFile(_) => file_over.set(true),
-                    WindowEvent::HoveredFileCancelled => file_over.set(false),
-                    WindowEvent::DroppedFile(path) => {
-                        file_over.set(false);
-                        dropped.borrow_mut().push(path.clone());
-                    }
-                    _ => {}
-                }
-                EventResult::Propagate
-            });
-        }
         wire(&ui, runtime);
         let first = if popup {
             Pose::Open {
@@ -179,6 +166,7 @@ impl Surface {
             presence: Presence::default(),
             file_over,
             dropped,
+            drop_ready: false,
             shown_items: None,
             last_step: now,
             styled: false,
@@ -244,6 +232,21 @@ impl Surface {
     ) -> bool {
         let now = Instant::now();
         if let Some(hwnd) = hwnd_of(self.ui.window()) {
+            if !self.drop_ready {
+                self.drop_ready = true;
+                let (file_over, dropped) = (self.file_over.clone(), self.dropped.clone());
+                let on: Rc<dyn Fn(DropEvent)> = Rc::new(move |event| match event {
+                    DropEvent::Enter => file_over.set(true),
+                    DropEvent::Leave => file_over.set(false),
+                    DropEvent::Drop(what) => {
+                        file_over.set(false);
+                        dropped.borrow_mut().push(what);
+                    }
+                });
+                if let Err(err) = drop::register(hwnd, on) {
+                    elog!("island drop target: {err}");
+                }
+            }
             if !self.styled {
                 fluent::make_overlay(hwnd);
                 self.styled = true;
@@ -295,15 +298,29 @@ impl Surface {
 fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>) {
     let rt = runtime.clone();
     ui.on_remove(move |id| {
-        rt.borrow_mut().shelf_edit(|shelf| shelf.remove(id));
+        let mut runtime = rt.borrow_mut();
+        let path = runtime
+            .shelf()
+            .and_then(|shelf| shelf.items.iter().find(|item| item.id == id))
+            .map(|item| item.path.clone());
+        if runtime.shelf_edit(|shelf| shelf.remove(id)) {
+            forget(&kept_dir(&runtime), &path.into_iter().collect::<Vec<_>>());
+        }
     });
     let rt = runtime.clone();
     ui.on_clear(move || {
-        rt.borrow_mut().shelf_edit(|shelf| {
+        let mut runtime = rt.borrow_mut();
+        let paths: Vec<PathBuf> = runtime
+            .shelf()
+            .map(|shelf| shelf.items.iter().map(|item| item.path.clone()).collect())
+            .unwrap_or_default();
+        if runtime.shelf_edit(|shelf| {
             let had = !shelf.items.is_empty();
             shelf.clear();
             had
-        });
+        }) {
+            forget(&kept_dir(&runtime), &paths);
+        }
     });
     let rt = runtime.clone();
     ui.on_open_item(move |id| {
@@ -523,14 +540,54 @@ impl Inner {
             .into_iter()
             .flatten()
         {
-            let paths: Vec<PathBuf> = surface.dropped.borrow_mut().drain(..).collect();
-            if paths.is_empty() {
+            let drops: Vec<Dropped> = surface.dropped.borrow_mut().drain(..).collect();
+            if drops.is_empty() {
                 continue;
             }
+            let kept_dir = kept_dir(&self.runtime.borrow());
+            let paths: Vec<PathBuf> = drops
+                .into_iter()
+                .flat_map(|what| store(&kept_dir, what))
+                .collect();
             self.runtime
                 .borrow_mut()
                 .shelf_edit(|shelf| shelf.add_paths(&paths, now) > 0);
             surface.presence.open_now(t_ms);
+        }
+    }
+}
+
+/// Where the shelf keeps what it made files of itself.
+fn kept_dir(runtime: &Runtime) -> PathBuf {
+    runtime.data_root().join("shelf-drops")
+}
+
+/// Paths for what was dropped: files as they are, everything else saved as a
+/// file in `dir` first.
+fn store(dir: &std::path::Path, what: Dropped) -> Vec<PathBuf> {
+    use zeta_shelf::keep;
+    let made: Vec<(String, Vec<u8>)> = match what {
+        Dropped::Files(paths) => return paths,
+        Dropped::Virtual(files) => files.into_iter().map(|f| (f.name, f.bytes)).collect(),
+        Dropped::Link(url) => vec![keep::link_file(&url, None)],
+        Dropped::Text(text) => vec![keep::text_file(&text)],
+    };
+    made.into_iter()
+        .filter_map(|(name, bytes)| match keep::keep(dir, &name, &bytes) {
+            Ok(path) => Some(path),
+            Err(err) => {
+                elog!("shelf: cannot keep {name}: {err}");
+                None
+            }
+        })
+        .collect()
+}
+
+/// Delete files the shelf made itself once their items are gone.
+fn forget(dir: &std::path::Path, paths: &[PathBuf]) {
+    for path in paths {
+        if zeta_shelf::keep::is_kept(path, dir) {
+            let _ = std::fs::remove_file(path);
         }
     }
 }
@@ -607,17 +664,7 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ),
     ];
     let failed = Rc::new(Cell::new(false));
-    let dropped = Rc::new(RefCell::new(Vec::<PathBuf>::new()));
-    {
-        let dropped = dropped.clone();
-        ui.window().on_winit_window_event(move |_, event| {
-            use zeta_ui::slint::winit_030::{EventResult, winit::event::WindowEvent};
-            if let WindowEvent::DroppedFile(path) = event {
-                dropped.borrow_mut().push(path.clone());
-            }
-            EventResult::Propagate
-        });
-    }
+    let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
     let check: Rc<dyn Fn(Rc<IslandUi>)> = {
         let (failed, samples) = (failed.clone(), samples.clone());
         Rc::new(move |ui| smoke_drop(&ui, &samples, &dropped, &failed))
@@ -679,22 +726,43 @@ fn smoke_step(
 fn smoke_drop(
     ui: &Rc<IslandUi>,
     samples: &[PathBuf],
-    dropped: &Rc<RefCell<Vec<PathBuf>>>,
+    dropped: &Rc<RefCell<Vec<Dropped>>>,
     failed: &Rc<Cell<bool>>,
 ) {
-    if let Some(hwnd) = hwnd_of(ui.window())
-        && let Err(err) = os::deliver_drop(hwnd, samples)
-    {
-        elog!("island-smoke drop: {err}");
-        failed.set(true);
+    let text = "Meet at the north gate";
+    if let Some(hwnd) = hwnd_of(ui.window()) {
+        let seen = dropped.clone();
+        let on: Rc<dyn Fn(DropEvent)> = Rc::new(move |event| {
+            if let DropEvent::Drop(what) = event {
+                seen.borrow_mut().push(what);
+            }
+        });
+        let sent = drop::register(hwnd, on)
+            .and_then(|()| os::files_data_object(samples))
+            .and_then(|data| os::deliver_drop(hwnd, &data))
+            .and_then(|()| os::text_data_object(text))
+            .and_then(|data| os::deliver_drop(hwnd, &data))
+            .and_then(|()| os::virtual_data_object("cat.png", b"meow"))
+            .and_then(|data| os::deliver_drop(hwnd, &data));
+        if let Err(err) = sent {
+            elog!("island-smoke drop: {err}");
+            failed.set(true);
+        }
     }
-    let (dropped, failed, want) = (dropped.clone(), failed.clone(), samples.len());
+    let want = vec![
+        Dropped::Files(samples.to_vec()),
+        Dropped::Text(text.to_string()),
+        Dropped::Virtual(vec![drop::VirtualFile {
+            name: "cat.png".into(),
+            bytes: b"meow".to_vec(),
+        }]),
+    ];
+    let (dropped, failed) = (dropped.clone(), failed.clone());
     slint::Timer::single_shot(Duration::from_millis(300), move || {
-        let got = dropped.borrow().len();
-        if got == want {
-            out!("island-smoke: drop reached the window ({got} files)");
+        if *dropped.borrow() == want {
+            out!("island-smoke: files, text and a browser picture reached the drop target");
         } else {
-            elog!("island-smoke drop: {got} of {want} files arrived");
+            elog!("island-smoke drop: got {:?}", dropped.borrow());
             failed.set(true);
         }
         let _ = slint::quit_event_loop();

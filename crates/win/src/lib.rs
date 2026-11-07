@@ -8,6 +8,7 @@
 //! API, and must not unwind (release builds use `panic = "abort"`).
 
 pub mod clipboard;
+pub mod drop;
 mod execution_state;
 pub mod fluent;
 pub mod hotkeys;

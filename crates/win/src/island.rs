@@ -182,13 +182,55 @@ pub fn hdrop_bytes(paths: &[PathBuf]) -> Vec<u8> {
 /// Start an OLE drag of `paths` (copy only). Blocks until the drop or cancel,
 /// pumping messages meanwhile. True when something accepted the drop.
 /// A shell data object carrying `paths` as CF_HDROP.
-fn files_data_object(paths: &[PathBuf]) -> windows::core::Result<IDataObject> {
-    let bytes = hdrop_bytes(paths);
+pub fn files_data_object(paths: &[PathBuf]) -> windows::core::Result<IDataObject> {
+    hglobal_data_object(CF_HDROP.0, &hdrop_bytes(paths))
+}
+
+/// A data object carrying `text` as CF_UNICODETEXT.
+pub fn text_data_object(text: &str) -> windows::core::Result<IDataObject> {
+    let bytes: Vec<u8> = text
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    hglobal_data_object(windows::Win32::System::Ole::CF_UNICODETEXT.0, &bytes)
+}
+
+/// A shell data object holding `bytes` in one clipboard format.
+fn hglobal_data_object(format_id: u16, bytes: &[u8]) -> windows::core::Result<IDataObject> {
+    // SAFETY: an empty shell data object; it is filled below.
+    let data: IDataObject = unsafe { SHCreateDataObject(None, None, None::<&IDataObject>)? };
+    set_hglobal(&data, format_id, -1, bytes)?;
+    Ok(data)
+}
+
+/// A data object shaped like a browser's picture drag: a name list plus the
+/// file's contents, and no real file. Self-check only.
+pub fn virtual_data_object(name: &str, bytes: &[u8]) -> windows::core::Result<IDataObject> {
+    use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
+    let descriptor = crate::drop::group_descriptor(&[(name, Some(bytes.len() as u64))]);
+    // SAFETY: format registration is a lookup; the data object is filled below.
+    unsafe {
+        let group = RegisterClipboardFormatW(windows::core::w!("FileGroupDescriptorW")) as u16;
+        let contents = RegisterClipboardFormatW(windows::core::w!("FileContents")) as u16;
+        let data: IDataObject = SHCreateDataObject(None, None, None::<&IDataObject>)?;
+        set_hglobal(&data, group, -1, &descriptor)?;
+        set_hglobal(&data, contents, 0, bytes)?;
+        Ok(data)
+    }
+}
+
+/// Copy `bytes` into a global block and give it to `data` under one format.
+fn set_hglobal(
+    data: &IDataObject,
+    format_id: u16,
+    index: i32,
+    bytes: &[u8],
+) -> windows::core::Result<()> {
     // SAFETY: the global block is sized for `bytes`; on success the data
     // object owns and frees it (fRelease = true), on failure we free it.
     unsafe {
-        let data: IDataObject = SHCreateDataObject(None, None, None::<&IDataObject>)?;
-        let global: HGLOBAL = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
+        let global: HGLOBAL = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1))?;
         let target = GlobalLock(global) as *mut u8;
         if target.is_null() {
             let _ = windows::Win32::Foundation::GlobalFree(global);
@@ -197,10 +239,10 @@ fn files_data_object(paths: &[PathBuf]) -> windows::core::Result<IDataObject> {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), target, bytes.len());
         let _ = GlobalUnlock(global);
         let format = FORMATETC {
-            cfFormat: CF_HDROP.0,
+            cfFormat: format_id,
             ptd: std::ptr::null_mut(),
             dwAspect: DVASPECT_CONTENT.0,
-            lindex: -1,
+            lindex: index,
             tymed: TYMED_HGLOBAL.0 as u32,
         };
         let medium = STGMEDIUM {
@@ -212,7 +254,7 @@ fn files_data_object(paths: &[PathBuf]) -> windows::core::Result<IDataObject> {
             let _ = windows::Win32::Foundation::GlobalFree(global);
             return Err(err);
         }
-        Ok(data)
+        Ok(())
     }
 }
 
@@ -229,15 +271,14 @@ pub fn drag_files(hwnd: HWND, paths: &[PathBuf]) -> windows::core::Result<bool> 
     }
 }
 
-/// Hand `paths` to the drop target registered on our own window, the way a
-/// drag from Explorer would. Self-check only: proves drops reach the window.
-pub fn deliver_drop(hwnd: HWND, paths: &[PathBuf]) -> windows::core::Result<()> {
+/// Hand a data object to the drop target registered on our own window, the
+/// way a drag from Explorer or a browser would. Self-check only.
+pub fn deliver_drop(hwnd: HWND, data: &IDataObject) -> windows::core::Result<()> {
     use windows::Win32::Foundation::POINTL;
     use windows::Win32::System::Ole::IDropTarget;
     use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
     use windows::Win32::UI::WindowsAndMessaging::GetPropW;
     use windows::core::Interface;
-    let data = files_data_object(paths)?;
     // SAFETY: OLE keeps the registered IDropTarget for a window in this prop;
     // it is only borrowed here, on the thread that registered it.
     unsafe {
@@ -255,9 +296,9 @@ pub fn deliver_drop(hwnd: HWND, paths: &[PathBuf]) -> windows::core::Result<()> 
             })?;
         let point = POINTL::default();
         let mut effect = DROPEFFECT_COPY;
-        target.DragEnter(&data, MK_LBUTTON, point, &mut effect)?;
+        target.DragEnter(data, MK_LBUTTON, point, &mut effect)?;
         target.DragOver(MK_LBUTTON, point, &mut effect)?;
-        target.Drop(&data, MODIFIERKEYS_FLAGS(0), point, &mut effect)?;
+        target.Drop(data, MODIFIERKEYS_FLAGS(0), point, &mut effect)?;
     }
     Ok(())
 }

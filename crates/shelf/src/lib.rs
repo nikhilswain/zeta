@@ -4,6 +4,8 @@
 //! Items reference files where they are; the shelf never copies, moves or
 //! deletes them. Items whose file is gone are pruned.
 
+pub mod keep;
+
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
