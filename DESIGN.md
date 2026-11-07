@@ -39,13 +39,20 @@ motion:
 ## Overview
 
 Zeta should feel built into Windows 11, the way the macOS original felt built into macOS.
-The reference is Windows Settings and PowerToys, not a website. There are two surfaces:
+The reference is Windows Settings and PowerToys, not a website. There are three surfaces:
 
 - **Settings window** (`crates/ui/ui/app.slint`): Mica backdrop, a grouped sidebar in the
   Windows Settings style, a breadcrumb title, and pages made of setting cards.
 - **Tray flyout** (`crates/ui/ui/flyout.slint`): Acrylic, 360 px wide, opened by a left
   click on the tray icon. It holds quick toggles, recent clipboard entries and a gear that
   opens Settings.
+
+- **Island** (`crates/ui/ui/island.slint`): a black liquid shape at the top centre of the
+  active monitor, drawn from a signed-distance field (`crates/ui/src/island/goo.rs`) and
+  moved by springs. It grows on hover, opens into the shelf after a short dwell, and grows a
+  drop below the pill while files are dragged over it. The same window pops up at the
+  pointer when the mouse is shaken during a drag. It stays black in light and dark themes,
+  never takes focus, and lets clicks through everywhere outside the shape.
 
 Widgets come from Slint's `fluent` style (Switch, ComboBox, SpinBox, LineEdit, Button).
 Our own building blocks live in `controls.slint`. Nothing is drawn with GDI.

@@ -27,6 +27,7 @@ macro_rules! elog {
         let _ = writeln!(std::io::stderr(), $($arg)*);
     }};
 }
+mod island_host;
 mod runtime;
 #[allow(dead_code)]
 mod status;
@@ -53,7 +54,9 @@ USAGE:
                                or island
     zeta --ui-smoke            show every page for 400 ms without taking focus and
                                save a PNG of each under <data>\\ui-smoke
-    zeta --rules              list the cleaning rules (built-in and yours)
+    zeta --island-smoke        draw the island in each pose off-screen and save
+                               a PNG of each under <data>\\ui-smoke
+    zeta --rules             list the cleaning rules (built-in and yours)
     zeta --rules-add TOKEN    add a name globally, or host|name for one site
     zeta --rules-disable TOKEN   switch a built-in name (or |utm_*) off
     zeta --rules-enable TOKEN    switch a disabled name back on
@@ -97,6 +100,7 @@ fn run() -> i32 {
         Some("--scroll-probe") => scroll_probe(args.get(1)),
         Some("--ui") => open_settings(args.get(1).map(String::as_str)),
         Some("--ui-smoke") => ui_smoke(),
+        Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
         Some("--ui-probe") => probe::ui_probe(),
         Some("--rules") => rules_list(),
         Some("--rules-add") => rules_edit(args.get(1), RuleAction::Add),
@@ -1245,7 +1249,7 @@ fn smoke_step(
     });
 }
 
-fn save_png(
+pub(crate) fn save_png(
     path: &std::path::Path,
     shot: &zeta_ui::slint::SharedPixelBuffer<zeta_ui::slint::Rgba8Pixel>,
 ) -> Result<(), String> {
@@ -1276,6 +1280,24 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
     }
     out!("settings root: {}", store.root().display());
 
+    if !smoke {
+        // The island's windows must never take focus when they appear.
+        let selected = slint::BackendSelector::new()
+            .backend_name("winit".into())
+            .with_winit_window_attributes_hook(|attributes| {
+                if island_host::CREATING_OVERLAY.load(std::sync::atomic::Ordering::Relaxed) {
+                    attributes.with_active(false)
+                } else {
+                    attributes
+                }
+            })
+            .select();
+        if let Err(err) = selected {
+            elog!("no winit backend: {err}");
+            return 1;
+        }
+    }
+
     let initial = store.load().settings;
     let mut tray = match Tray::with_clipboard(
         "Zeta",
@@ -1299,8 +1321,23 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
         runtime.clone(),
         tray.clone(),
     )));
+    // Not in --ui-smoke: it would appear on the real screen.
+    let island = (!smoke).then(|| Rc::new(island_host::IslandHost::new(runtime.clone())));
+    if let Some(island) = &island {
+        // Subscribers run inside a runtime borrow, so the sync waits a turn.
+        let weak = Rc::downgrade(island);
+        runtime.borrow_mut().subscribe(Box::new(move || {
+            let weak = weak.clone();
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                if let Some(island) = weak.upgrade() {
+                    island.sync();
+                }
+            });
+        }));
+    }
     let drain: Rc<dyn Fn()> = {
         let (tray, runtime, host) = (tray.clone(), runtime.clone(), host.clone());
+        let island = island.clone();
         Rc::new(move || {
             let events = tray.borrow_mut().take_events();
             for event in events {
@@ -1318,6 +1355,9 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                             .borrow_mut()
                             .handle_tray(event, &mut tray.borrow_mut());
                         host.borrow_mut().tick();
+                        if let Some(island) = &island {
+                            island.sync();
+                        }
                     }
                     event => runtime
                         .borrow_mut()

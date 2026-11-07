@@ -202,6 +202,11 @@ pub fn open_folder(path: &std::path::Path) -> Result<()> {
     shell_open(&windows::core::HSTRING::from(path.as_os_str()), "Explorer")
 }
 
+/// Open a file with its default app.
+pub fn open_path(path: &std::path::Path) -> Result<()> {
+    shell_open(&windows::core::HSTRING::from(path.as_os_str()), "file")
+}
+
 /// Open a Windows Settings page such as `ms-settings:devices-touchpad`.
 pub fn open_uri(uri: &str) -> Result<()> {
     shell_open(&windows::core::HSTRING::from(uri), "Settings")

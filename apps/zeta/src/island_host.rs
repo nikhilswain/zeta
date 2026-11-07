@@ -1,0 +1,673 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Runs the island: the liquid shelf at the top of the screen, and the same
+//! shelf shaken open at the cursor. Pure decisions live in `zeta_ui::island`;
+//! this file feeds them the pointer, the monitor and the shelf.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use zeta_core::Feature;
+use zeta_shelf::Item;
+use zeta_ui::flyout::Rect;
+use zeta_ui::island::goo::{self, Goo, Pose};
+use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin};
+use zeta_ui::island::presence::Presence;
+use zeta_ui::island::{IslandUi, tiles};
+use zeta_ui::slint::winit_030::WinitWindowAccessor;
+use zeta_ui::slint::{self, Image};
+use zeta_win::RECT;
+use zeta_win::fluent;
+use zeta_win::island as os;
+
+use crate::runtime::Runtime;
+
+/// Read by the window-attributes hook: windows created while this is set
+/// never activate when shown.
+pub static CREATING_OVERLAY: AtomicBool = AtomicBool::new(false);
+
+const IDLE: Duration = Duration::from_millis(33);
+const BUSY: Duration = Duration::from_millis(8);
+/// How often the foreground window is checked for monitor and fullscreen.
+const PROBE: Duration = Duration::from_millis(400);
+/// A shaken-open shelf closes this long after the pointer leaves it.
+const POPUP_GRACE: Duration = Duration::from_millis(700);
+/// How often shelf files are checked for having been moved or deleted.
+const PRUNE: Duration = Duration::from_secs(3);
+/// Image files larger than this get a badge instead of a thumbnail.
+const THUMB_LIMIT: u64 = 20 * 1024 * 1024;
+
+pub struct IslandHost {
+    inner: Rc<RefCell<Inner>>,
+    timer: Rc<slint::Timer>,
+}
+
+struct Inner {
+    runtime: Rc<RefCell<Runtime>>,
+    top: Option<Surface>,
+    popup: Option<Surface>,
+    shake: Shake,
+    epoch: Instant,
+    probed: Option<Instant>,
+    pruned: Option<Instant>,
+    thumbs: HashMap<PathBuf, Option<Image>>,
+}
+
+struct Surface {
+    ui: Rc<IslandUi>,
+    goo: Goo,
+    presence: Presence,
+    file_over: Rc<Cell<bool>>,
+    dropped: Rc<RefCell<Vec<PathBuf>>>,
+    shown_items: Option<Vec<Item>>,
+    last_step: Instant,
+    /// Overlay styles applied once the native window exists.
+    styled: bool,
+    click_through: Option<bool>,
+    guarded: Instant,
+    hidden: bool,
+    /// The monitor and window width it was centred for.
+    placed: Option<(RECT, i32)>,
+    created: bool,
+    /// Popup only: when the pointer last was over it or a drag was going on.
+    kept: Instant,
+    dirty: bool,
+}
+
+impl IslandHost {
+    pub fn new(runtime: Rc<RefCell<Runtime>>) -> Self {
+        let inner = Rc::new(RefCell::new(Inner {
+            runtime,
+            top: None,
+            popup: None,
+            shake: Shake::default(),
+            epoch: Instant::now(),
+            probed: None,
+            pruned: None,
+            thumbs: HashMap::new(),
+        }));
+        let timer = Rc::new(slint::Timer::default());
+        let host = Self { inner, timer };
+        host.sync();
+        host
+    }
+
+    /// Match the windows and the timer to the settings. Cheap; call it on
+    /// every settings change and on the periodic tick.
+    pub fn sync(&self) {
+        let (wants_top, wants_any) = {
+            let inner = self.inner.borrow();
+            let runtime = inner.runtime.borrow();
+            let settings = runtime.settings();
+            let top = settings.is_installed(Feature::Notch) && settings.island.enabled;
+            let shake = settings.is_installed(Feature::Shelf) && settings.island.shake;
+            (top, top || shake)
+        };
+        {
+            let mut inner = self.inner.borrow_mut();
+            match (wants_top, inner.top.is_some()) {
+                (true, false) => inner.top = Surface::create(&inner.runtime, false),
+                (false, true) => {
+                    if let Some(top) = inner.top.take() {
+                        let _ = top.ui.window().hide();
+                    }
+                }
+                _ => {}
+            }
+            if !wants_any && let Some(popup) = inner.popup.take() {
+                let _ = popup.ui.window().hide();
+            }
+        }
+        match (wants_any, self.timer.running()) {
+            (true, false) => {
+                let (inner, timer) = (Rc::downgrade(&self.inner), Rc::downgrade(&self.timer));
+                self.timer.start(slint::TimerMode::Repeated, IDLE, move || {
+                    tick(&inner, &timer)
+                });
+            }
+            (false, true) => self.timer.stop(),
+            _ => {}
+        }
+    }
+}
+
+impl Surface {
+    fn create(runtime: &Rc<RefCell<Runtime>>, popup: bool) -> Option<Surface> {
+        CREATING_OVERLAY.store(true, Ordering::Relaxed);
+        let ui = IslandUi::new();
+        CREATING_OVERLAY.store(false, Ordering::Relaxed);
+        let ui = match ui {
+            Ok(ui) => Rc::new(ui),
+            Err(err) => {
+                elog!("island failed: {err}");
+                return None;
+            }
+        };
+        let file_over = Rc::new(Cell::new(false));
+        let dropped = Rc::new(RefCell::new(Vec::new()));
+        {
+            let (file_over, dropped) = (file_over.clone(), dropped.clone());
+            ui.window().on_winit_window_event(move |_, event| {
+                use zeta_ui::slint::winit_030::{EventResult, winit::event::WindowEvent};
+                match event {
+                    WindowEvent::HoveredFile(_) => file_over.set(true),
+                    WindowEvent::HoveredFileCancelled => file_over.set(false),
+                    WindowEvent::DroppedFile(path) => {
+                        file_over.set(false);
+                        dropped.borrow_mut().push(path.clone());
+                    }
+                    _ => {}
+                }
+                EventResult::Propagate
+            });
+        }
+        wire(&ui, runtime);
+        let first = if popup {
+            Pose::Open {
+                height: zeta_ui::island::open_height(1),
+            }
+        } else {
+            Pose::Rest { wide: false }
+        };
+        let mut goo = Goo::new(first);
+        goo.snap();
+        let now = Instant::now();
+        Some(Surface {
+            ui,
+            goo,
+            presence: Presence::default(),
+            file_over,
+            dropped,
+            shown_items: None,
+            last_step: now,
+            styled: false,
+            click_through: None,
+            guarded: now,
+            hidden: true,
+            placed: None,
+            created: false,
+            kept: now,
+            dirty: true,
+        })
+    }
+
+    fn size_px(&self) -> (i32, i32) {
+        let scale = self.ui.window().scale_factor();
+        (
+            (goo::WIDTH * scale).round() as i32,
+            (goo::HEIGHT * scale).round() as i32,
+        )
+    }
+
+    fn show_at(&mut self, (x, y): (i32, i32)) {
+        let window = self.ui.window();
+        window.set_position(slint::PhysicalPosition::new(x, y));
+        if !self.created {
+            let _ = window.show();
+            self.created = true;
+            self.dirty = true;
+        }
+        self.hidden = false;
+    }
+
+    /// Parked off-screen rather than hidden: showing a hidden window again
+    /// can activate it and take focus from the app in front.
+    fn hide(&mut self) {
+        if !self.hidden {
+            self.ui
+                .window()
+                .set_position(slint::PhysicalPosition::new(-32000, -32000));
+            self.hidden = true;
+            self.placed = None;
+        }
+    }
+
+    /// The pointer in this window's logical pixels.
+    fn local(&self, (x, y): (i32, i32)) -> (f32, f32) {
+        let window = self.ui.window();
+        let position = window.position();
+        let scale = window.scale_factor();
+        (
+            (x - position.x) as f32 / scale,
+            (y - position.y) as f32 / scale,
+        )
+    }
+
+    /// Styles, click-through, shelf tiles, springs and the frame.
+    fn frame(
+        &mut self,
+        inner_items: &[Item],
+        thumbs: &mut HashMap<PathBuf, Option<Image>>,
+        inside: bool,
+        pose: Pose,
+        animate: bool,
+    ) -> bool {
+        let now = Instant::now();
+        if let Some(hwnd) = hwnd_of(self.ui.window()) {
+            if !self.styled {
+                fluent::make_overlay(hwnd);
+                self.styled = true;
+                self.dirty = true;
+            } else if now.duration_since(self.guarded) > Duration::from_secs(1) {
+                self.guarded = now;
+                if fluent::guard_overlay(hwnd) {
+                    self.click_through = None;
+                    self.dirty = true;
+                }
+            }
+            let through = !(inside || self.file_over.get());
+            if self.click_through != Some(through) {
+                if os::set_click_through(hwnd, through) {
+                    self.ui.window().request_redraw();
+                }
+                self.click_through = Some(through);
+            }
+        }
+
+        if self.shown_items.as_deref() != Some(inner_items) {
+            let views = tiles(inner_items);
+            for path in views.iter().filter_map(|view| view.image.as_deref()) {
+                thumb(thumbs, path);
+            }
+            let cache = &*thumbs;
+            self.ui
+                .set_tiles(&views, |path| cache.get(path).cloned().flatten());
+            self.shown_items = Some(inner_items.to_vec());
+        }
+
+        if self.goo.pose() != pose {
+            self.goo.set_pose(pose);
+            if !animate {
+                self.goo.snap();
+            }
+            self.dirty = true;
+        }
+        let dt = now.duration_since(self.last_step).as_secs_f32();
+        self.last_step = now;
+        let moving = animate && self.goo.step(dt);
+        if moving || self.dirty {
+            self.ui.set_frame(&self.goo);
+            self.dirty = false;
+        }
+        moving
+    }
+}
+
+/// Clicks and drags from the island's content.
+fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>) {
+    let rt = runtime.clone();
+    ui.on_remove(move |id| {
+        rt.borrow_mut().shelf_edit(|shelf| shelf.remove(id));
+    });
+    let rt = runtime.clone();
+    ui.on_clear(move || {
+        rt.borrow_mut().shelf_edit(|shelf| {
+            let had = !shelf.items.is_empty();
+            shelf.clear();
+            had
+        });
+    });
+    let rt = runtime.clone();
+    ui.on_open_item(move |id| {
+        let path = rt
+            .borrow()
+            .shelf()
+            .and_then(|shelf| shelf.items.iter().find(|item| item.id == id))
+            .map(|item| item.path.clone());
+        if let Some(path) = path
+            && let Err(err) = fluent::open_path(&path)
+        {
+            elog!("open {}: {err}", path.display());
+        }
+    });
+    let (rt, weak) = (runtime.clone(), Rc::downgrade(ui));
+    ui.on_drag_out(move |id| {
+        let paths: Vec<PathBuf> = rt
+            .borrow()
+            .shelf()
+            .map(|shelf| {
+                shelf
+                    .items
+                    .iter()
+                    .filter(|item| id.is_none_or(|id| item.id == id))
+                    .map(|item| item.path.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let weak = weak.clone();
+        // The drag runs its own message loop; start it outside Slint's input dispatch.
+        slint::Timer::single_shot(Duration::ZERO, move || drag_out(&weak, &paths));
+    });
+}
+
+fn drag_out(weak: &Weak<IslandUi>, paths: &[PathBuf]) {
+    let Some(ui) = weak.upgrade() else { return };
+    let Some(hwnd) = hwnd_of(ui.window()) else {
+        return;
+    };
+    if let Err(err) = os::drag_files(hwnd, paths) {
+        elog!("drag out failed: {err}");
+    }
+    // The drag swallowed the button release; tell Slint it happened.
+    let gone = slint::LogicalPosition::new(-1.0, -1.0);
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerReleased {
+            position: gone,
+            button: slint::platform::PointerEventButton::Left,
+        });
+    ui.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerExited);
+}
+
+fn thumb(cache: &mut HashMap<PathBuf, Option<Image>>, path: &std::path::Path) -> Option<Image> {
+    cache
+        .entry(path.to_path_buf())
+        .or_insert_with(|| {
+            let small = std::fs::metadata(path).is_ok_and(|m| m.len() <= THUMB_LIMIT);
+            small.then(|| Image::load_from_path(path).ok()).flatten()
+        })
+        .clone()
+}
+
+fn rect(r: RECT) -> Rect {
+    Rect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+    }
+}
+
+fn tick(inner: &Weak<RefCell<Inner>>, timer: &Weak<slint::Timer>) {
+    let Some(inner) = inner.upgrade() else { return };
+    let busy = {
+        let Ok(mut inner) = inner.try_borrow_mut() else {
+            // Re-entered from a drag's message loop: skip this beat.
+            return;
+        };
+        inner.step()
+    };
+    if let Some(timer) = timer.upgrade() {
+        let want = if busy { BUSY } else { IDLE };
+        if timer.interval() != want {
+            timer.set_interval(want);
+        }
+    }
+}
+
+impl Inner {
+    /// One beat; true while something animates or a press is being watched.
+    fn step(&mut self) -> bool {
+        let now = Instant::now();
+        let t_ms = now.duration_since(self.epoch).as_millis() as u64;
+        let cursor = os::cursor();
+        let down = os::primary_down();
+        let animate = fluent::animations_enabled();
+
+        self.take_drops(t_ms);
+        if self.pruned.is_none_or(|at| now.duration_since(at) >= PRUNE) {
+            self.pruned = Some(now);
+            self.runtime
+                .borrow_mut()
+                .shelf_edit(|shelf| shelf.prune(|path| path.exists()) > 0);
+        }
+        let (items, hide_fullscreen, shake_on) = {
+            let runtime = self.runtime.borrow();
+            let settings = runtime.settings();
+            (
+                runtime.shelf().map(|s| s.items.clone()).unwrap_or_default(),
+                settings.island.hide_fullscreen,
+                settings.is_installed(Feature::Shelf) && settings.island.shake,
+            )
+        };
+        self.thumbs
+            .retain(|path, _| items.iter().any(|item| &item.path == path));
+
+        let probe = self.probed.is_none_or(|at| now.duration_since(at) >= PROBE);
+        if probe {
+            self.probed = Some(now);
+        }
+        let mut busy = down;
+
+        if let Some(top) = self.top.as_mut() {
+            if probe && let Some(foreground) = os::foreground() {
+                let full = foreground.monitor.full;
+                let covered = hide_fullscreen
+                    && is_fullscreen(rect(foreground.window), rect(full), &foreground.class);
+                if covered && !top.file_over.get() {
+                    top.hide();
+                } else {
+                    let width = top.size_px().0;
+                    let moved = top.placed != Some((full, width));
+                    if top.hidden || (moved && !top.presence.is_open()) {
+                        top.placed = Some((full, width));
+                        top.show_at(island_origin(rect(full), width));
+                    }
+                }
+            }
+            if !top.hidden {
+                let (x, y) = top.local(cursor);
+                let inside = top.goo.field(x, y) < 2.0;
+                let pose = top
+                    .presence
+                    .update(t_ms, inside, top.file_over.get(), items.len());
+                busy |= top.frame(&items, &mut self.thumbs, inside, pose, animate);
+            }
+        }
+
+        let over_top = self.top.as_ref().is_some_and(|top| {
+            let (x, y) = top.local(cursor);
+            !top.hidden && top.goo.field(x, y) < 2.0
+        });
+        if shake_on
+            && self.shake.sample(t_ms, cursor.0, cursor.1, down)
+            && !over_top
+            && self.popup.is_none()
+        {
+            self.open_popup(cursor, t_ms);
+        }
+
+        if let Some(popup) = self.popup.as_mut() {
+            let (x, y) = popup.local(cursor);
+            let inside = popup.goo.field(x, y) < 2.0;
+            if inside || down || popup.file_over.get() {
+                popup.kept = now;
+            }
+            if now.duration_since(popup.kept) > POPUP_GRACE {
+                popup.hide();
+                self.popup = None;
+            } else {
+                let pose = if popup.file_over.get() {
+                    Pose::Drop
+                } else {
+                    Pose::Open {
+                        height: zeta_ui::island::open_height(items.len()),
+                    }
+                };
+                popup.frame(&items, &mut self.thumbs, inside, pose, animate);
+                // The popup is short-lived; keep it responsive while it lasts.
+                busy = true;
+            }
+        }
+        busy
+    }
+
+    fn open_popup(&mut self, cursor: (i32, i32), t_ms: u64) {
+        let Some(mut popup) = Surface::create(&self.runtime, true) else {
+            return;
+        };
+        let Some(monitor) = os::monitor_at(cursor.0, cursor.1) else {
+            return;
+        };
+        let scale = popup.ui.window().scale_factor();
+        let lift = ((goo::TOP + 40.0) * scale).round() as i32;
+        let origin = popup_origin(cursor, rect(monitor.work), popup.size_px(), lift);
+        popup.presence.open_now(t_ms);
+        popup.show_at(origin);
+        self.popup = Some(popup);
+    }
+
+    /// Files dropped on either window go on the shelf; the window that took
+    /// them opens to show them.
+    fn take_drops(&mut self, t_ms: u64) {
+        let now = unix_now();
+        for surface in [self.top.as_mut(), self.popup.as_mut()]
+            .into_iter()
+            .flatten()
+        {
+            let paths: Vec<PathBuf> = surface.dropped.borrow_mut().drain(..).collect();
+            if paths.is_empty() {
+                continue;
+            }
+            self.runtime
+                .borrow_mut()
+                .shelf_edit(|shelf| shelf.add_paths(&paths, now) > 0);
+            surface.presence.open_now(t_ms);
+            surface.kept = Instant::now();
+        }
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn hwnd_of(window: &slint::Window) -> Option<zeta_win::HWND> {
+    use zeta_ui::slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    window
+        .with_winit_window(|window| match window.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Win32(handle) => Some(zeta_win::HWND(handle.hwnd.get() as *mut _)),
+            _ => None,
+        })
+        .flatten()
+}
+
+/// `zeta --island-smoke`: draw the island in each pose off-screen, with a
+/// sample shelf, and save a PNG of each under `<data>\ui-smoke`. Never
+/// touches the real shelf and never takes focus.
+pub fn smoke(data_root: &std::path::Path) -> i32 {
+    let selected = slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .with_winit_window_attributes_hook(|attributes| attributes.with_active(false))
+        .select();
+    if let Err(err) = selected {
+        elog!("island-smoke: no winit backend: {err}");
+        return 1;
+    }
+    let dir = data_root.join("ui-smoke");
+    let samples = match smoke_samples(&dir.join("island-samples")) {
+        Ok(samples) => samples,
+        Err(err) => {
+            elog!("island-smoke: cannot write samples: {err}");
+            return 1;
+        }
+    };
+    let mut shelf = zeta_shelf::Shelf::default();
+    shelf.add_paths(&samples, 0);
+    let ui = match IslandUi::new() {
+        Ok(ui) => Rc::new(ui),
+        Err(err) => {
+            elog!("island-smoke: {err}");
+            return 1;
+        }
+    };
+    ui.window()
+        .set_position(slint::PhysicalPosition::new(-4000, -4000));
+    if let Err(err) = ui.window().show() {
+        elog!("island-smoke: {err}");
+        return 1;
+    }
+    let steps: Vec<(&'static str, Pose, bool)> = vec![
+        ("rest-empty", Pose::Rest { wide: false }, false),
+        ("rest", Pose::Rest { wide: true }, true),
+        ("hover", Pose::Hover, true),
+        ("drop", Pose::Drop, true),
+        (
+            "open",
+            Pose::Open {
+                height: zeta_ui::island::open_height(3),
+            },
+            true,
+        ),
+        (
+            "open-empty",
+            Pose::Open {
+                height: zeta_ui::island::open_height(0),
+            },
+            false,
+        ),
+    ];
+    let failed = Rc::new(Cell::new(false));
+    smoke_step(
+        ui,
+        Rc::new(shelf.items),
+        Rc::new(dir),
+        steps,
+        0,
+        failed.clone(),
+    );
+    if let Err(err) = slint::run_event_loop_until_quit() {
+        elog!("island-smoke: {err}");
+        return 1;
+    }
+    i32::from(failed.get())
+}
+
+fn smoke_step(
+    ui: Rc<IslandUi>,
+    items: Rc<Vec<Item>>,
+    dir: Rc<PathBuf>,
+    steps: Vec<(&'static str, Pose, bool)>,
+    index: usize,
+    failed: Rc<Cell<bool>>,
+) {
+    let Some(&(name, pose, filled)) = steps.get(index) else {
+        let _ = slint::quit_event_loop();
+        return;
+    };
+    let shown: &[Item] = if filled { &items } else { &[] };
+    ui.set_tiles(&tiles(shown), |path| Image::load_from_path(path).ok());
+    let mut shape = Goo::new(pose);
+    shape.snap();
+    ui.set_frame(&shape);
+    slint::Timer::single_shot(Duration::from_millis(300), move || {
+        let path = dir.join(format!("island-{name}.png"));
+        let saved = ui
+            .window()
+            .take_snapshot()
+            .map_err(|err| err.to_string())
+            .and_then(|shot| crate::save_png(&path, &shot));
+        match saved {
+            Ok(()) => out!("island-smoke: {}", path.display()),
+            Err(err) => {
+                elog!("island-smoke {name}: {err}");
+                failed.set(true);
+            }
+        }
+        smoke_step(ui, items, dir, steps, index + 1, failed);
+    });
+}
+
+/// A picture, a text file and a PDF-named file for the sample shelf.
+fn smoke_samples(dir: &std::path::Path) -> std::io::Result<Vec<PathBuf>> {
+    std::fs::create_dir_all(dir)?;
+    let picture = dir.join("Sunset.png");
+    let mut pixels = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64u32 {
+        for x in 0..64u32 {
+            pixels.extend_from_slice(&[255, (120 + y * 2) as u8, (90 + x) as u8, 255]);
+        }
+    }
+    let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&pixels, 64, 64);
+    crate::save_png(&picture, &buffer).map_err(std::io::Error::other)?;
+    let notes = dir.join("Meeting notes.txt");
+    std::fs::write(&notes, "Sample shelf item.\n")?;
+    let report = dir.join("Quarterly report.pdf");
+    std::fs::write(&report, "%PDF-1.4\n% sample\n")?;
+    Ok(vec![report, notes, picture])
+}

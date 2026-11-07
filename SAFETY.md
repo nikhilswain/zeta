@@ -96,6 +96,8 @@ Conditions attached to that approval:
 
 | 2026-11-04 | Touchpad scroll direction: `RegSetValueExW`-equivalent write of `HKCU\...\PrecisionTouchpad\ScrollDirection` (0 standard, 1 reversed), the same value the Settings app writes | that one value under HKCU; no admin, no restart of the driver, no other key | the panel reads the current value before writing and flips it back on the next press; "standard" is 0 | approved ("go ahdead i gaive you permission for this") |
 
+| 2026-11-07 | Island: polling `GetCursorPos` and the primary mouse button (`GetAsyncKeyState`) at 30 Hz (125 Hz while pressed or animating) for hover and the shake gesture; reading the foreground window's rectangle and class for monitor and fullscreen; topmost no-activate overlay windows; an OLE drag source (`SHDoDragDrop`) for shelf files | no hook, no keyboard, no input synthesis; nothing written to other windows; the shelf stores file paths in `shelf.json` and never copies, moves or deletes files | turning the island and shake off stops the polling timer and closes the windows; removing Shelf drops the in-memory shelf | approved: the owner asked for the island and its shelf, and for shake-to-open ("shaking one seems like a good idea do that too") |
+
 ## Enforcement
 
 `cargo xtask audit` scans `crates/`, `apps/`, `xtask/` and `tools/` for tokens
