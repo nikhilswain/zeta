@@ -8,6 +8,7 @@ pub use slint;
 pub mod features;
 pub mod flyout;
 pub mod home;
+pub mod island;
 pub mod nav;
 pub mod notes;
 pub mod pages;
