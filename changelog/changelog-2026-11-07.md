@@ -11,6 +11,7 @@
 - 13:33 — New zeta_win::fluent: picks Mica (settings window) or Acrylic (flyout) only on Windows 11 22H2+ with transparency on and high contrast off, applies it through DWM, reads dark mode/transparency/high contrast/animation settings, finds the tray icon rectangle and keeps overlay window styles in place.
 - 13:36 — The tray host now runs inside the Slint event loop; all services (keep awake, layout, clipboard, URL cleaner, scrolling, hotkeys) live in one Runtime the settings UI will drive, with a per-feature status (On/Off/Removed/failure reason). An unreadable settings file no longer resets the running app to defaults; it keeps the last good copy.
 - 13:39 — New view models in zeta-ui for the settings window: sidebar groups and pages, breadcrumbs, the Features page rows (installed / available / coming later, with kept settings), settings search, and release notes parsed from release-notes.md.
+- 13:54 — New settings window (Slint, Fluent style) hosted inside the tray process: Mica backdrop that follows light/dark and falls back to a solid background, grouped sidebar showing only groups with installed features, breadcrumb title, settings search with keyboard-driven results that jump to and highlight a setting, icons-only sidebar below 860 px, and remembered size/position (ignored when that screen is gone). Closing hides it. zeta --ui [page] opens it in the running instance or starts Zeta with it; the old GDI panel moved to zeta --panel until it is removed. settings.json now stores window placement under "window" (the old "panel" key still loads).
 
 ## Verified
 
@@ -18,3 +19,4 @@
 - 13:20 — cargo xtask all passes with the binutils PATH prefix; env.ps1 resolves dlltool from binutils-only.
 - 13:29 — zeta --ui-probe: hotkey and UI request both delivered under the Slint loop; cargo xtask all passes.
 - 13:39 — cargo xtask all passes after the Runtime and view-model tasks (fmt, clippy -D warnings, workspace tests, selftest, audit).
+- 13:54 — Settings window checked by hand in the sandbox: Mica visible, group highlighted for a feature page, second zeta --ui general switched the running window and exited 0, close hid the window and saved placement, relaunch restored it, narrow window showed the icon sidebar. cargo xtask all passes.

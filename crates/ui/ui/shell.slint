@@ -1,0 +1,298 @@
+// Window frame: grouped sidebar, settings search, breadcrumb and page area.
+
+import { LineEdit, ScrollView, Palette } from "std-widgets.slint";
+import { Icon, NavItem, Tone, Motion } from "controls.slint";
+
+export struct NavEntry {
+    key: string,
+    icon: string,
+    label: string,
+    separator: bool,
+}
+
+export struct Crumb {
+    key: string,
+    label: string,
+}
+
+export struct SearchRow {
+    label: string,
+    setting: string,
+}
+
+/// Shell state, driven from Rust (`zeta_ui::window`).
+export global Nav {
+    in property <[NavEntry]> entries;
+    in-out property <string> current: "home";
+    /// Sidebar entry to mark: the page itself, or the group a feature page sits in.
+    in property <string> section: "home";
+    in property <[Crumb]> crumbs;
+    in property <[SearchRow]> results;
+    in-out property <string> query;
+    in-out property <int> selected;
+    in-out property <bool> searching;
+    /// Title of the card to flash after a search jump; pages compare against it.
+    in-out property <string> highlight;
+    callback navigate(string);
+    callback step(int);
+    callback search(string);
+    callback pick(int);
+}
+
+component SearchBox {
+    in property <bool> autofocus;
+    callback dismissed;
+    forward-focus: edit;
+    height: 32px;
+
+    init => {
+        if (root.autofocus) {
+            edit.focus();
+        }
+    }
+
+    // Arrow keys and Enter drive the result list while the text keeps focus.
+    FocusScope {
+        width: 100%;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                Nav.query = "";
+                Nav.search("");
+                root.dismissed();
+                return accept;
+            }
+            if (Nav.results.length == 0) {
+                return reject;
+            }
+            if (event.text == Key.DownArrow) {
+                Nav.selected = Math.min(Nav.selected + 1, Nav.results.length - 1);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                Nav.selected = Math.max(Nav.selected - 1, 0);
+                return accept;
+            }
+            if (event.text == Key.Return) {
+                Nav.pick(Nav.selected);
+                root.dismissed();
+                return accept;
+            }
+            reject
+        }
+        edit := LineEdit {
+            width: 100%;
+            placeholder-text: "Find a setting";
+            text <=> Nav.query;
+            accessible-label: "Find a setting";
+            edited(text) => {
+                Nav.selected = 0;
+                Nav.search(text);
+            }
+            changed has-focus => {
+                Nav.searching = self.has-focus;
+                if (!self.has-focus) {
+                    root.dismissed();
+                }
+            }
+        }
+    }
+}
+
+component Breadcrumb inherits HorizontalLayout {
+    spacing: 12px;
+    alignment: start;
+    for crumb[i] in Nav.crumbs: HorizontalLayout {
+        spacing: 12px;
+        Text {
+            text: crumb.label;
+            font-size: 28px;
+            font-weight: 600;
+            color: i == Nav.crumbs.length - 1 ? Palette.foreground : (link.has-hover ? Palette.foreground : Tone.secondary-text);
+            vertical-alignment: center;
+            link := TouchArea {
+                enabled: i < Nav.crumbs.length - 1;
+                mouse-cursor: self.enabled ? pointer : default;
+                clicked => { Nav.navigate(crumb.key); }
+            }
+        }
+        if i < Nav.crumbs.length - 1: Icon {
+            text: "\u{E76C}";
+            font-size: 14px;
+            color: Tone.secondary-text;
+        }
+    }
+}
+
+export component Shell inherits Rectangle {
+    property <bool> compact: root.width < 860px;
+    property <bool> search-open;
+    property <bool> keyboard-nav;
+
+    // Positioned, not laid out: the sidebar width depends on the window width,
+    // which a layout would feed back into the window's own size constraints.
+    property <length> side: root.compact ? 60px : 300px;
+
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.side;
+        height: root.height;
+        padding: 8px;
+        padding-top: 12px;
+        spacing: 2px;
+        alignment: start;
+
+        if !root.compact: SearchBox { }
+        if root.compact: NavItem {
+            icon: "\u{E721}";
+            label: "Find a setting";
+            compact: true;
+            clicked => { root.search-open = true; }
+        }
+        Rectangle { height: 10px; }
+
+        nav-keys := FocusScope {
+            focus-changed-event(reason) => {
+                root.keyboard-nav = reason == FocusReason.tab-navigation;
+            }
+            key-pressed(event) => {
+                if (event.text == Key.UpArrow) {
+                    root.keyboard-nav = true;
+                    Nav.step(-1);
+                    return accept;
+                }
+                if (event.text == Key.DownArrow) {
+                    root.keyboard-nav = true;
+                    Nav.step(1);
+                    return accept;
+                }
+                reject
+            }
+            VerticalLayout {
+                spacing: 2px;
+                accessible-role: list;
+                accessible-label: "Settings pages";
+                for entry in Nav.entries: VerticalLayout {
+                    if entry.separator: Rectangle {
+                        height: 13px;
+                        Rectangle {
+                            height: 1px;
+                            background: Tone.divider;
+                        }
+                    }
+                    if !entry.separator: NavItem {
+                        icon: entry.icon;
+                        label: entry.label;
+                        active: entry.key == Nav.section;
+                        compact: root.compact;
+                        focused: nav-keys.has-focus && root.keyboard-nav && entry.key == Nav.section;
+                        clicked => {
+                            root.keyboard-nav = false;
+                            Nav.navigate(entry.key);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.side;
+        y: 0px;
+        // Overhangs right and bottom so only the top and left edges show.
+        width: root.width - root.side + 1px;
+        height: root.height + 1px;
+        background: Tone.frame;
+        border-top-left-radius: 8px;
+        border-width: 1px;
+        border-color: Tone.card-border;
+
+        VerticalLayout {
+            padding-top: 24px;
+            spacing: 20px;
+            Breadcrumb {
+                padding-left: 40px;
+                padding-right: 40px;
+                height: 40px;
+            }
+            ScrollView {
+                VerticalLayout {
+                    padding-left: 40px;
+                    padding-right: 40px;
+                    padding-bottom: 32px;
+                    spacing: 4px;
+                    alignment: start;
+                    @children
+                }
+            }
+        }
+    }
+
+    // Narrow windows trade the search box for a button that opens it here.
+    if root.compact && root.search-open: Rectangle {
+        x: 8px;
+        y: 8px;
+        width: 320px;
+        height: 48px;
+        border-radius: 8px;
+        background: Palette.background;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #00000040;
+        SearchBox {
+            x: 8px;
+            width: parent.width - 16px;
+            autofocus: true;
+            dismissed => { root.search-open = false; }
+        }
+    }
+
+    if Nav.searching && Nav.results.length > 0: Rectangle {
+        x: 8px;
+        y: root.compact ? 58px : 48px;
+        width: 360px;
+        height: Nav.results.length * 44px + 8px;
+        border-radius: 8px;
+        background: Palette.background;
+        border-width: 1px;
+        border-color: Tone.card-border;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #00000040;
+        accessible-role: list;
+        accessible-label: "Search results";
+
+        VerticalLayout {
+            padding: 4px;
+            for row[i] in Nav.results: Rectangle {
+                height: 44px;
+                border-radius: 4px;
+                background: i == Nav.selected ? Tone.subtle-selected : pick.has-hover ? Tone.subtle-hover : transparent;
+                accessible-role: list-item;
+                accessible-label: row.setting != "" ? row.setting + ", " + row.label : row.label;
+                accessible-item-selected: i == Nav.selected;
+                pick := TouchArea {
+                    clicked => {
+                        Nav.pick(i);
+                        root.search-open = false;
+                    }
+                }
+                VerticalLayout {
+                    padding-left: 12px;
+                    alignment: center;
+                    Text {
+                        text: row.setting != "" ? row.setting : row.label;
+                        font-size: 14px;
+                        color: Palette.foreground;
+                        overflow: elide;
+                    }
+                    if row.setting != "": Text {
+                        text: row.label;
+                        font-size: 12px;
+                        color: Tone.secondary-text;
+                    }
+                }
+            }
+        }
+    }
+}

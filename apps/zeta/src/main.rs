@@ -31,6 +31,7 @@ macro_rules! elog {
 mod runtime;
 #[allow(dead_code)]
 mod status;
+mod ui_host;
 
 const USAGE: &str = "\
 Zeta — Windows tray host (M0-W)
@@ -48,7 +49,8 @@ USAGE:
     zeta --clipboard-smoke    copy a marker ourselves and prove the listener saw it
     zeta --scroll-probe [SECS]   log every wheel event the hook sees, then exit
     zeta --clean URL [--strip a,b]   strip tracking parameters from a link
-    zeta --ui [0|1|2|3]     panel: clipboard, clean URL, layout, scrolling
+    zeta --ui [PAGE]        open settings (home, features, general, scrolling, ...)
+    zeta --panel [0|1|2|3]  old panel: clipboard, clean URL, layout, scrolling
     zeta --rules              list the cleaning rules (built-in and yours)
     zeta --rules-add TOKEN    add a name globally, or host|name for one site
     zeta --rules-disable TOKEN   switch a built-in name (or |utm_*) off
@@ -57,7 +59,8 @@ USAGE:
     zeta --clean-clipboard    clean the link currently on the clipboard, in place
     zeta --scroll-probe [SECS]   log every wheel event the hook sees, then exit
     zeta --clean URL [--strip a,b]   strip tracking parameters from a link
-    zeta --ui [0|1|2|3]     panel: clipboard, clean URL, layout, scrolling
+    zeta --ui [PAGE]        open settings (home, features, general, scrolling, ...)
+    zeta --panel [0|1|2|3]  old panel: clipboard, clean URL, layout, scrolling
     zeta --rules              list the cleaning rules (built-in and yours)
     zeta --rules-add TOKEN    add a name globally, or host|name for one site
     zeta --rules-disable TOKEN   switch a built-in name (or |utm_*) off
@@ -85,7 +88,7 @@ fn run() -> i32 {
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        None => tray_main(),
+        None => tray_main(None),
         Some("--selftest") => selftest(),
         Some("--keep-awake") => keep_awake_demo(args.get(1)),
         Some("--tray-smoke") => tray_smoke(args.get(1)),
@@ -100,7 +103,8 @@ fn run() -> i32 {
             clean_url(&url_rules(&settings), args.get(1), args.get(3), args.get(2))
         }
         Some("--scroll-probe") => scroll_probe(args.get(1)),
-        Some("--ui") => ui_main(args.get(1)),
+        Some("--ui") => open_settings(args.get(1).map(String::as_str)),
+        Some("--panel") => ui_main(args.get(1)),
         Some("--ui-probe") => probe::ui_probe(),
         Some("--rules") => rules_list(),
         Some("--rules-add") => rules_edit(args.get(1), RuleAction::Add),
@@ -758,12 +762,12 @@ impl zeta_win::PanelModel for PanelUi {
     }
 
     fn initial_position(&self) -> Option<(i32, i32)> {
-        self.settings.panel.x.zip(self.settings.panel.y)
+        self.settings.window.x.zip(self.settings.window.y)
     }
 
     fn window_moved(&mut self, x: i32, y: i32) {
-        self.settings.panel.x = Some(x);
-        self.settings.panel.y = Some(y);
+        self.settings.window.x = Some(x);
+        self.settings.window.y = Some(y);
         if let Err(err) = self.store.save(&self.settings) {
             elog!("cannot save panel position: {err}");
         }
@@ -2041,7 +2045,7 @@ fn spawn_panel() {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             match std::process::Command::new(exe)
-                .arg("--ui")
+                .arg("--panel")
                 .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
             {
@@ -2053,7 +2057,15 @@ fn spawn_panel() {
     }
 }
 
-fn tray_main() -> i32 {
+/// `zeta --ui [page]`: hand the request to the running tray, or start it.
+fn open_settings(page: Option<&str>) -> i32 {
+    if zeta_win::request_ui(page) {
+        return 0;
+    }
+    tray_main(Some(page.unwrap_or("home")))
+}
+
+fn tray_main(open_page: Option<&str>) -> i32 {
     use std::cell::RefCell;
     use std::rc::Rc;
     use zeta_ui::slint;
@@ -2093,25 +2105,31 @@ fn tray_main() -> i32 {
     // Settings changed in the panel reach this process within two seconds.
     tray.set_timer(2000);
 
-    let window = match zeta_ui::SettingsWindow::new() {
-        Ok(window) => window,
-        Err(err) => {
-            elog!("slint failed: {err}");
-            return 1;
-        }
-    };
+    let host = Rc::new(RefCell::new(ui_host::UiHost::new(runtime.clone())));
     let tray = Rc::new(RefCell::new(tray));
     let drain: Rc<dyn Fn()> = {
-        let (tray, runtime) = (tray.clone(), runtime.clone());
+        let (tray, runtime, host) = (tray.clone(), runtime.clone(), host.clone());
         Rc::new(move || {
             let events = tray.borrow_mut().take_events();
             for event in events {
-                let quit = event == TrayEvent::Quit;
-                runtime
-                    .borrow_mut()
-                    .handle_tray(event, &mut tray.borrow_mut());
-                if quit {
-                    let _ = slint::quit_event_loop();
+                match event {
+                    TrayEvent::ShowSettings(page) => host.borrow_mut().show(page.as_deref()),
+                    TrayEvent::OpenPanel | TrayEvent::LeftClick => host.borrow_mut().show(None),
+                    TrayEvent::Quit => {
+                        runtime
+                            .borrow_mut()
+                            .handle_tray(event, &mut tray.borrow_mut());
+                        let _ = slint::quit_event_loop();
+                    }
+                    TrayEvent::Tick => {
+                        runtime
+                            .borrow_mut()
+                            .handle_tray(event, &mut tray.borrow_mut());
+                        host.borrow_mut().tick();
+                    }
+                    event => runtime
+                        .borrow_mut()
+                        .handle_tray(event, &mut tray.borrow_mut()),
                 }
             }
         })
@@ -2128,7 +2146,9 @@ fn tray_main() -> i32 {
     out!("  menu:     right-click it for Keep awake / Clean clipboard link / Quit");
     out!("  test it:  focus any normal window, press Ctrl+Alt+Left, watch this console");
 
-    let _keep = window;
+    if let Some(page) = open_page {
+        host.borrow_mut().show(Some(page));
+    }
     let result = slint::run_event_loop_until_quit();
     runtime.borrow_mut().shutdown();
     if let Err(err) = result {

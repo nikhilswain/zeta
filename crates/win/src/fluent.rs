@@ -185,6 +185,15 @@ pub fn work_area_bottom_right() -> (i32, i32) {
     (area.right, area.bottom)
 }
 
+/// True when the point lies on a connected monitor; saved window positions
+/// from an unplugged screen fail this.
+pub fn on_screen(x: i32, y: i32) -> bool {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
+    // SAFETY: a pure query.
+    !unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL) }.is_invalid()
+}
+
 const OVERLAY_EX: u32 = WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0;
 
 /// No taskbar or Alt+Tab entry, never takes focus, always on top. Styles are
@@ -266,6 +275,11 @@ mod tests {
             backdrop_for(Material::Window, Some(19045), true, false),
             Backdrop::Opaque
         );
+    }
+
+    #[test]
+    fn far_away_point_is_off_screen() {
+        assert!(!on_screen(-1_000_000, -1_000_000));
     }
 
     #[test]

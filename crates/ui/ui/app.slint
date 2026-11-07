@@ -1,5 +1,25 @@
+import { Palette } from "std-widgets.slint";
+import { Shell, Nav, NavEntry, Crumb, SearchRow } from "shell.slint";
+import { Motion, Tone } from "controls.slint";
+
+export { Nav, NavEntry, Crumb, SearchRow, Motion }
+
 export component SettingsWindow inherits Window {
+    /// False when Windows gives us no Mica (transparency off, high contrast, Windows 10).
+    in property <bool> backdrop: true;
+
     title: "Zeta";
     preferred-width: 1000px;
     preferred-height: 680px;
+    min-width: 720px;
+    min-height: 500px;
+    background: root.backdrop ? transparent : Palette.background;
+    default-font-family: "Segoe UI Variable Text";
+
+    Shell {
+        Text {
+            text: "This page is on its way.";
+            color: Tone.secondary-text;
+        }
+    }
 }

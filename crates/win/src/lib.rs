@@ -27,6 +27,8 @@ pub use scroll::ScrollHook;
 pub use sys::{ScreenInfo, screen_info};
 pub use tray::{Tray, TrayEvent, request_ui};
 pub use window::{Window, pump_once, show_text};
+/// Window handles cross into the app (Slint gives us the raw value).
+pub use windows::Win32::Foundation::HWND;
 
 /// The registry subkey that holds the touchpad settings.
 fn touchpad_key() -> windows::core::PCWSTR {

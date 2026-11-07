@@ -12,6 +12,37 @@ pub enum Page {
     General,
 }
 
+impl Page {
+    /// Stable name used by the sidebar model and `zeta --ui <page>`.
+    pub fn key(&self) -> String {
+        match self {
+            Page::Home => "home".into(),
+            Page::Features => "features".into(),
+            Page::General => "general".into(),
+            Page::Group(group) => group.id().into(),
+            Page::Feature(id) => id.key().into(),
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Page> {
+        match key {
+            "home" => Some(Page::Home),
+            "features" => Some(Page::Features),
+            "general" => Some(Page::General),
+            _ => PageId::ALL
+                .into_iter()
+                .find(|id| id.key() == key)
+                .map(Page::Feature)
+                .or_else(|| {
+                    FeatureGroup::ALL
+                        .into_iter()
+                        .find(|g| g.id() == key)
+                        .map(Page::Group)
+                }),
+        }
+    }
+}
+
 /// One settings page per implemented feature; the four scroll features share one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PageId {
@@ -30,6 +61,16 @@ impl PageId {
         PageId::CleanUrl,
         PageId::Scrolling,
     ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            PageId::KeepAwake => "keep-awake",
+            PageId::WindowLayout => "window-layout",
+            PageId::Clipboard => "clipboard",
+            PageId::CleanUrl => "clean-url",
+            PageId::Scrolling => "scrolling",
+        }
+    }
 
     pub fn title(self) -> &'static str {
         match self {
@@ -150,5 +191,16 @@ mod tests {
             breadcrumb(&Page::Feature(PageId::Scrolling)),
             ["Mouse & keyboard", "Scrolling"]
         );
+    }
+
+    #[test]
+    fn page_keys_round_trip() {
+        let mut pages = vec![Page::Home, Page::Features, Page::General];
+        pages.extend(FeatureGroup::ALL.map(Page::Group));
+        pages.extend(PageId::ALL.map(Page::Feature));
+        for page in pages {
+            assert_eq!(Page::from_key(&page.key()), Some(page), "{page:?}");
+        }
+        assert_eq!(Page::from_key("nope"), None);
     }
 }

@@ -9,3 +9,4 @@ pub mod features;
 pub mod nav;
 pub mod notes;
 pub mod search;
+pub mod window;

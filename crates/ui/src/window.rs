@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The settings window: sidebar, search and page frame.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use zeta_core::{Feature, FeatureGroup};
+
+use crate::nav::{self, Page, PageId};
+use crate::search::{self, SearchEntry, SearchHit};
+use crate::{Crumb, Motion, Nav, NavEntry, SearchRow, SettingsWindow};
+
+/// How long a card stays highlighted after a search jump.
+const HIGHLIGHT: Duration = Duration::from_millis(1500);
+
+#[derive(Default)]
+struct State {
+    installed: Vec<Feature>,
+    index: Vec<SearchEntry>,
+    hits: Vec<SearchHit>,
+    on_navigate: Option<Rc<dyn Fn(Page)>>,
+}
+
+pub struct SettingsUi {
+    window: SettingsWindow,
+    state: Rc<RefCell<State>>,
+}
+
+impl SettingsUi {
+    pub fn new() -> Result<Self, slint::PlatformError> {
+        let window = SettingsWindow::new()?;
+        let state = Rc::new(RefCell::new(State {
+            index: search::default_index(),
+            ..State::default()
+        }));
+        let nav = window.global::<Nav>();
+
+        nav.on_navigate({
+            let (weak, state) = (window.as_weak(), state.clone());
+            move |key| {
+                if let (Some(window), Some(page)) = (weak.upgrade(), Page::from_key(&key)) {
+                    navigate(&window, &state, page);
+                }
+            }
+        });
+        nav.on_step({
+            let (weak, state) = (window.as_weak(), state.clone());
+            move |delta| {
+                let Some(window) = weak.upgrade() else { return };
+                let keys: Vec<SharedString> = window
+                    .global::<Nav>()
+                    .get_entries()
+                    .iter()
+                    .filter(|entry| !entry.separator)
+                    .map(|entry| entry.key)
+                    .collect();
+                let current = window.global::<Nav>().get_section();
+                let at = keys.iter().position(|key| *key == current).unwrap_or(0) as i32;
+                let next = (at + delta).clamp(0, keys.len() as i32 - 1) as usize;
+                if let Some(page) = keys.get(next).and_then(|key| Page::from_key(key)) {
+                    navigate(&window, &state, page);
+                }
+            }
+        });
+        nav.on_search({
+            let (weak, state) = (window.as_weak(), state.clone());
+            move |query| {
+                let Some(window) = weak.upgrade() else { return };
+                let mut state = state.borrow_mut();
+                let installed = state.installed.clone();
+                state.hits = search::search(&state.index, &query)
+                    .into_iter()
+                    .filter(|hit| page_visible(&hit.page, &installed))
+                    .collect();
+                let rows: Vec<SearchRow> = state
+                    .hits
+                    .iter()
+                    .map(|hit| SearchRow {
+                        label: hit.label.as_str().into(),
+                        setting: hit.setting.clone().unwrap_or_default().into(),
+                    })
+                    .collect();
+                window.global::<Nav>().set_results(model(rows));
+            }
+        });
+        nav.on_pick({
+            let (weak, state) = (window.as_weak(), state.clone());
+            move |index| {
+                let Some(window) = weak.upgrade() else { return };
+                let hit = state.borrow().hits.get(index as usize).cloned();
+                let Some(hit) = hit else { return };
+                let nav = window.global::<Nav>();
+                nav.set_query(SharedString::new());
+                nav.set_results(model(Vec::new()));
+                state.borrow_mut().hits.clear();
+                navigate(&window, &state, hit.page);
+                if let Some(setting) = hit.setting {
+                    nav.set_highlight(setting.into());
+                    let weak = window.as_weak();
+                    slint::Timer::single_shot(HIGHLIGHT, move || {
+                        if let Some(window) = weak.upgrade() {
+                            window.global::<Nav>().set_highlight(SharedString::new());
+                        }
+                    });
+                }
+            }
+        });
+
+        let ui = Self { window, state };
+        ui.set_installed(&[]);
+        ui.set_page(Page::Home);
+        Ok(ui)
+    }
+
+    pub fn show(&self, page: Page) {
+        self.set_page(page);
+        let _ = self.window.show();
+    }
+
+    pub fn hide(&self) {
+        let _ = self.window.hide();
+    }
+
+    pub fn set_installed(&self, installed: &[Feature]) {
+        self.state.borrow_mut().installed = installed.to_vec();
+        self.window
+            .global::<Nav>()
+            .set_entries(model(sidebar_entries(installed)));
+        let current = Page::from_key(&self.window.global::<Nav>().get_current());
+        if !current.is_some_and(|page| page_visible(&page, installed)) {
+            self.set_page(Page::Home);
+        }
+    }
+
+    pub fn on_navigate(&self, f: impl Fn(Page) + 'static) {
+        self.state.borrow_mut().on_navigate = Some(Rc::new(f));
+    }
+
+    pub fn window(&self) -> &slint::Window {
+        self.window.window()
+    }
+
+    /// Windows' "Animation effects" setting.
+    pub fn set_animations(&self, on: bool) {
+        self.window.global::<Motion>().set_enabled(on);
+    }
+
+    /// Whether Mica is behind the window; otherwise it paints its own background.
+    pub fn set_backdrop(&self, on: bool) {
+        self.window.set_backdrop(on);
+    }
+
+    pub fn sidebar_labels(&self) -> Vec<String> {
+        self.window
+            .global::<Nav>()
+            .get_entries()
+            .iter()
+            .filter(|entry| !entry.separator)
+            .map(|entry| entry.label.to_string())
+            .collect()
+    }
+
+    fn set_page(&self, page: Page) {
+        apply_page(&self.window, page);
+    }
+}
+
+fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(items))
+}
+
+fn navigate(window: &SettingsWindow, state: &Rc<RefCell<State>>, page: Page) {
+    apply_page(window, page);
+    let callback = state.borrow().on_navigate.clone();
+    if let Some(callback) = callback {
+        callback(page);
+    }
+}
+
+fn apply_page(window: &SettingsWindow, page: Page) {
+    let nav = window.global::<Nav>();
+    nav.set_current(page.key().into());
+    nav.set_section(crumb_keys(&page)[0].as_str().into());
+    let keys = crumb_keys(&page);
+    let crumbs: Vec<Crumb> = nav::breadcrumb(&page)
+        .into_iter()
+        .zip(keys)
+        .map(|(label, key)| Crumb {
+            key: key.into(),
+            label: label.into(),
+        })
+        .collect();
+    nav.set_crumbs(model(crumbs));
+}
+
+fn crumb_keys(page: &Page) -> Vec<String> {
+    match page {
+        Page::Feature(id) => vec![Page::Group(nav::group_of(*id)).key(), page.key()],
+        _ => vec![page.key()],
+    }
+}
+
+fn page_visible(page: &Page, installed: &[Feature]) -> bool {
+    match page {
+        Page::Home | Page::Features | Page::General => true,
+        Page::Group(group) => installed.iter().any(|f| f.group() == *group),
+        Page::Feature(id) => installed.iter().any(|f| nav::page_id(*f) == Some(*id)),
+    }
+}
+
+fn entry(page: Page, icon: &str, label: &str) -> NavEntry {
+    NavEntry {
+        key: page.key().into(),
+        icon: icon.into(),
+        label: label.into(),
+        separator: false,
+    }
+}
+
+fn sidebar_entries(installed: &[Feature]) -> Vec<NavEntry> {
+    let mut entries = vec![entry(Page::Home, "\u{E80F}", "Home")];
+    for group in nav::visible_groups(installed) {
+        entries.push(entry(
+            Page::Group(group),
+            group_icon(group),
+            nav::sidebar_title(group),
+        ));
+    }
+    entries.push(NavEntry {
+        separator: true,
+        ..NavEntry::default()
+    });
+    entries.push(entry(Page::Features, "\u{E71D}", "Features"));
+    entries.push(entry(Page::General, "\u{E713}", "General"));
+    entries
+}
+
+/// Segoe Fluent Icons code points.
+pub fn group_icon(group: FeatureGroup) -> &'static str {
+    match group {
+        FeatureGroup::WindowsDock => "\u{E7C4}",
+        FeatureGroup::MouseKeyboard => "\u{E962}",
+        FeatureGroup::ClipboardFiles => "\u{E77F}",
+        FeatureGroup::Sound => "\u{E767}",
+        FeatureGroup::EnergyDisplay => "\u{E7E8}",
+        FeatureGroup::Tools => "\u{E90F}",
+        FeatureGroup::DynamicIsland => "\u{E8BD}",
+        FeatureGroup::Monitor => "\u{E9D9}",
+    }
+}
+
+pub fn page_icon(page: PageId) -> &'static str {
+    match page {
+        PageId::KeepAwake => "\u{E708}",
+        PageId::WindowLayout => "\u{F0E2}",
+        PageId::Clipboard => "\u{E77F}",
+        PageId::CleanUrl => "\u{E71B}",
+        PageId::Scrolling => "\u{E962}",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sidebar_lists_visible_groups() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = SettingsUi::new().expect("window");
+        ui.set_installed(&[Feature::KeepAwake]);
+        assert_eq!(
+            ui.sidebar_labels(),
+            ["Home", "Energy & display", "Features", "General"]
+        );
+    }
+
+    #[test]
+    fn search_pick_navigates_and_highlights() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = SettingsUi::new().expect("window");
+        ui.set_installed(&[Feature::SmoothScroll]);
+        let nav = ui.window.global::<Nav>();
+        nav.invoke_search("smo".into());
+        let results: Vec<SearchRow> = nav.get_results().iter().collect();
+        let at = results
+            .iter()
+            .position(|row| row.setting == "Smooth scrolling")
+            .expect("smooth scrolling is offered");
+        nav.invoke_pick(at as i32);
+        assert_eq!(nav.get_current(), "scrolling");
+        assert_eq!(nav.get_section(), "mouseKeyboard");
+        assert_eq!(nav.get_highlight(), "Smooth scrolling");
+        assert_eq!(nav.get_results().row_count(), 0);
+    }
+
+    #[test]
+    fn search_hides_pages_of_features_not_installed() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = SettingsUi::new().expect("window");
+        ui.set_installed(&[Feature::KeepAwake]);
+        let nav = ui.window.global::<Nav>();
+        nav.invoke_search("smo".into());
+        assert_eq!(nav.get_results().row_count(), 0);
+    }
+}

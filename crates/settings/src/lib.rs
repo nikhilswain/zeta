@@ -49,16 +49,20 @@ pub struct Settings {
     pub window_layout: WindowLayoutSettings,
     pub url_cleaner: UrlCleanerSettings,
     pub scroll: ScrollSettings,
-    pub panel: PanelSettings,
+    /// Settings window placement; read from the old `panel` key too.
+    #[serde(alias = "panel")]
+    pub window: WindowSettings,
 }
 
-/// Placement of the floating utility panel. Coordinates are optional so a
-/// clean install lets Windows choose a sensible first location.
+/// Last settings window placement, in physical pixels. Unset on a clean
+/// install so Windows chooses the first location.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct PanelSettings {
+pub struct WindowSettings {
     pub x: Option<i32>,
     pub y: Option<i32>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
 }
 
 /// The wheel hook's switches. Off by default: it observes every wheel event in
@@ -177,7 +181,7 @@ impl Default for Settings {
             window_layout: WindowLayoutSettings::default(),
             url_cleaner: UrlCleanerSettings::default(),
             scroll: ScrollSettings::default(),
-            panel: PanelSettings::default(),
+            window: WindowSettings::default(),
         }
     }
 }
@@ -471,5 +475,16 @@ mod tests {
     fn missing_fields_use_defaults() {
         let decoded: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(decoded, Settings::default());
+    }
+
+    #[test]
+    fn old_panel_key_still_loads() {
+        let settings: Settings = serde_json::from_str(r#"{"panel":{"x":10,"y":20}}"#).unwrap();
+        assert_eq!((settings.window.x, settings.window.y), (Some(10), Some(20)));
+        assert!(
+            serde_json::to_string(&settings)
+                .unwrap()
+                .contains(r#""window":"#)
+        );
     }
 }
