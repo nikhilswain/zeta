@@ -57,6 +57,17 @@ pub fn set_click_through(hwnd: HWND, on: bool) -> bool {
     }
 }
 
+/// Post a primary-button release at (-1, -1) to our own window, for when an
+/// OLE drag consumed the real one.
+pub fn release_button(hwnd: HWND) {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_LBUTTONUP};
+    // Both coordinates -1, packed as two 16-bit words.
+    let outside = LPARAM(0xFFFF_FFFF);
+    // SAFETY: posting to our own window; no pointers are passed.
+    let _ = unsafe { PostMessageW(hwnd, WM_LBUTTONUP, WPARAM(0), outside) };
+}
+
 pub fn cursor() -> (i32, i32) {
     let mut point = POINT::default();
     // SAFETY: plain out-parameter.

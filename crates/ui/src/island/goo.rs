@@ -185,6 +185,14 @@ impl Goo {
         smooth_min(pill, drop, k)
     }
 
+    /// Is the pointer over the island: inside the shape (with a little slack),
+    /// or in the strip between the pill and the top of the screen.
+    pub fn hit(&self, x: f32, y: f32) -> bool {
+        let half = self.shape().w / 2.0;
+        let above = y < TOP + 2.0 && (x - WIDTH / 2.0).abs() <= half;
+        above || self.field(x, y) < 2.0
+    }
+
     pub fn contains(&self, x: f32, y: f32) -> bool {
         self.field(x, y) < 0.0
     }
@@ -274,6 +282,18 @@ mod tests {
         goo.snap();
         assert!(!goo.step(1.0 / 120.0));
         assert_eq!(goo.shape(), shape_for(Pose::Hover));
+    }
+
+    #[test]
+    fn the_screen_edge_above_the_pill_counts_as_over_it() {
+        let goo = Goo::new(Pose::Rest { wide: false });
+        assert!(
+            goo.hit(WIDTH / 2.0, 0.0),
+            "pointer pushed against the top edge"
+        );
+        assert!(goo.hit(WIDTH / 2.0 + 70.0, 1.0));
+        assert!(!goo.hit(WIDTH / 2.0 + 120.0, 0.0), "beside the pill");
+        assert!(!goo.hit(WIDTH / 2.0, 60.0));
     }
 
     #[test]

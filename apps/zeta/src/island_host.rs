@@ -36,7 +36,7 @@ const PROBE: Duration = Duration::from_millis(400);
 /// A shaken-open shelf closes this long after the pointer leaves it.
 const POPUP_GRACE: Duration = Duration::from_millis(700);
 /// How often shelf files are checked for having been moved or deleted.
-const PRUNE: Duration = Duration::from_secs(3);
+const PRUNE: Duration = Duration::from_secs(10);
 /// Image files larger than this get a badge instead of a thumbnail.
 const THUMB_LIMIT: u64 = 20 * 1024 * 1024;
 
@@ -66,7 +66,6 @@ struct Surface {
     last_step: Instant,
     /// Overlay styles applied once the native window exists.
     styled: bool,
-    click_through: Option<bool>,
     guarded: Instant,
     hidden: bool,
     /// The monitor and window width it was centred for.
@@ -184,7 +183,6 @@ impl Surface {
             shown_items: None,
             last_step: now,
             styled: false,
-            click_through: None,
             guarded: now,
             hidden: true,
             placed: None,
@@ -254,16 +252,14 @@ impl Surface {
             } else if now.duration_since(self.guarded) > Duration::from_secs(1) {
                 self.guarded = now;
                 if fluent::guard_overlay(hwnd) {
-                    self.click_through = None;
                     self.dirty = true;
                 }
             }
-            let through = !(inside || self.file_over.get());
-            if self.click_through != Some(through) {
-                if os::set_click_through(hwnd, through) {
-                    self.ui.window().request_redraw();
-                }
-                self.click_through = Some(through);
+            // Only the shape catches the pointer, during a drag too, so a
+            // file dropped beside the island still reaches the app below.
+            // The real style is checked every beat: winit may rewrite it.
+            if os::set_click_through(hwnd, !inside) {
+                self.ui.window().request_redraw();
             }
         }
 
@@ -351,15 +347,9 @@ fn drag_out(weak: &Weak<IslandUi>, paths: &[PathBuf]) {
     if let Err(err) = os::drag_files(hwnd, paths) {
         elog!("drag out failed: {err}");
     }
-    // The drag swallowed the button release; tell Slint it happened.
-    let gone = slint::LogicalPosition::new(-1.0, -1.0);
-    ui.window()
-        .dispatch_event(slint::platform::WindowEvent::PointerReleased {
-            position: gone,
-            button: slint::platform::PointerEventButton::Left,
-        });
-    ui.window()
-        .dispatch_event(slint::platform::WindowEvent::PointerExited);
+    // The drag swallowed the button release; hand it to the window so winit
+    // lets go of the mouse capture and Slint sees the press end.
+    os::release_button(hwnd);
 }
 
 fn thumb(cache: &mut HashMap<PathBuf, Option<Image>>, path: &std::path::Path) -> Option<Image> {
@@ -412,7 +402,7 @@ impl Inner {
             self.pruned = Some(now);
             self.runtime
                 .borrow_mut()
-                .shelf_edit(|shelf| shelf.prune(|path| path.exists()) > 0);
+                .shelf_edit(|shelf| shelf.prune(|path| !zeta_shelf::is_gone(path)) > 0);
         }
         let (items, hide_fullscreen, shake_on) = {
             let runtime = self.runtime.borrow();
@@ -450,7 +440,7 @@ impl Inner {
             }
             if !top.hidden {
                 let (x, y) = top.local(cursor);
-                let inside = top.goo.field(x, y) < 2.0;
+                let inside = top.goo.hit(x, y);
                 let pose = top
                     .presence
                     .update(t_ms, inside, top.file_over.get(), items.len());
@@ -460,7 +450,7 @@ impl Inner {
 
         let over_top = self.top.as_ref().is_some_and(|top| {
             let (x, y) = top.local(cursor);
-            !top.hidden && top.goo.field(x, y) < 2.0
+            !top.hidden && top.goo.hit(x, y)
         });
         if shake_on
             && self.shake.sample(t_ms, cursor.0, cursor.1, down)
@@ -472,12 +462,13 @@ impl Inner {
 
         if let Some(popup) = self.popup.as_mut() {
             let (x, y) = popup.local(cursor);
-            let inside = popup.goo.field(x, y) < 2.0;
+            let inside = popup.goo.hit(x, y);
             if inside || down || popup.file_over.get() {
                 popup.kept = now;
             }
             if now.duration_since(popup.kept) > POPUP_GRACE {
-                popup.hide();
+                // A shown window is kept alive by Slint until it is hidden.
+                let _ = popup.ui.window().hide();
                 self.popup = None;
             } else {
                 let pose = if popup.file_over.get() {

@@ -93,6 +93,12 @@ impl Shelf {
     }
 }
 
+/// The file was deleted or moved. Any other error (an unplugged drive, an
+/// offline share, no access) keeps the item: the file may come back.
+pub fn is_gone(path: &Path) -> bool {
+    matches!(fs::metadata(path), Err(err) if err.kind() == io::ErrorKind::NotFound)
+}
+
 /// Windows paths compare without case.
 fn same_file(a: &Path, b: &Path) -> bool {
     if cfg!(windows) {
@@ -146,6 +152,17 @@ mod tests {
         assert_eq!(shelf.items.len(), MAX_ITEMS);
         assert!(!names(&shelf).contains(&"0.txt".to_string()));
         assert_eq!(names(&shelf)[0], "5.txt");
+    }
+
+    #[test]
+    fn only_a_missing_file_is_gone() {
+        let dir = std::env::temp_dir();
+        assert!(!is_gone(&dir));
+        assert!(is_gone(
+            &dir.join(format!("zeta-no-such-{}", std::process::id()))
+        ));
+        // A path that cannot be read for another reason (bad name) is kept.
+        assert!(!is_gone(Path::new("bad|name?*")));
     }
 
     #[test]
