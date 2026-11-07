@@ -6,6 +6,7 @@ slint::include_modules!();
 pub use slint;
 
 pub mod features;
+pub mod flyout;
 pub mod home;
 pub mod nav;
 pub mod notes;

@@ -2103,7 +2103,8 @@ fn tray_main(open_page: Option<&str>) -> i32 {
             for event in events {
                 match event {
                     TrayEvent::ShowSettings(page) => host.borrow_mut().show(page.as_deref()),
-                    TrayEvent::OpenPanel | TrayEvent::LeftClick => host.borrow_mut().show(None),
+                    TrayEvent::OpenPanel => host.borrow_mut().show(None),
+                    TrayEvent::LeftClick => host.borrow_mut().toggle_flyout(),
                     TrayEvent::Quit => {
                         runtime
                             .borrow_mut()
@@ -2132,7 +2133,7 @@ fn tray_main(open_page: Option<&str>) -> i32 {
 
     out!("tray ready.");
     out!("  icon:     notification area, bottom-right of the taskbar (under ^ if hidden)");
-    out!("  menu:     right-click it for Keep awake / Clean clipboard link / Quit");
+    out!("  click:    left-click for quick toggles; right-click for Open settings / Quit");
     out!("  test it:  focus any normal window, press Ctrl+Alt+Left, watch this console");
 
     if let Some(page) = open_page {

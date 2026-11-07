@@ -2,13 +2,14 @@
 //! Owns the settings window inside the tray process: created on first use,
 //! hidden (not destroyed) on close, Mica re-applied when the theme changes.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use zeta_core::{Feature, IMPLEMENTED};
 use zeta_settings::Appearance;
+use zeta_ui::flyout::{self, FlyoutUi, Rect};
 use zeta_ui::home::{FeatureStatus, StatusSource, home_cards};
 use zeta_ui::nav::{Page, PageId};
 use zeta_ui::pages::clean_url::{
@@ -23,8 +24,8 @@ use zeta_ui::pages::window_layout::{WindowLayoutChange, WindowLayoutView, shortc
 use zeta_ui::slint;
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::window::SettingsUi;
-use zeta_win::Tray;
 use zeta_win::fluent::{self, Backdrop, Material};
+use zeta_win::{Tray, TrayEvent};
 
 use crate::runtime::Runtime;
 use crate::url_rules;
@@ -41,6 +42,10 @@ pub struct UiHost {
     tray: Rc<RefCell<Tray>>,
     ui: Option<Rc<SettingsUi>>,
     look: Rc<RefCell<Option<Look>>>,
+    flyout: Option<Rc<FlyoutUi>>,
+    /// When the flyout last closed by losing focus: a click on the tray icon
+    /// closes it that way first, and must not reopen it.
+    flyout_closed: Rc<Cell<Option<Instant>>>,
 }
 
 impl UiHost {
@@ -50,6 +55,8 @@ impl UiHost {
             tray,
             ui: None,
             look: Rc::default(),
+            flyout: None,
+            flyout_closed: Rc::default(),
         }
     }
 
@@ -81,8 +88,140 @@ impl UiHost {
         });
     }
 
+    /// Tray left click: open the flyout above the icon, or close it.
+    pub fn toggle_flyout(&mut self) {
+        if let Some(open) = &self.flyout {
+            if open.window().is_visible() {
+                let _ = open.window().hide();
+                return;
+            }
+            let just_closed = self.flyout_closed.get();
+            if just_closed.is_some_and(|at| at.elapsed() < Duration::from_millis(400)) {
+                return;
+            }
+        }
+        let flyout = match &self.flyout {
+            Some(flyout) => flyout.clone(),
+            None => match self.create_flyout() {
+                Some(flyout) => flyout,
+                None => return,
+            },
+        };
+        fill_flyout(&flyout, &self.runtime.borrow());
+        if let Err(err) = flyout.window().show() {
+            elog!("flyout failed: {err}");
+            return;
+        }
+        // Styles, backdrop and position need the native window, which exists
+        // once the event loop has run the show.
+        let (weak, runtime, tray) = (
+            Rc::downgrade(&flyout),
+            self.runtime.clone(),
+            self.tray.clone(),
+        );
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            let Some(flyout) = weak.upgrade() else { return };
+            let Some(hwnd) = hwnd_of(flyout.window()) else {
+                return;
+            };
+            fluent::make_popup(hwnd);
+            let dark = match runtime.borrow().settings().appearance {
+                Appearance::System => fluent::system_dark(),
+                Appearance::Light => false,
+                Appearance::Dark => true,
+            };
+            let backdrop = fluent::backdrop_for(
+                Material::Flyout,
+                zeta_win::windows_build_number(),
+                fluent::transparency_enabled(),
+                fluent::high_contrast(),
+            );
+            let applied = fluent::apply_backdrop(hwnd, backdrop, dark);
+            if let Err(err) = &applied {
+                elog!("flyout backdrop failed: {err}");
+            }
+            flyout.set_look(applied.is_ok() && backdrop != Backdrop::Opaque, dark);
+            place_flyout(&flyout, &tray.borrow());
+            fluent::bring_forward(hwnd);
+        });
+    }
+
+    fn create_flyout(&mut self) -> Option<Rc<FlyoutUi>> {
+        let flyout = match FlyoutUi::new() {
+            Ok(flyout) => Rc::new(flyout),
+            Err(err) => {
+                elog!("flyout failed: {err}");
+                return None;
+            }
+        };
+        let closed = self.flyout_closed.clone();
+        flyout.window().on_winit_window_event(move |window, event| {
+            use zeta_ui::slint::winit_030::{EventResult, winit::event::WindowEvent};
+            if matches!(event, WindowEvent::Focused(false)) && window.is_visible() {
+                closed.set(Some(Instant::now()));
+                let _ = window.hide();
+            }
+            EventResult::Propagate
+        });
+
+        let (weak, runtime, tray) = (
+            Rc::downgrade(&flyout),
+            self.runtime.clone(),
+            self.tray.clone(),
+        );
+        flyout.on_toggle(move |feature, on| {
+            {
+                let mut runtime = runtime.borrow_mut();
+                match feature {
+                    Feature::KeepAwake => {
+                        runtime.set_enabled(Feature::KeepAwake, on);
+                    }
+                    Feature::UrlCleaner => runtime.update(|s| s.url_cleaner.auto_clean = on),
+                    Feature::ScrollInverter => runtime.update(|s| s.scroll.enabled = on),
+                    _ => {}
+                }
+                runtime.sync_tray(&mut tray.borrow_mut());
+            }
+            if let Some(flyout) = weak.upgrade() {
+                fill_flyout(&flyout, &runtime.borrow());
+            }
+        });
+
+        let (weak, runtime) = (Rc::downgrade(&flyout), self.runtime.clone());
+        flyout.on_copy(move |index, at| {
+            copy_entry(&runtime.borrow(), index, at);
+            if let Some(flyout) = weak.upgrade() {
+                let _ = flyout.window().hide();
+            }
+        });
+
+        let (weak, tray) = (Rc::downgrade(&flyout), self.tray.clone());
+        flyout.on_settings(move || {
+            if let Some(flyout) = weak.upgrade() {
+                let _ = flyout.window().hide();
+            }
+            tray.borrow_mut()
+                .queue(TrayEvent::ShowSettings(Some(Page::Home.key())));
+        });
+
+        let weak = Rc::downgrade(&flyout);
+        flyout.on_dismiss(move || {
+            if let Some(flyout) = weak.upgrade() {
+                let _ = flyout.window().hide();
+            }
+        });
+
+        self.flyout = Some(flyout.clone());
+        Some(flyout)
+    }
+
     /// Called on the 2 s tray tick: follow theme and feature changes.
     pub fn tick(&mut self) {
+        if let Some(flyout) = &self.flyout
+            && flyout.window().is_visible()
+        {
+            fill_flyout(flyout, &self.runtime.borrow());
+        }
         let Some(ui) = &self.ui else { return };
         if !ui.window().is_visible() {
             return;
@@ -636,6 +775,43 @@ impl StatusSource for Runtime {
             }
         }
     }
+}
+
+/// Quick toggles reflect what each feature really does: auto-clean and the
+/// wheel hook are settings switches, so they read as on only when set.
+fn fill_flyout(flyout: &FlyoutUi, runtime: &Runtime) {
+    let settings = runtime.settings();
+    let installed = StatusSource::installed(runtime);
+    let tiles = flyout::tiles(&installed, |feature| match feature {
+        Feature::UrlCleaner if !settings.url_cleaner.auto_clean => FeatureStatus::Off,
+        Feature::ScrollInverter if !settings.scroll.enabled => FeatureStatus::Off,
+        Feature::UrlCleaner => FeatureStatus::Running,
+        feature => Runtime::status(runtime, feature),
+    });
+    let recent = runtime
+        .history()
+        .map(|history| flyout::recent(history, 5))
+        .unwrap_or_default();
+    flyout.set_content(tiles, recent);
+}
+
+fn place_flyout(flyout: &FlyoutUi, tray: &Tray) {
+    let window = flyout.window();
+    let scale = window.scale_factor();
+    let size = (
+        (360.0 * scale).round() as i32,
+        (flyout.wanted_height() * scale).round() as i32,
+    );
+    let rect = |r: zeta_win::RECT| Rect {
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+    };
+    let icon = fluent::tray_icon_rect(tray).map(rect);
+    let margin = (12.0 * scale).round() as i32;
+    let (x, y) = flyout::flyout_origin(icon, rect(fluent::work_area()), size, margin);
+    window.set_position(slint::PhysicalPosition::new(x, y));
 }
 
 fn hwnd_of(window: &slint::Window) -> Option<zeta_win::HWND> {

@@ -1,0 +1,185 @@
+// The tray flyout: quick toggles and recent clipboard entries, over Acrylic.
+
+import { Palette } from "std-widgets.slint";
+import { Icon, Tone, Motion } from "controls.slint";
+
+export struct TileData {
+    id: int,
+    label: string,
+    icon: string,
+    on: bool,
+}
+
+component TileButton inherits Rectangle {
+    in property <TileData> tile;
+    callback toggled(bool);
+
+    width: 101px;
+    height: 72px;
+    border-radius: 6px;
+    background: root.tile.on
+        ? (touch.has-hover ? Palette.accent-background.brighter(10%) : Palette.accent-background)
+        : (touch.has-hover ? Tone.card-hover : Tone.card);
+    border-width: 1px;
+    border-color: Tone.card-border;
+    animate background { duration: Motion.fast; }
+    accessible-role: checkbox;
+    accessible-label: root.tile.label;
+    accessible-checkable: true;
+    accessible-checked: root.tile.on;
+    accessible-action-default => { root.toggled(!root.tile.on); }
+
+    touch := TouchArea {
+        clicked => { root.toggled(!root.tile.on); }
+    }
+    VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+        alignment: center;
+        Icon {
+            text: root.tile.icon;
+            font-size: 18px;
+            color: root.tile.on ? Palette.accent-foreground : Palette.foreground;
+        }
+        Text {
+            text: root.tile.label;
+            font-size: 12px;
+            horizontal-alignment: center;
+            overflow: elide;
+            color: root.tile.on ? Palette.accent-foreground : Palette.foreground;
+        }
+    }
+}
+
+component RecentRow inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+
+    height: 36px;
+    border-radius: 4px;
+    background: touch.pressed ? Tone.subtle-selected : touch.has-hover ? Tone.subtle-hover : transparent;
+    animate background { duration: Motion.fast; }
+    accessible-role: button;
+    accessible-label: "Copy " + root.label;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Icon {
+            text: "\u{E8C8}";
+            font-size: 12px;
+            width: 14px;
+            color: Tone.secondary-text;
+        }
+        Text {
+            text: root.label;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            color: Palette.foreground;
+        }
+    }
+}
+
+export component Flyout inherits Window {
+    in property <bool> backdrop: true;
+    in property <bool> dark: true;
+    in property <[TileData]> tiles;
+    in property <[string]> recent;
+    /// Logical height the content wants; the app sizes and places the window with it.
+    out property <length> wanted-height: content.preferred-height;
+    callback toggle(int, bool);
+    callback copy(int);
+    callback settings();
+    callback dismiss();
+
+    init => { self.apply-scheme(); }
+    changed dark => { self.apply-scheme(); }
+    function apply-scheme() {
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    title: "Zeta";
+    no-frame: true;
+    always-on-top: true;
+    width: 360px;
+    height: content.preferred-height;
+    background: root.backdrop ? transparent : Palette.background;
+    default-font-family: "Segoe UI Variable Text";
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.dismiss();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    content := VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            Text {
+                text: "Zeta";
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+                color: Palette.foreground;
+                horizontal-stretch: 1;
+            }
+            gear := Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 4px;
+                background: gear-touch.has-hover ? Tone.subtle-hover : transparent;
+                accessible-role: button;
+                accessible-label: "Open settings";
+                accessible-action-default => { root.settings(); }
+                gear-touch := TouchArea {
+                    clicked => { root.settings(); }
+                }
+                Icon {
+                    text: "\u{E713}";
+                }
+            }
+        }
+
+        if root.tiles.length > 0: Rectangle {
+            height: (Math.ceil(root.tiles.length / 3) * 80px) - 8px;
+            for tile[index] in root.tiles: TileButton {
+                x: Math.mod(index, 3) * 109px;
+                y: Math.floor(index / 3) * 80px;
+                tile: tile;
+                toggled(on) => { root.toggle(tile.id, on); }
+            }
+        }
+
+        Text {
+            text: "Recent clipboard";
+            font-size: 12px;
+            color: Tone.secondary-text;
+        }
+        if root.recent.length == 0: Text {
+            text: "Nothing copied yet";
+            font-size: 13px;
+            color: Tone.secondary-text;
+        }
+        VerticalLayout {
+            spacing: 2px;
+            for label[index] in root.recent: RecentRow {
+                label: label;
+                clicked => { root.copy(index); }
+            }
+        }
+    }
+}

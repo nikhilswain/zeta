@@ -262,6 +262,50 @@ pub fn pick_program(owner: isize, title: &str) -> Option<std::path::PathBuf> {
     )))
 }
 
+/// For the tray flyout: no taskbar or Alt+Tab entry, but unlike an overlay it
+/// may take focus, so Esc and clicking elsewhere reach it.
+pub fn make_popup(hwnd: HWND) {
+    // SAFETY: style reads and writes on our own window.
+    unsafe {
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let want = (ex | WS_EX_TOOLWINDOW.0) & !(WS_EX_APPWINDOW.0 | WS_EX_NOACTIVATE.0);
+        if want != ex {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want as isize);
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+}
+
+/// Activate one of our own windows (the flyout right after a tray click).
+pub fn bring_forward(hwnd: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    // SAFETY: activation request for our own window.
+    let _ = unsafe { SetForegroundWindow(hwnd) };
+}
+
+/// Left/top/right/bottom of the primary work area.
+pub fn work_area() -> RECT {
+    let mut area = RECT::default();
+    // SAFETY: SPI_GETWORKAREA writes one RECT.
+    let _ = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some((&raw mut area).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    area
+}
+
 const OVERLAY_EX: u32 = WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0;
 
 /// No taskbar or Alt+Tab entry, never takes focus, always on top. Styles are

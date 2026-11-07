@@ -21,8 +21,8 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     DispatchMessageW, FindWindowW, GWLP_USERDATA, GetCursorPos, GetMessageW, GetWindowLongPtrW,
-    IDI_APPLICATION, LoadIconW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PM_REMOVE,
-    PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetForegroundWindow,
+    IDI_APPLICATION, LoadIconW, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, PeekMessageW,
+    PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetForegroundWindow,
     SetWindowLongPtrW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP,
     WM_CONTEXTMENU, WM_COPYDATA, WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_QUIT,
     WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
@@ -37,11 +37,8 @@ const CALLBACK_MESSAGE: u32 = WM_APP + 1;
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
 pub(crate) const TRAY_UID: u32 = 1;
 
-const MENU_TOGGLE: usize = 1;
-const MENU_CLEAN: usize = 2;
-const MENU_SHOW: usize = 3;
-const MENU_PANEL: usize = 4;
-const MENU_QUIT: usize = 5;
+const MENU_SETTINGS: usize = 1;
+const MENU_QUIT: usize = 2;
 
 /// Something the user asked for from the tray menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,9 +57,9 @@ pub enum TrayEvent {
     ShowClipboard,
     /// "Open panel" was chosen from the menu.
     OpenPanel,
-    /// Left click on the icon (the flyout, later; the settings window for now).
+    /// Left click on the icon: the app shows its flyout.
     LeftClick,
-    /// Right click; the menu is still shown by the tray itself.
+    /// Right click; the tray shows its own two-item menu.
     RightClick,
     /// Another `zeta --ui [page]` asked the running instance for its settings.
     ShowSettings(Option<String>),
@@ -237,6 +234,12 @@ impl Tray {
         unsafe {
             let _ = PostMessageW(self.hwnd, WM_HOTKEY, WPARAM(id as usize), LPARAM(0));
         }
+    }
+
+    /// Queue an event as if the tray had raised it (the flyout's gear uses
+    /// this to open settings); the waker defers handling to the next turn.
+    pub fn queue(&mut self, event: TrayEvent) {
+        self.state.push(event);
     }
 
     /// Queued events, without pumping messages.
@@ -499,22 +502,7 @@ fn show_menu(hwnd: HWND, state: &mut TrayState) {
         let Ok(menu) = CreatePopupMenu() else {
             return;
         };
-        let check = if state.keep_awake {
-            MF_CHECKED
-        } else {
-            MF_UNCHECKED
-        };
-        let mut built = true;
-        if state.keep_awake_installed {
-            built &= AppendMenuW(menu, MF_STRING | check, MENU_TOGGLE, w!("Keep awake")).is_ok();
-        }
-        if state.clipboard_history_installed {
-            built &= AppendMenuW(menu, MF_STRING, MENU_SHOW, w!("Show clipboard history")).is_ok();
-        }
-        if state.url_cleaner_installed {
-            built &= AppendMenuW(menu, MF_STRING, MENU_CLEAN, w!("Clean clipboard link")).is_ok();
-        }
-        built &= AppendMenuW(menu, MF_STRING, MENU_PANEL, w!("Open panel")).is_ok();
+        let mut built = AppendMenuW(menu, MF_STRING, MENU_SETTINGS, w!("Open settings")).is_ok();
         built &= AppendMenuW(menu, MF_SEPARATOR, 0, w!("")).is_ok();
         built &= AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit")).is_ok();
         if built {
@@ -531,13 +519,7 @@ fn show_menu(hwnd: HWND, state: &mut TrayState) {
             );
             let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
             match command.0 as usize {
-                MENU_TOGGLE => {
-                    state.keep_awake = !state.keep_awake;
-                    state.push(TrayEvent::ToggleKeepAwake);
-                }
-                MENU_SHOW => state.push(TrayEvent::ShowClipboard),
-                MENU_PANEL => state.push(TrayEvent::OpenPanel),
-                MENU_CLEAN => state.push(TrayEvent::CleanClipboard),
+                MENU_SETTINGS => state.push(TrayEvent::ShowSettings(None)),
                 MENU_QUIT => {
                     state.quit = true;
                     state.push(TrayEvent::Quit);
