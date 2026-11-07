@@ -257,7 +257,7 @@ mod tests {
     fn app_ids_read_as_app_names() {
         assert_eq!(app_label("Spotify.exe"), "Spotify");
         assert_eq!(app_label("chrome"), "Chrome");
-        assert_eq!(app_label("C:\\Program Files\\Arc\\Arc.exe"), "Arc");
+        assert_eq!(app_label("C:\\Apps\\Arc\\Arc.exe"), "Arc");
         assert_eq!(
             app_label("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"),
             "ZuneMusic"

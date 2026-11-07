@@ -15,14 +15,16 @@ use zeta_shelf::Item;
 use zeta_ui::flyout::Rect;
 use zeta_ui::island::goo::{self, Goo, Pose};
 use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin};
+use zeta_ui::island::music::{self, Tab, panel_height};
 use zeta_ui::island::presence::{PopupLife, Presence};
-use zeta_ui::island::{IslandUi, tiles};
+use zeta_ui::island::{IslandUi, LinkView, MediaButton, MusicView, tiles};
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::slint::{self, Image};
 use zeta_win::RECT;
 use zeta_win::drop::{self, DropEvent, Dropped};
 use zeta_win::fluent;
 use zeta_win::island as os;
+use zeta_win::media::{Command, Media, NowPlaying};
 
 use crate::runtime::Runtime;
 
@@ -34,11 +36,22 @@ const IDLE: Duration = Duration::from_millis(33);
 const BUSY: Duration = Duration::from_millis(8);
 /// How often the foreground window is checked for monitor and fullscreen.
 const PROBE: Duration = Duration::from_millis(400);
-/// A shaken-open shelf closes this long after the pointer leaves it.
 /// How often shelf files are checked for having been moved or deleted.
 const PRUNE: Duration = Duration::from_secs(10);
 /// Image files larger than this get a badge instead of a thumbnail.
 const THUMB_LIMIT: u64 = 20 * 1024 * 1024;
+/// How many copied links the Links tab lists.
+const LINKS: usize = 20;
+/// How often the Music tab's clock moves on.
+const MUSIC_TICK: Duration = Duration::from_millis(500);
+
+/// What the windows' buttons reach besides the shelf: the media watcher and
+/// the links on show.
+#[derive(Default)]
+struct Extras {
+    media: RefCell<Option<Media>>,
+    links: RefCell<Vec<zeta_clipboard::links::Link>>,
+}
 
 pub struct IslandHost {
     inner: Rc<RefCell<Inner>>,
@@ -54,6 +67,15 @@ struct Inner {
     probed: Option<Instant>,
     pruned: Option<Instant>,
     thumbs: HashMap<PathBuf, Option<Image>>,
+    extras: Rc<Extras>,
+    /// Bumped whenever the links change, so each window catches up.
+    links_gen: u64,
+    /// What is playing, when it was sampled, its cover, and the watcher's
+    /// change counter.
+    music: Option<(NowPlaying, Instant)>,
+    art: Option<Image>,
+    music_seen: u64,
+    music_gen: u64,
 }
 
 struct Surface {
@@ -76,6 +98,9 @@ struct Surface {
     /// Popup only: when it goes away.
     life: PopupLife,
     dirty: bool,
+    links_gen: u64,
+    music_gen: u64,
+    music_at: Option<Instant>,
 }
 
 impl IslandHost {
@@ -89,6 +114,12 @@ impl IslandHost {
             probed: None,
             pruned: None,
             thumbs: HashMap::new(),
+            extras: Rc::new(Extras::default()),
+            links_gen: 1,
+            music: None,
+            art: None,
+            music_seen: 0,
+            music_gen: 1,
         }));
         let timer = Rc::new(slint::Timer::default());
         let host = Self { inner, timer };
@@ -110,11 +141,21 @@ impl IslandHost {
         {
             let mut inner = self.inner.borrow_mut();
             match (wants_top, inner.top.is_some()) {
-                (true, false) => inner.top = Surface::create(&inner.runtime, false),
+                (true, false) => inner.top = Surface::create(&inner.runtime, &inner.extras, false),
                 (false, true) => {
                     if let Some(top) = inner.top.take() {
                         let _ = top.ui.window().hide();
                     }
+                }
+                _ => {}
+            }
+            let watching = inner.extras.media.borrow().is_some();
+            match (wants_top, watching) {
+                (true, false) => *inner.extras.media.borrow_mut() = Some(Media::start()),
+                (false, true) => {
+                    *inner.extras.media.borrow_mut() = None;
+                    inner.music = None;
+                    inner.music_gen += 1;
                 }
                 _ => {}
             }
@@ -136,7 +177,7 @@ impl IslandHost {
 }
 
 impl Surface {
-    fn create(runtime: &Rc<RefCell<Runtime>>, popup: bool) -> Option<Surface> {
+    fn create(runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>, popup: bool) -> Option<Surface> {
         CREATING_OVERLAY.store(true, Ordering::Relaxed);
         let ui = IslandUi::new();
         CREATING_OVERLAY.store(false, Ordering::Relaxed);
@@ -149,7 +190,7 @@ impl Surface {
         };
         let file_over = Rc::new(Cell::new(false));
         let dropped = Rc::new(RefCell::new(Vec::new()));
-        wire(&ui, runtime);
+        wire(&ui, runtime, extras);
         let first = if popup {
             Pose::Open {
                 height: zeta_ui::island::open_height(1),
@@ -175,6 +216,9 @@ impl Surface {
             placed: None,
             created: false,
             life: PopupLife::default(),
+            links_gen: 0,
+            music_gen: 0,
+            music_at: None,
             dirty: true,
         })
     }
@@ -295,7 +339,35 @@ impl Surface {
 }
 
 /// Clicks and drags from the island's content.
-fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>) {
+fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) {
+    let links = extras.clone();
+    ui.on_open_link(move |index| {
+        let url = links.links.borrow().get(index).map(|link| link.url.clone());
+        if let Some(url) = url
+            && let Err(err) = fluent::open_link(&url)
+        {
+            elog!("open link: {err}");
+        }
+    });
+    let links = extras.clone();
+    ui.on_copy_link(move |index| {
+        let url = links.links.borrow().get(index).map(|link| link.url.clone());
+        if let Some(url) = url
+            && let Err(err) = zeta_win::clipboard::write_text(&url)
+        {
+            elog!("copy link: {err}");
+        }
+    });
+    let media = extras.clone();
+    ui.on_media(move |button| {
+        if let Some(media) = media.media.borrow().as_ref() {
+            media.send(match button {
+                MediaButton::Previous => Command::Previous,
+                MediaButton::PlayPause => Command::PlayPause,
+                MediaButton::Next => Command::Next,
+            });
+        }
+    });
     let rt = runtime.clone();
     ui.on_remove(move |id| {
         let mut runtime = rt.borrow_mut();
@@ -428,22 +500,37 @@ impl Inner {
                 .borrow_mut()
                 .shelf_edit(|shelf| shelf.prune(|path| !zeta_shelf::is_gone(path)) > 0);
         }
-        let (items, hide_fullscreen, shake_on) = {
+        let (items, hide_fullscreen, shake_on, links_ready) = {
             let runtime = self.runtime.borrow();
             let settings = runtime.settings();
             (
                 runtime.shelf().map(|s| s.items.clone()).unwrap_or_default(),
                 settings.island.hide_fullscreen,
                 settings.is_installed(Feature::Shelf) && settings.island.shake,
+                settings.is_installed(Feature::ClipboardHistory),
             )
         };
+        self.watch_music();
         self.thumbs
             .retain(|path, _| items.iter().any(|item| &item.path == path));
 
         let probe = self.probed.is_none_or(|at| now.duration_since(at) >= PROBE);
         if probe {
             self.probed = Some(now);
+            self.collect_links();
         }
+        let links: Vec<LinkView> = self
+            .extras
+            .links
+            .borrow()
+            .iter()
+            .map(|link| LinkView {
+                host: link.host.clone(),
+                rest: link.rest.clone(),
+            })
+            .collect();
+        let music = self.music_view(now);
+        let playing = music.as_ref().is_some_and(|m| m.playing);
         let mut busy = down;
 
         if let Some(top) = self.top.as_mut() {
@@ -468,11 +555,28 @@ impl Inner {
                 }
             }
             if !top.hidden {
+                if top.links_gen != self.links_gen {
+                    top.links_gen = self.links_gen;
+                    top.ui.set_links(&links, links_ready);
+                }
+                let due = top
+                    .music_at
+                    .is_none_or(|at| now.duration_since(at) >= MUSIC_TICK);
+                if top.music_gen != self.music_gen || (playing && due) {
+                    top.music_gen = self.music_gen;
+                    top.music_at = Some(now);
+                    top.ui.set_music(music.as_ref());
+                }
+                if top.file_over.get() {
+                    top.ui.set_tab(Tab::Shelf);
+                }
                 let (x, y) = top.local(cursor);
                 let inside = top.goo.hit(x, y);
+                let height = panel_height(top.ui.tab(), items.len(), links.len());
+                let wide = !items.is_empty() || playing;
                 let pose = top
                     .presence
-                    .update(t_ms, inside, top.file_over.get(), items.len());
+                    .update(t_ms, inside, top.file_over.get(), wide, height);
                 busy |= top.frame(&items, &mut self.thumbs, inside, pose, animate);
             }
         }
@@ -518,9 +622,11 @@ impl Inner {
     }
 
     fn open_popup(&mut self, cursor: (i32, i32), t_ms: u64) {
-        let Some(mut popup) = Surface::create(&self.runtime, true) else {
+        let Some(mut popup) = Surface::create(&self.runtime, &self.extras, true) else {
             return;
         };
+        // The shaken shelf is for dropping: it always opens on the shelf.
+        popup.ui.set_tab(Tab::Shelf);
         let Some(monitor) = os::monitor_at(cursor.0, cursor.1) else {
             return;
         };
@@ -530,6 +636,67 @@ impl Inner {
         popup.presence.open_now(t_ms);
         popup.show_at(origin);
         self.popup = Some(popup);
+    }
+
+    /// Take the watcher's latest snapshot, and the cover when it changed.
+    fn watch_music(&mut self) {
+        let changed = self
+            .extras
+            .media
+            .borrow()
+            .as_ref()
+            .and_then(|media| media.changed(self.music_seen));
+        let Some((seen, now)) = changed else { return };
+        self.music_seen = seen;
+        self.music_gen += 1;
+        let art_changed = match (&self.music, &now) {
+            (Some((old, _)), Some(new)) => old.art != new.art,
+            _ => true,
+        };
+        if art_changed {
+            self.art = now.as_ref().and_then(|n| n.art.as_ref()).map(|art| {
+                Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(
+                    &art.rgba, art.width, art.height,
+                ))
+            });
+        }
+        self.music = now.map(|n| (n, Instant::now()));
+    }
+
+    /// What the Music tab shows now, its clock run on since the sample.
+    fn music_view(&self, now: Instant) -> Option<MusicView> {
+        let (playing, sampled) = self.music.as_ref()?;
+        let since = now.duration_since(*sampled).as_millis() as u64;
+        Some(MusicView {
+            title: playing.title.clone(),
+            artist: playing.artist.clone(),
+            app: playing.app.clone(),
+            playing: playing.playing,
+            can_previous: playing.can_previous,
+            can_next: playing.can_next,
+            position_ms: music::position_now(
+                playing.position_ms,
+                playing.duration_ms,
+                playing.playing,
+                since,
+            ),
+            duration_ms: playing.duration_ms,
+            art: self.art.clone(),
+        })
+    }
+
+    /// The links among what was copied, when they changed.
+    fn collect_links(&mut self) {
+        let fresh = self
+            .runtime
+            .borrow()
+            .history()
+            .map(|history| zeta_clipboard::links::links(history, LINKS))
+            .unwrap_or_default();
+        if *self.extras.links.borrow() != fresh {
+            *self.extras.links.borrow_mut() = fresh;
+            self.links_gen += 1;
+        }
     }
 
     /// Files dropped on either window go on the shelf; the window that took
@@ -662,6 +829,21 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             },
             false,
         ),
+        ("rest-playing", Pose::Rest { wide: true }, false),
+        (
+            "links",
+            Pose::Open {
+                height: panel_height(Tab::Links, 0, 3),
+            },
+            false,
+        ),
+        (
+            "music",
+            Pose::Open {
+                height: panel_height(Tab::Music, 0, 0),
+            },
+            false,
+        ),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -700,6 +882,7 @@ fn smoke_step(
     };
     let shown: &[Item] = if filled { &items } else { &[] };
     ui.set_tiles(&tiles(shown), |path| Image::load_from_path(path).ok());
+    smoke_tab(&ui, name, &items);
     let mut shape = Goo::new(pose);
     shape.snap();
     ui.set_frame(&shape);
@@ -719,6 +902,47 @@ fn smoke_step(
         }
         smoke_step(ui, items, dir, steps, index + 1, failed, check);
     });
+}
+
+/// Sample links and a sample song for the Links and Music pictures.
+fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
+    let music = MusicView {
+        title: "Golden Hour".into(),
+        artist: "The Sample Band".into(),
+        app: "Spotify".into(),
+        playing: true,
+        can_previous: true,
+        can_next: true,
+        position_ms: 83_000,
+        duration_ms: 214_000,
+        art: items
+            .iter()
+            .find(|item| item.path.extension().is_some_and(|ext| ext == "png"))
+            .and_then(|item| Image::load_from_path(&item.path).ok()),
+    };
+    let link = |host: &str, rest: &str| LinkView {
+        host: host.into(),
+        rest: rest.into(),
+    };
+    ui.set_links(
+        &[
+            link("github.com", "/rust-lang/rust/issues/1234"),
+            link("docs.rs", "/slint/latest/slint"),
+            link("example.com", ""),
+        ],
+        true,
+    );
+    match name {
+        "links" => ui.set_tab(Tab::Links),
+        "music" | "rest-playing" => {
+            ui.set_tab(Tab::Music);
+            ui.set_music(Some(&music));
+        }
+        _ => {
+            ui.set_tab(Tab::Shelf);
+            ui.set_music(None);
+        }
+    }
 }
 
 /// Drop the samples on the window's own drop target and wait for winit to

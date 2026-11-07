@@ -2,7 +2,6 @@
 //! When the island opens and closes, from where the pointer is.
 
 use super::goo::Pose;
-use super::open_height;
 
 /// Hovering this long opens the panel; a brush past only grows the pill.
 pub const OPEN_AFTER_MS: u64 = 120;
@@ -18,8 +17,16 @@ pub struct Presence {
 
 impl Presence {
     /// `inside`: the pointer is over the shape; `file_over`: files are being
-    /// dragged over the window; `count`: items on the shelf.
-    pub fn update(&mut self, t_ms: u64, inside: bool, file_over: bool, count: usize) -> Pose {
+    /// dragged over the window; `wide`: the resting pill has something to
+    /// show; `height`: the open panel's height.
+    pub fn update(
+        &mut self,
+        t_ms: u64,
+        inside: bool,
+        file_over: bool,
+        wide: bool,
+        height: f32,
+    ) -> Pose {
         if file_over {
             self.inside_since = None;
             return Pose::Drop;
@@ -41,13 +48,11 @@ impl Presence {
             }
         }
         if self.open {
-            Pose::Open {
-                height: open_height(count),
-            }
+            Pose::Open { height }
         } else if inside {
             Pose::Hover
         } else {
-            Pose::Rest { wide: count > 0 }
+            Pose::Rest { wide }
         }
     }
 
@@ -96,15 +101,25 @@ impl PopupLife {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::island::open_height;
 
     #[test]
     fn hovering_grows_then_opens() {
         let mut p = Presence::default();
-        assert_eq!(p.update(0, false, false, 0), Pose::Rest { wide: false });
-        assert_eq!(p.update(10, true, false, 2), Pose::Hover);
-        assert_eq!(p.update(100, true, false, 2), Pose::Hover);
         assert_eq!(
-            p.update(140, true, false, 2),
+            p.update(0, false, false, 0 > 0, open_height(0)),
+            Pose::Rest { wide: false }
+        );
+        assert_eq!(
+            p.update(10, true, false, 2 > 0, open_height(2)),
+            Pose::Hover
+        );
+        assert_eq!(
+            p.update(100, true, false, 2 > 0, open_height(2)),
+            Pose::Hover
+        );
+        assert_eq!(
+            p.update(140, true, false, 2 > 0, open_height(2)),
             Pose::Open {
                 height: open_height(2)
             }
@@ -115,31 +130,55 @@ mod tests {
     #[test]
     fn a_brush_past_does_not_open() {
         let mut p = Presence::default();
-        p.update(0, true, false, 0);
-        assert_eq!(p.update(60, false, false, 3), Pose::Rest { wide: true });
-        assert_eq!(p.update(200, true, false, 3), Pose::Hover);
+        p.update(0, true, false, 0 > 0, open_height(0));
+        assert_eq!(
+            p.update(60, false, false, 3 > 0, open_height(3)),
+            Pose::Rest { wide: true }
+        );
+        assert_eq!(
+            p.update(200, true, false, 3 > 0, open_height(3)),
+            Pose::Hover
+        );
     }
 
     #[test]
     fn leaving_closes_after_a_grace_period() {
         let mut p = Presence::default();
-        p.update(0, true, false, 1);
-        p.update(200, true, false, 1);
+        p.update(0, true, false, 1 > 0, open_height(1));
+        p.update(200, true, false, 1 > 0, open_height(1));
         assert!(p.is_open());
-        assert!(matches!(p.update(300, false, false, 1), Pose::Open { .. }));
-        assert!(matches!(p.update(500, true, false, 1), Pose::Open { .. }));
-        assert!(matches!(p.update(600, false, false, 1), Pose::Open { .. }));
-        assert_eq!(p.update(1001, false, false, 1), Pose::Rest { wide: true });
+        assert!(matches!(
+            p.update(300, false, false, 1 > 0, open_height(1)),
+            Pose::Open { .. }
+        ));
+        assert!(matches!(
+            p.update(500, true, false, 1 > 0, open_height(1)),
+            Pose::Open { .. }
+        ));
+        assert!(matches!(
+            p.update(600, false, false, 1 > 0, open_height(1)),
+            Pose::Open { .. }
+        ));
+        assert_eq!(
+            p.update(1001, false, false, 1 > 0, open_height(1)),
+            Pose::Rest { wide: true }
+        );
         assert!(!p.is_open());
     }
 
     #[test]
     fn dragging_files_over_shows_the_drop() {
         let mut p = Presence::default();
-        assert_eq!(p.update(0, false, true, 0), Pose::Drop);
+        assert_eq!(p.update(0, false, true, 0 > 0, open_height(0)), Pose::Drop);
         p.open_now(50);
-        assert!(matches!(p.update(60, false, false, 1), Pose::Open { .. }));
-        assert_eq!(p.update(500, false, false, 1), Pose::Rest { wide: true });
+        assert!(matches!(
+            p.update(60, false, false, 1 > 0, open_height(1)),
+            Pose::Open { .. }
+        ));
+        assert_eq!(
+            p.update(500, false, false, 1 > 0, open_height(1)),
+            Pose::Rest { wide: true }
+        );
     }
 
     #[test]

@@ -207,6 +207,15 @@ pub fn open_path(path: &std::path::Path) -> Result<()> {
     shell_open(&windows::core::HSTRING::from(path.as_os_str()), "file")
 }
 
+/// Open a web address in the default browser; anything but http(s) is refused.
+pub fn open_link(url: &str) -> Result<()> {
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return Err(Error::Unavailable("browser"));
+    }
+    shell_open(&windows::core::HSTRING::from(url), "browser")
+}
+
 /// Open a Windows Settings page such as `ms-settings:devices-touchpad`.
 pub fn open_uri(uri: &str) -> Result<()> {
     shell_open(&windows::core::HSTRING::from(uri), "Settings")
