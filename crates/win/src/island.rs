@@ -68,6 +68,17 @@ pub fn release_button(hwnd: HWND) {
     let _ = unsafe { PostMessageW(hwnd, WM_LBUTTONUP, WPARAM(0), outside) };
 }
 
+/// A drag of files, pictures or links is under way somewhere: the shell
+/// shows its drag image in a window of this class while one is.
+pub fn shell_drag_active() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible};
+    // SAFETY: a lookup by class name; nothing is changed.
+    unsafe {
+        FindWindowW(windows::core::w!("SysDragImage"), None)
+            .is_ok_and(|hwnd| IsWindowVisible(hwnd).as_bool())
+    }
+}
+
 pub fn cursor() -> (i32, i32) {
     let mut point = POINT::default();
     // SAFETY: plain out-parameter.

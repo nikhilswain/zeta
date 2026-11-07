@@ -15,7 +15,7 @@ use zeta_shelf::Item;
 use zeta_ui::flyout::Rect;
 use zeta_ui::island::goo::{self, Goo, Pose};
 use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin};
-use zeta_ui::island::presence::Presence;
+use zeta_ui::island::presence::{PopupLife, Presence};
 use zeta_ui::island::{IslandUi, tiles};
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::slint::{self, Image};
@@ -34,7 +34,6 @@ const BUSY: Duration = Duration::from_millis(8);
 /// How often the foreground window is checked for monitor and fullscreen.
 const PROBE: Duration = Duration::from_millis(400);
 /// A shaken-open shelf closes this long after the pointer leaves it.
-const POPUP_GRACE: Duration = Duration::from_millis(700);
 /// How often shelf files are checked for having been moved or deleted.
 const PRUNE: Duration = Duration::from_secs(10);
 /// Image files larger than this get a badge instead of a thumbnail.
@@ -71,8 +70,8 @@ struct Surface {
     /// The monitor and window width it was centred for.
     placed: Option<(RECT, i32)>,
     created: bool,
-    /// Popup only: when the pointer last was over it or a drag was going on.
-    kept: Instant,
+    /// Popup only: when it goes away.
+    life: PopupLife,
     dirty: bool,
 }
 
@@ -187,7 +186,7 @@ impl Surface {
             hidden: true,
             placed: None,
             created: false,
-            kept: now,
+            life: PopupLife::default(),
             dirty: true,
         })
     }
@@ -398,6 +397,14 @@ impl Inner {
         let animate = fluent::animations_enabled();
 
         self.take_drops(t_ms);
+        if !down {
+            for surface in [self.top.as_ref(), self.popup.as_ref()]
+                .into_iter()
+                .flatten()
+            {
+                surface.file_over.set(false);
+            }
+        }
         if self.pruned.is_none_or(|at| now.duration_since(at) >= PRUNE) {
             self.pruned = Some(now);
             self.runtime
@@ -457,8 +464,12 @@ impl Inner {
             let (x, y) = top.local(cursor);
             !top.hidden && top.goo.hit(x, y)
         });
+        // Only a drag of files or pictures opens it; a shake while selecting
+        // text or moving a window is just work.
+        let dragging = down && os::shell_drag_active();
         if shake_on
             && self.shake.sample(t_ms, cursor.0, cursor.1, down)
+            && dragging
             && !over_top
             && self.popup.is_none()
         {
@@ -468,10 +479,8 @@ impl Inner {
         if let Some(popup) = self.popup.as_mut() {
             let (x, y) = popup.local(cursor);
             let inside = popup.goo.hit(x, y);
-            if inside || down || popup.file_over.get() {
-                popup.kept = now;
-            }
-            if now.duration_since(popup.kept) > POPUP_GRACE {
+            let carrying = dragging || (down && popup.file_over.get());
+            if popup.life.update(t_ms, inside, down, carrying) {
                 // A shown window is kept alive by Slint until it is hidden.
                 let _ = popup.ui.window().hide();
                 self.popup = None;
@@ -522,7 +531,6 @@ impl Inner {
                 .borrow_mut()
                 .shelf_edit(|shelf| shelf.add_paths(&paths, now) > 0);
             surface.presence.open_now(t_ms);
-            surface.kept = Instant::now();
         }
     }
 }

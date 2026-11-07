@@ -63,6 +63,36 @@ impl Presence {
     }
 }
 
+/// The shaken-open shelf lingers this long after the pointer and the drag
+/// have left it.
+pub const POPUP_GRACE_MS: u64 = 700;
+
+/// When the shelf shaken open at the pointer goes away.
+#[derive(Debug, Default)]
+pub struct PopupLife {
+    /// None until the first beat: a popup opened mid-drag starts pressed.
+    was_down: Option<bool>,
+    idle_since: Option<u64>,
+}
+
+impl PopupLife {
+    /// True when the popup should close. `dragging`: files are being dragged
+    /// (anywhere, or over the popup).
+    pub fn update(&mut self, t_ms: u64, inside: bool, down: bool, dragging: bool) -> bool {
+        let pressed = down && self.was_down == Some(false);
+        self.was_down = Some(down);
+        if pressed && !inside && !dragging {
+            return true;
+        }
+        if inside || dragging {
+            self.idle_since = None;
+            return false;
+        }
+        let idle = *self.idle_since.get_or_insert(t_ms);
+        t_ms.saturating_sub(idle) >= POPUP_GRACE_MS
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,5 +140,41 @@ mod tests {
         p.open_now(50);
         assert!(matches!(p.update(60, false, false, 1), Pose::Open { .. }));
         assert_eq!(p.update(500, false, false, 1), Pose::Rest { wide: true });
+    }
+
+    #[test]
+    fn a_click_outside_closes_the_popup_at_once() {
+        let mut life = PopupLife::default();
+        assert!(!life.update(0, false, false, false));
+        assert!(life.update(10, false, true, false));
+    }
+
+    #[test]
+    fn a_click_inside_keeps_it() {
+        let mut life = PopupLife::default();
+        assert!(!life.update(0, true, true, false));
+        assert!(!life.update(5000, true, false, false));
+    }
+
+    #[test]
+    fn it_stays_while_files_are_dragged_then_lingers_briefly() {
+        let mut life = PopupLife::default();
+        // Opened mid-drag: the button is already down, that is not a click.
+        assert!(!life.update(0, false, true, true));
+        assert!(!life.update(3000, false, true, true));
+        // The drag ended elsewhere.
+        assert!(!life.update(3100, false, false, false));
+        assert!(!life.update(3100 + POPUP_GRACE_MS - 1, false, false, false));
+        assert!(life.update(3100 + POPUP_GRACE_MS, false, false, false));
+    }
+
+    #[test]
+    fn coming_back_resets_the_grace() {
+        let mut life = PopupLife::default();
+        life.update(0, false, false, false);
+        assert!(!life.update(600, true, false, false));
+        assert!(!life.update(1200, false, false, false));
+        assert!(!life.update(1800, false, false, false));
+        assert!(life.update(1900, false, false, false));
     }
 }
