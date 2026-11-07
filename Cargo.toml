@@ -7,6 +7,7 @@ members = [
     "crates/layout",
     "crates/scroll",
     "crates/settings",
+    "crates/shelf",
     "crates/ui",
     "crates/urlcleaner",
     "crates/win",
@@ -25,6 +26,7 @@ zeta-core = { path = "crates/core" }
 zeta-layout = { path = "crates/layout" }
 zeta-scroll = { path = "crates/scroll" }
 zeta-settings = { path = "crates/settings" }
+zeta-shelf = { path = "crates/shelf" }
 zeta-ui = { path = "crates/ui" }
 zeta-urlcleaner = { path = "crates/urlcleaner" }
 zeta-win = { path = "crates/win" }
