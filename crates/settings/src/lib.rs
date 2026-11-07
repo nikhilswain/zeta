@@ -52,6 +52,30 @@ pub struct Settings {
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
+    pub appearance: Appearance,
+}
+
+/// App theme. `System` follows Windows' "Choose your app mode".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Lenient: a value from a newer build (or a typo) means `System`, so one bad
+/// field never makes the whole settings file unreadable.
+impl<'de> Deserialize<'de> for Appearance {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            Some("light") => Appearance::Light,
+            Some("dark") => Appearance::Dark,
+            _ => Appearance::System,
+        })
+    }
 }
 
 /// Last settings window placement, in physical pixels. Unset on a clean
@@ -182,6 +206,7 @@ impl Default for Settings {
             url_cleaner: UrlCleanerSettings::default(),
             scroll: ScrollSettings::default(),
             window: WindowSettings::default(),
+            appearance: Appearance::default(),
         }
     }
 }
@@ -486,5 +511,25 @@ mod tests {
                 .unwrap()
                 .contains(r#""window":"#)
         );
+    }
+
+    #[test]
+    fn appearance_round_trips() {
+        for appearance in [Appearance::System, Appearance::Light, Appearance::Dark] {
+            let settings = Settings {
+                appearance,
+                ..Settings::default()
+            };
+            let text = serde_json::to_string(&settings).unwrap();
+            let back: Settings = serde_json::from_str(&text).unwrap();
+            assert_eq!(back.appearance, appearance);
+        }
+        assert_eq!(Settings::default().appearance, Appearance::System);
+    }
+
+    #[test]
+    fn unknown_appearance_sanitizes_to_system() {
+        let settings: Settings = serde_json::from_str(r#"{"appearance":"purple"}"#).unwrap();
+        assert_eq!(settings.appearance, Appearance::System);
     }
 }

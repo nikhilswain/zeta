@@ -341,6 +341,11 @@ impl<S: Services> Runtime<S> {
         }
     }
 
+    /// Where settings and history live (shown on the General page).
+    pub fn data_root(&self) -> &std::path::Path {
+        self.store.root()
+    }
+
     fn history_path(&self) -> PathBuf {
         self.store.root().join("clipboard.json")
     }

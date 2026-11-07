@@ -1,0 +1,77 @@
+// General: theme, startup, about and where Zeta keeps its data.
+
+import { Button, ComboBox, Palette } from "std-widgets.slint";
+import { SettingCard, CardGroup, OnOffSwitch, Tone } from "../controls.slint";
+
+export global General {
+    /// 0 follow Windows, 1 light, 2 dark.
+    in-out property <int> appearance;
+    in property <string> version;
+    in property <string> data-folder;
+    callback set-appearance(int);
+    callback open-folder();
+}
+
+component SectionTitle inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Palette.foreground;
+}
+
+export component GeneralPage inherits VerticalLayout {
+    spacing: 4px;
+
+    SectionTitle { text: "Appearance"; }
+    Rectangle { height: 2px; }
+    SettingCard {
+        icon: "\u{E790}";
+        title: "App theme";
+        description: "Choose how Zeta looks";
+        ComboBox {
+            width: 200px;
+            model: ["Use Windows setting", "Light", "Dark"];
+            current-index: General.appearance;
+            accessible-label: "App theme";
+            selected => { General.set-appearance(self.current-index); }
+        }
+    }
+
+    Rectangle { height: 20px; }
+    SectionTitle { text: "Startup"; }
+    Rectangle { height: 2px; }
+    SettingCard {
+        icon: "\u{E7E8}";
+        title: "Start with Windows";
+        description: "Needs your approval before Zeta can add a startup entry.";
+        OnOffSwitch {
+            checked: false;
+            enabled: false;
+            label: "Start with Windows";
+        }
+    }
+
+    Rectangle { height: 20px; }
+    SectionTitle { text: "About"; }
+    Rectangle { height: 2px; }
+    CardGroup {
+        SettingCard {
+            icon: "\u{E946}";
+            title: General.version;
+            description: "Licensed under GPL-3.0-or-later";
+        }
+        SettingCard {
+            nested: true;
+            title: "Based on Vorssaint";
+            description: "An independent Windows port of github.com/vorssaint/vorssaint-utils";
+        }
+        SettingCard {
+            nested: true;
+            title: "Data folder";
+            description: General.data-folder;
+            Button {
+                text: "Open folder";
+                clicked => { General.open-folder(); }
+            }
+        }
+    }
+}

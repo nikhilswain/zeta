@@ -194,6 +194,26 @@ pub fn on_screen(x: i32, y: i32) -> bool {
     !unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL) }.is_invalid()
 }
 
+/// Show a folder of ours in Explorer (the settings "Open folder" button).
+pub fn open_folder(path: &std::path::Path) -> Result<()> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::HSTRING;
+
+    if !path.is_dir() {
+        return Err(Error::Unavailable("folder"));
+    }
+    let target = HSTRING::from(path.as_os_str());
+    // SAFETY: both strings outlive the call; ShellExecuteW only reads them.
+    let result = unsafe { ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL) };
+    // ShellExecute reports success as a value above 32.
+    if result.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err(Error::Unavailable("Explorer"))
+    }
+}
+
 const OVERLAY_EX: u32 = WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0;
 
 /// No taskbar or Alt+Tab entry, never takes focus, always on top. Styles are

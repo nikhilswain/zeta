@@ -14,8 +14,8 @@ use crate::nav::{self, Page, PageId};
 use crate::notes::{NOTES, parse_notes};
 use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
-    Crumb, FeatureGroupData, FeatureRowData, Features, Home, HomeCardData, Motion, Nav, NavEntry,
-    ReleaseData, SearchRow, SettingsWindow,
+    Crumb, FeatureGroupData, FeatureRowData, Features, General, Home, HomeCardData, Motion, Nav,
+    NavEntry, ReleaseData, SearchRow, SettingsWindow,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -118,6 +118,9 @@ impl SettingsUi {
 
         let home = window.global::<Home>();
         home.set_version(version_text().into());
+        window
+            .global::<General>()
+            .set_version(version_text().into());
         let releases = parse_notes(NOTES);
         if let Some(latest) = releases.first() {
             home.set_latest_summary(latest.bullets.join(" · ").into());
@@ -194,6 +197,28 @@ impl SettingsUi {
             })
             .collect();
         self.window.global::<Home>().set_cards(model(rows));
+    }
+
+    /// App theme choice: 0 follow Windows, 1 light, 2 dark.
+    pub fn set_appearance(&self, choice: i32) {
+        self.window.global::<General>().set_appearance(choice);
+    }
+
+    /// The theme actually shown (Rust resolves "follow Windows").
+    pub fn set_dark(&self, dark: bool) {
+        self.window.set_dark(dark);
+    }
+
+    pub fn set_data_folder(&self, path: &str) {
+        self.window.global::<General>().set_data_folder(path.into());
+    }
+
+    pub fn on_appearance(&self, f: impl Fn(i32) + 'static) {
+        self.window.global::<General>().on_set_appearance(f);
+    }
+
+    pub fn on_open_folder(&self, f: impl Fn() + 'static) {
+        self.window.global::<General>().on_open_folder(f);
     }
 
     /// Removed features whose settings are still stored (shown on the Features page).

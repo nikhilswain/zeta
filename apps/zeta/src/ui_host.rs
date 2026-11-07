@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use zeta_core::{Feature, IMPLEMENTED};
+use zeta_settings::Appearance;
 use zeta_ui::home::{FeatureStatus, StatusSource, home_cards};
 use zeta_ui::nav::{Page, PageId};
 use zeta_ui::slint;
@@ -60,10 +61,11 @@ impl UiHost {
         });
 
         // The native window exists only once the event loop has run it.
-        let (weak, look) = (Rc::downgrade(&ui), self.look.clone());
+        let (weak, look, runtime) = (Rc::downgrade(&ui), self.look.clone(), self.runtime.clone());
         slint::Timer::single_shot(Duration::ZERO, move || {
             if let Some(ui) = weak.upgrade() {
-                apply_look(&ui, &look, true);
+                let appearance = runtime.borrow().settings().appearance;
+                apply_look(&ui, &look, appearance, true);
             }
         });
     }
@@ -75,7 +77,8 @@ impl UiHost {
             return;
         }
         refresh(ui, &self.runtime.borrow());
-        apply_look(ui, &self.look, false);
+        let appearance = self.runtime.borrow().settings().appearance;
+        apply_look(ui, &self.look, appearance, false);
     }
 
     fn create(&mut self) -> Option<Rc<SettingsUi>> {
@@ -123,6 +126,29 @@ impl UiHost {
             }
         });
 
+        ui.set_data_folder(&self.runtime.borrow().data_root().display().to_string());
+        let (weak, runtime, look) = (Rc::downgrade(&ui), self.runtime.clone(), self.look.clone());
+        ui.on_appearance(move |choice| {
+            let appearance = match choice {
+                1 => Appearance::Light,
+                2 => Appearance::Dark,
+                _ => Appearance::System,
+            };
+            runtime
+                .borrow_mut()
+                .update(|settings| settings.appearance = appearance);
+            if let Some(ui) = weak.upgrade() {
+                apply_look(&ui, &look, appearance, false);
+            }
+        });
+        let runtime = self.runtime.clone();
+        ui.on_open_folder(move || {
+            let root = runtime.borrow().data_root().to_path_buf();
+            if let Err(err) = fluent::open_folder(&root) {
+                elog!("cannot open {}: {err}", root.display());
+            }
+        });
+
         // Changes made elsewhere (tray menu, hotkeys) show up while the window is open.
         // Subscribers run inside a runtime borrow, so the refresh waits a turn.
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
@@ -143,6 +169,11 @@ impl UiHost {
 fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_installed(&runtime.installed());
     ui.set_settings_kept(&runtime.settings_kept());
+    ui.set_appearance(match runtime.settings().appearance {
+        Appearance::System => 0,
+        Appearance::Light => 1,
+        Appearance::Dark => 2,
+    });
     ui.set_home(&home_cards(runtime));
 }
 
@@ -211,7 +242,7 @@ fn hwnd_of(window: &slint::Window) -> Option<zeta_win::HWND> {
         .flatten()
 }
 
-fn apply_look(ui: &SettingsUi, last: &RefCell<Option<Look>>, force: bool) {
+fn apply_look(ui: &SettingsUi, last: &RefCell<Option<Look>>, appearance: Appearance, force: bool) {
     let Some(hwnd) = hwnd_of(ui.window()) else {
         return;
     };
@@ -222,7 +253,11 @@ fn apply_look(ui: &SettingsUi, last: &RefCell<Option<Look>>, force: bool) {
             fluent::transparency_enabled(),
             fluent::high_contrast(),
         ),
-        dark: fluent::system_dark(),
+        dark: match appearance {
+            Appearance::System => fluent::system_dark(),
+            Appearance::Light => false,
+            Appearance::Dark => true,
+        },
     };
     if !force && *last.borrow() == Some(look) {
         return;
@@ -232,6 +267,7 @@ fn apply_look(ui: &SettingsUi, last: &RefCell<Option<Look>>, force: bool) {
         elog!("window backdrop failed: {err}");
     }
     ui.set_backdrop(applied.is_ok() && look.backdrop != Backdrop::Opaque);
+    ui.set_dark(look.dark);
     *last.borrow_mut() = Some(look);
 }
 

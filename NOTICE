@@ -8,7 +8,7 @@ Copyright (C) 2026 Vorssaint
 Licensed under the GNU General Public License, version 3 or later.
 ```
 
-The port itself is named **zed**; the upstream source is included under
+The port itself is named **Zeta**; the upstream source is included under
 `upstream/` for reference only and is not part of the Rust build.
 
 The Vorssaint name, logo, app icon, bundle identifier, trade dress, official
