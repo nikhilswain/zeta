@@ -22,7 +22,8 @@ pub trait Services {
     fn scroll_stop(&mut self);
     fn scroll_running(&self) -> bool;
     fn scroll_update(&mut self, preferences: zeta_scroll::Preferences);
-    fn configure_hotkeys(&mut self, settings: &Settings);
+    /// Registers the shortcuts; returns the ids another app already owns.
+    fn configure_hotkeys(&mut self, settings: &Settings) -> Vec<u32>;
     fn hotkey_count(&self) -> usize;
     fn keep_awake_acquire(&mut self, mode: AwakeMode) -> Result<(), String>;
     fn keep_awake_release(&mut self) -> Result<(), String>;
@@ -64,8 +65,8 @@ impl Services for RealServices {
             hook.update(preferences);
         }
     }
-    fn configure_hotkeys(&mut self, settings: &Settings) {
-        configure_hotkeys(&mut self.hotkeys, settings);
+    fn configure_hotkeys(&mut self, settings: &Settings) -> Vec<u32> {
+        configure_hotkeys(&mut self.hotkeys, settings)
     }
     fn hotkey_count(&self) -> usize {
         self.hotkeys.len()
@@ -94,6 +95,7 @@ pub struct Runtime<S: Services = RealServices> {
     awake_failure: Option<String>,
     /// When Keep Awake last went from off to on; its duration counts from here.
     awake_since: Option<Instant>,
+    unavailable_hotkeys: Vec<u32>,
     corrupt_reported: bool,
     tray_stale: bool,
     subscribers: Vec<Box<dyn Fn()>>,
@@ -124,6 +126,7 @@ impl<S: Services> Runtime<S> {
             scroll_failure: None,
             awake_failure: None,
             awake_since: None,
+            unavailable_hotkeys: Vec::new(),
             corrupt_reported: loaded.source == LoadSource::Recovered,
             tray_stale: false,
             subscribers: Vec::new(),
@@ -234,6 +237,11 @@ impl<S: Services> Runtime<S> {
                 _ => false,
             })
             .collect()
+    }
+
+    /// Shortcut ids Windows refused because another app registered them first.
+    pub fn unavailable_hotkeys(&self) -> &[u32] {
+        &self.unavailable_hotkeys
     }
 
     /// When Keep Awake turns itself off; `None` when it is off or has no duration.
@@ -446,7 +454,7 @@ impl<S: Services> Runtime<S> {
             _ => {}
         }
         self.layout = layout_service(&self.settings);
-        self.services.configure_hotkeys(&self.settings);
+        self.unavailable_hotkeys = self.services.configure_hotkeys(&self.settings);
 
         let preferences = scroll_preferences(&self.settings);
         match (
@@ -560,6 +568,8 @@ mod tests {
         awake: bool,
         /// Percent while running on battery; `None` when plugged in.
         battery: Option<u8>,
+        /// Hotkey ids that "another app" already owns.
+        hotkey_failures: Vec<u32>,
     }
 
     struct Fake(Rc<RefCell<FakeState>>);
@@ -584,7 +594,9 @@ mod tests {
             self.0.borrow().scroll_running
         }
         fn scroll_update(&mut self, _: zeta_scroll::Preferences) {}
-        fn configure_hotkeys(&mut self, _: &Settings) {}
+        fn configure_hotkeys(&mut self, _: &Settings) -> Vec<u32> {
+            self.0.borrow().hotkey_failures.clone()
+        }
         fn hotkey_count(&self) -> usize {
             0
         }
@@ -750,5 +762,15 @@ mod tests {
         state.borrow_mut().battery = Some(15);
         runtime.check_keep_awake(Instant::now());
         assert!(!state.borrow().awake);
+    }
+
+    #[test]
+    fn hotkeys_taken_by_other_apps_are_reported() {
+        let state = Rc::new(RefCell::new(FakeState {
+            hotkey_failures: vec![12],
+            ..FakeState::default()
+        }));
+        let runtime = start(sandbox("hotkeys-taken"), &state);
+        assert_eq!(runtime.unavailable_hotkeys(), [12]);
     }
 }

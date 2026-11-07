@@ -16,10 +16,13 @@ use crate::pages::keep_awake::{
     KeepAwakeChange, KeepAwakeView, battery_floor_at, battery_floor_options, duration_at,
     duration_options,
 };
+use crate::pages::window_layout::{
+    WindowLayoutChange, WindowLayoutView, gap_at, gap_options, margin_value,
+};
 use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
     Awake, Crumb, FeatureGroupData, FeatureRowData, Features, General, Home, HomeCardData, Motion,
-    Nav, NavEntry, ReleaseData, SearchRow, SettingsWindow,
+    Nav, NavEntry, ReleaseData, SearchRow, SettingsWindow, ShortcutData, WindowLayout,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -31,6 +34,7 @@ struct State {
     settings_kept: Vec<Feature>,
     tab: Option<FeaturesTab>,
     awake: KeepAwakeView,
+    layout: WindowLayoutView,
     index: Vec<SearchEntry>,
     hits: Vec<SearchHit>,
     on_navigate: Option<Rc<dyn Fn(Page)>>,
@@ -250,6 +254,61 @@ impl SettingsUi {
                 )));
             }
         });
+    }
+
+    pub fn set_window_layout(&self, view: &WindowLayoutView) {
+        let layout = self.window.global::<WindowLayout>();
+        let (labels, index) = gap_options(view.window_gap);
+        layout.set_window_gaps(model(labels.into_iter().map(Into::into).collect()));
+        layout.set_window_gap(index as i32);
+        let (labels, index) = gap_options(view.screen_gap);
+        layout.set_screen_gaps(model(labels.into_iter().map(Into::into).collect()));
+        layout.set_screen_gap(index as i32);
+        layout.set_margin(view.margin_percent.round() as i32);
+        layout.set_cycles(view.cycles_thirds);
+        layout.set_shortcuts(model(
+            view.shortcuts
+                .iter()
+                .map(|row| ShortcutData {
+                    action: row.action.as_str().into(),
+                    keys: model(row.keys.iter().map(|k| k.as_str().into()).collect()),
+                    unavailable: row.unavailable,
+                })
+                .collect(),
+        ));
+        layout
+            .set_unavailable_count(view.shortcuts.iter().filter(|r| r.unavailable).count() as i32);
+        self.state.borrow_mut().layout = view.clone();
+    }
+
+    pub fn on_window_layout(&self, f: impl Fn(WindowLayoutChange) + 'static) {
+        let f = Rc::new(f);
+        let layout = self.window.global::<WindowLayout>();
+        layout.on_window_gap_picked({
+            let (f, state) = (f.clone(), self.state.clone());
+            move |index| {
+                let current = state.borrow().layout.window_gap;
+                f(WindowLayoutChange::WindowGap(gap_at(
+                    index as usize,
+                    current,
+                )));
+            }
+        });
+        layout.on_screen_gap_picked({
+            let (f, state) = (f.clone(), self.state.clone());
+            move |index| {
+                let current = state.borrow().layout.screen_gap;
+                f(WindowLayoutChange::ScreenGap(gap_at(
+                    index as usize,
+                    current,
+                )));
+            }
+        });
+        layout.on_margin_edited({
+            let f = f.clone();
+            move |value| f(WindowLayoutChange::MarginPercent(margin_value(value)))
+        });
+        layout.on_cycles_toggled(move |on| f(WindowLayoutChange::CyclesThirds(on)));
     }
 
     /// App theme choice: 0 follow Windows, 1 light, 2 dark.

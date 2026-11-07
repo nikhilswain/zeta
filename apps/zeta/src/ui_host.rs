@@ -11,6 +11,7 @@ use zeta_settings::Appearance;
 use zeta_ui::home::{FeatureStatus, StatusSource, home_cards};
 use zeta_ui::nav::{Page, PageId};
 use zeta_ui::pages::keep_awake::{KeepAwakeChange, KeepAwakeView, remaining_text};
+use zeta_ui::pages::window_layout::{WindowLayoutChange, WindowLayoutView, shortcut_rows};
 use zeta_ui::slint;
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::window::SettingsUi;
@@ -175,6 +176,22 @@ impl UiHost {
             }
         });
 
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_window_layout(move |change| {
+            runtime.borrow_mut().update(|s| {
+                let layout = &mut s.window_layout;
+                match change {
+                    WindowLayoutChange::WindowGap(gap) => layout.window_gap = gap,
+                    WindowLayoutChange::ScreenGap(gap) => layout.screen_gap = gap,
+                    WindowLayoutChange::MarginPercent(margin) => layout.margin_percent = margin,
+                    WindowLayoutChange::CyclesThirds(on) => layout.side_repeat_cycles_thirds = on,
+                }
+            });
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &runtime.borrow());
+            }
+        });
+
         // Changes made elsewhere (tray menu, hotkeys) show up while the window is open.
         // Subscribers run inside a runtime borrow, so the refresh waits a turn.
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
@@ -202,6 +219,22 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     });
     ui.set_home(&home_cards(runtime));
     ui.set_keep_awake(&keep_awake_view(runtime));
+    ui.set_window_layout(&window_layout_view(runtime));
+}
+
+fn window_layout_view(runtime: &Runtime) -> WindowLayoutView {
+    let settings = &runtime.settings().window_layout;
+    let bindings: Vec<_> = crate::bindings::BINDINGS
+        .iter()
+        .map(|b| (b.id, b.action.id(), b.name))
+        .collect();
+    WindowLayoutView {
+        window_gap: settings.window_gap,
+        screen_gap: settings.screen_gap,
+        margin_percent: settings.margin_percent,
+        cycles_thirds: settings.side_repeat_cycles_thirds,
+        shortcuts: shortcut_rows(&bindings, runtime.unavailable_hotkeys()),
+    }
 }
 
 fn keep_awake_view(runtime: &Runtime) -> KeepAwakeView {

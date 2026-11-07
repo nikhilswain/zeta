@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use super::choices;
+
 /// What the page shows; filled by the app from its runtime.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeepAwakeView {
@@ -63,22 +65,6 @@ pub fn battery_floor_options(current: Option<u8>) -> (Vec<String>, usize) {
 
 pub fn battery_floor_at(index: usize, current: Option<u8>) -> Option<u8> {
     BATTERY_FLOORS.get(index).copied().unwrap_or(current)
-}
-
-fn choices<T: Copy + PartialEq>(
-    presets: &[T],
-    current: T,
-    label: impl Fn(T) -> String,
-) -> (Vec<String>, usize) {
-    let mut labels: Vec<String> = presets.iter().map(|&value| label(value)).collect();
-    let index = match presets.iter().position(|&value| value == current) {
-        Some(index) => index,
-        None => {
-            labels.push(label(current));
-            labels.len() - 1
-        }
-    };
-    (labels, index)
 }
 
 #[cfg(test)]

@@ -683,7 +683,7 @@ const ROW_ZETA_RUNNING: usize = 8;
 const ROW_TOUCHPAD: usize = 9;
 const ROW_TOUCHPAD_LINK: usize = 10;
 const SCROLL_ROWS: usize = 11;
-const GAP_PRESETS: [f64; 6] = [0.0, 8.0, 16.0, 32.0, 64.0, 128.0];
+use zeta_ui::pages::window_layout::GAP_PRESETS;
 
 impl PanelUi {
     fn load() -> Self {
@@ -2019,12 +2019,15 @@ fn layout_service(settings: &Settings) -> Option<LayoutService> {
     Some(layout)
 }
 
-fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settings) {
+/// Returns the ids that could not be registered (another app owns the keys).
+fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settings) -> Vec<u32> {
+    let mut unavailable = Vec::new();
     hotkeys.unregister_all();
     if settings.is_installed(Feature::WindowLayout) {
         for binding in bindings::BINDINGS {
             if let Err(err) = hotkeys.register(binding.id, binding.modifiers, binding.key) {
                 elog!("hotkey {} unavailable: {err}", binding.name);
+                unavailable.push(binding.id);
             }
         }
     }
@@ -2036,7 +2039,9 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
         )
     {
         elog!("hotkey Ctrl+Alt+L unavailable: {err}");
+        unavailable.push(CLEAN_CLIPBOARD_HOTKEY);
     }
+    unavailable
 }
 
 fn spawn_panel() {

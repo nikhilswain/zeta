@@ -1,0 +1,121 @@
+// Window layout: spacing between snapped windows and the shortcut list.
+
+import { ComboBox, SpinBox, Palette } from "std-widgets.slint";
+import { SettingCard, CardGroup, OnOffSwitch, InfoBar, KeyCap, Tone } from "../controls.slint";
+
+export struct ShortcutData {
+    action: string,
+    keys: [string],
+    unavailable: bool,
+}
+
+export global WindowLayout {
+    in property <[string]> window-gaps;
+    in-out property <int> window-gap;
+    in property <[string]> screen-gaps;
+    in-out property <int> screen-gap;
+    in-out property <int> margin;
+    in-out property <bool> cycles;
+    in property <[ShortcutData]> shortcuts;
+    in property <int> unavailable-count;
+    callback window-gap-picked(int);
+    callback screen-gap-picked(int);
+    callback margin-edited(int);
+    callback cycles-toggled(bool);
+}
+
+component SectionTitle inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Palette.foreground;
+}
+
+export component WindowLayoutPage inherits VerticalLayout {
+    spacing: 4px;
+
+    SectionTitle { text: "Spacing"; }
+    Rectangle { height: 2px; }
+    CardGroup {
+        SettingCard {
+            icon: "\u{E8A9}";
+            title: "Gap between windows";
+            description: "Space between two windows placed side by side";
+            ComboBox {
+                width: 200px;
+                model: WindowLayout.window-gaps;
+                current-index <=> WindowLayout.window-gap;
+                accessible-label: "Gap between windows";
+                selected => { WindowLayout.window-gap-picked(self.current-index); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Gap at screen edges";
+            description: "Space between windows and the edges of the screen";
+            ComboBox {
+                width: 200px;
+                model: WindowLayout.screen-gaps;
+                current-index <=> WindowLayout.screen-gap;
+                accessible-label: "Gap at screen edges";
+                selected => { WindowLayout.screen-gap-picked(self.current-index); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Margin maximize (%)";
+            description: "Ctrl+Alt+M fills the screen but leaves this much around the window";
+            SpinBox {
+                width: 120px;
+                minimum: 0;
+                maximum: 25;
+                value <=> WindowLayout.margin;
+                accessible-label: "Margin maximize percent";
+                edited(value) => { WindowLayout.margin-edited(value); }
+            }
+        }
+    }
+
+    Rectangle { height: 20px; }
+    SectionTitle { text: "Behaviour"; }
+    Rectangle { height: 2px; }
+    SettingCard {
+        icon: "\u{E8AB}";
+        title: "Repeat a side shortcut to change size";
+        description: "Pressing Ctrl+Alt+Left again goes from half to two thirds to one third";
+        OnOffSwitch {
+            checked <=> WindowLayout.cycles;
+            label: "Repeat a side shortcut to change size";
+            toggled(on) => { WindowLayout.cycles-toggled(on); }
+        }
+    }
+
+    Rectangle { height: 20px; }
+    SectionTitle { text: "Shortcuts"; }
+    Text {
+        text: "Shortcuts act on the window you are using. Restore puts it back where it was before Zeta moved it.";
+        font-size: 12px;
+        wrap: word-wrap;
+        color: Tone.secondary-text;
+    }
+    Rectangle { height: 2px; }
+    if WindowLayout.unavailable-count > 0: InfoBar {
+        warning: true;
+        message: WindowLayout.unavailable-count == 1
+            ? "1 shortcut is taken by another app and won't work while that app is running."
+            : WindowLayout.unavailable-count + " shortcuts are taken by another app and won't work while that app is running.";
+    }
+    CardGroup {
+        for row in WindowLayout.shortcuts: SettingCard {
+            nested: true;
+            inset: 16px;
+            title: row.action;
+            description: row.unavailable ? "Taken by another app" : "";
+            warning: row.unavailable;
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: end;
+                for key in row.keys: KeyCap { text: key; }
+            }
+        }
+    }
+}
