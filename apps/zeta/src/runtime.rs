@@ -12,9 +12,8 @@ use zeta_win::{AwakeMode, KeepAwake, LayoutService, ScrollHook, Tray, TrayEvent}
 
 use crate::status::FeatureStatus;
 use crate::{
-    CLEAN_CLIPBOARD_HOTKEY, bindings, clean_clipboard, clipboard_summary, configure_hotkeys,
-    fmt_rect, layout_service, record_clipboard, scroll_preferences, scroll_service_requested,
-    spawn_panel, url_rules,
+    CLEAN_CLIPBOARD_HOTKEY, bindings, clean_clipboard, configure_hotkeys, fmt_rect, layout_service,
+    record_clipboard, scroll_preferences, scroll_service_requested, url_rules,
 };
 
 /// The operating-system side of the runtime, behind a trait so tests can fake it.
@@ -202,10 +201,12 @@ impl<S: Services> Runtime<S> {
         self.status(feature)
     }
 
+    #[cfg(test)]
     pub fn install(&mut self, feature: Feature) -> FeatureStatus {
         self.change_availability(feature, true)
     }
 
+    #[cfg(test)]
     pub fn remove(&mut self, feature: Feature) {
         self.change_availability(feature, false);
     }
@@ -312,6 +313,7 @@ impl<S: Services> Runtime<S> {
         self.history.as_ref()
     }
 
+    #[cfg(test)]
     pub fn history_mut(&mut self) -> Option<&mut History> {
         self.history.as_mut()
     }
@@ -373,37 +375,16 @@ impl<S: Services> Runtime<S> {
         match event {
             TrayEvent::Hotkey(id) if id == CLEAN_CLIPBOARD_HOTKEY => self.clean_link(),
             TrayEvent::Hotkey(id) => self.place_window(id),
-            TrayEvent::ToggleKeepAwake => {
-                if self.settings.is_installed(Feature::KeepAwake) {
-                    let on = !self.services.keep_awake_active();
-                    self.set_enabled(Feature::KeepAwake, on);
-                    out!(
-                        "keep awake: {}",
-                        if self.services.keep_awake_active() {
-                            "on"
-                        } else {
-                            "off"
-                        }
-                    );
-                }
-            }
             TrayEvent::Clipboard => self.record_clipboard(),
             TrayEvent::Tick => {
                 self.refresh_from_disk();
                 self.check_keep_awake(Instant::now());
             }
-            TrayEvent::OpenPanel | TrayEvent::ShowSettings(_) | TrayEvent::LeftClick => {
-                if !zeta_win::focus_panel() {
-                    spawn_panel();
-                }
-            }
-            TrayEvent::ShowClipboard => {
-                if let Some(history) = &self.history {
-                    zeta_win::show_text("Zeta — clipboard history", &clipboard_summary(history));
-                }
-            }
-            TrayEvent::CleanClipboard => self.clean_link(),
-            TrayEvent::Quit | TrayEvent::RightClick => {}
+            // The windows are the UI host's; the event loop routes these there.
+            TrayEvent::ShowSettings(_)
+            | TrayEvent::LeftClick
+            | TrayEvent::Quit
+            | TrayEvent::RightClick => {}
         }
         self.sync_tray(tray);
     }
@@ -414,12 +395,9 @@ impl<S: Services> Runtime<S> {
             return;
         }
         let settings = &self.settings;
-        tray.set_keep_awake(self.services.keep_awake_active());
-        tray.set_features(
-            settings.is_installed(Feature::KeepAwake),
-            settings.is_installed(Feature::ClipboardHistory),
-            settings.is_installed(Feature::UrlCleaner),
-            settings.is_installed(Feature::UrlCleaner) && settings.url_cleaner.auto_clean,
+        tray.set_clipboard_listening(
+            settings.is_installed(Feature::ClipboardHistory)
+                || (settings.is_installed(Feature::UrlCleaner) && settings.url_cleaner.auto_clean),
         );
     }
 
@@ -537,7 +515,7 @@ impl<S: Services> Runtime<S> {
         }
     }
 
-    /// Picks up edits made by the CLI or the panel process. An unreadable file
+    /// Picks up edits made by the CLI. An unreadable file
     /// keeps the last good settings.
     fn refresh_from_disk(&mut self) {
         let loaded = self.store.load();

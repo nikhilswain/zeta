@@ -36,9 +36,10 @@ zeta/
 ├─ crates/core/               79 feature ids + groups + availability (OS-neutral)
 ├─ crates/layout/             window-layout geometry (41 actions, pure, tested)
 ├─ crates/settings/           typed settings, sandbox-aware store, sanitizers
-├─ crates/win/                the only Win32 crate: tray, panel, monitors, windows, hotkeys, layout
-├─ apps/zeta/                 `zeta` binary: tray, --selftest, probes
-├─ xtask/                     `cargo xtask fmt|check|test|clippy|selftest|audit|gen`
+├─ crates/ui/                 Slint settings window + tray flyout, page view-models (tested)
+├─ crates/win/                the only Win32 crate: tray, backdrops, monitors, windows, hotkeys
+├─ apps/zeta/                 `zeta` binary: tray host, settings/flyout wiring, CLI probes
+├─ xtask/                     `cargo xtask fmt|check|test|clippy|selftest|ui-smoke|audit|gen`
 ├─ .sandbox/                  development state root (gitignored)
 ├─ SAFETY.md                  hard rules: no elevation, no system writes, sandbox
 └─ README.md                  this file
@@ -82,7 +83,7 @@ but binaries crash at load) and the toolchain's bundled `dlltool` alone (no
 assembler). `crates/win` itself still uses `windows` 0.58.
 
 State never leaves the repo during development: every `cargo xtask` command sets
-`ZETA_DATA_DIR=<repo>/.sandbox`. An installed build uses `%LOCALAPPDATA%\zed`.
+`ZETA_DATA_DIR=<repo>/.sandbox`. An installed build uses `%LOCALAPPDATA%\Zeta`.
 See [SAFETY.md](SAFETY.md) for the hard rules and the approval protocol.
 
 ## Commands
@@ -92,7 +93,9 @@ cargo xtask all          # fmt check, clippy -D warnings, tests, selftest, audit
 cargo xtask test         # workspace tests in the sandbox
 cargo xtask selftest     # catalog + settings + screen + execution-state probes
 cargo xtask tray-smoke   # create the tray for ~1.5s and remove it (visible)
-zeta --ui [0|1|2|3]        # panel: clipboard, clean URL, layout, scrolling
+cargo xtask ui-smoke     # PNG of every settings page in .sandbox/ui-smoke (takes no focus)
+zeta --ui [PAGE]           # settings: home, features, general, keep-awake, window-layout,
+                           #   clipboard, clean-url, scrolling
 zeta --layout-smoke        # place our own window through every action (visible)
 zeta --hotkeys             # print the layout shortcut table
 zeta --features            # list the implemented modules and install state
@@ -156,5 +159,5 @@ API (with a pre-24H2 per-user fallback), not the mouse hook.
 - [x] Touchpad direction through the supported Windows API with verified read-back
 - [x] Feature availability starts/stops all eight implemented Windows modules
 - [ ] Validate touchpad direction on real Precision Touchpad hardware
-- [ ] Replace the diagnostic panel with the polished feature hub/settings UI
+- [x] Replace the diagnostic panel with a Windows 11 settings window (Mica) and tray flyout (Acrylic)
 - [ ] Choose product identity (name, icon, bundle id, update feed)

@@ -19,3 +19,4 @@ zeta-settings.workspace = true
 zeta-ui.workspace = true
 zeta-urlcleaner.workspace = true
 zeta-win.workspace = true
+png = "0.18"

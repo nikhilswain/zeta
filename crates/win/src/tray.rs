@@ -43,20 +43,12 @@ const MENU_QUIT: usize = 2;
 /// Something the user asked for from the tray menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayEvent {
-    /// The "Keep awake" item was chosen; the item's check state was flipped.
-    ToggleKeepAwake,
     /// A registered global hotkey fired (`WM_HOTKEY`), carrying its id.
     Hotkey(u32),
-    /// The panel timer fired; the app reloads settings.
+    /// The 2 s timer fired; the app reloads settings.
     Tick,
     /// The clipboard changed (`WM_CLIPBOARDUPDATE`).
     Clipboard,
-    /// "Clean clipboard" was chosen from the menu.
-    CleanClipboard,
-    /// "Show clipboard" was chosen from the menu.
-    ShowClipboard,
-    /// "Open panel" was chosen from the menu.
-    OpenPanel,
     /// Left click on the icon: the app shows its flyout.
     LeftClick,
     /// Right click; the tray shows its own two-item menu.
@@ -70,10 +62,6 @@ pub enum TrayEvent {
 struct TrayState {
     events: VecDeque<TrayEvent>,
     quit: bool,
-    keep_awake: bool,
-    keep_awake_installed: bool,
-    clipboard_history_installed: bool,
-    url_cleaner_installed: bool,
     waker: Option<Box<dyn Fn()>>,
 }
 
@@ -96,43 +84,24 @@ pub struct Tray {
 }
 
 impl Tray {
-    pub fn new(tooltip: &str, keep_awake: bool) -> Result<Self> {
-        Self::new_with_features(tooltip, keep_awake, true, true, true, true)
+    pub fn new(tooltip: &str) -> Result<Self> {
+        Self::with_clipboard(tooltip, true)
     }
 
-    /// Create the shell with only the installed feature surfaces and services.
-    pub fn new_with_features(
-        tooltip: &str,
-        keep_awake: bool,
-        keep_awake_installed: bool,
-        clipboard_history_installed: bool,
-        url_cleaner_installed: bool,
-        url_cleaner_listens: bool,
-    ) -> Result<Self> {
-        let mut tray = Self::create(
-            keep_awake,
-            keep_awake_installed,
-            clipboard_history_installed,
-            url_cleaner_installed,
-        )?;
+    /// The icon, listening for clipboard changes only when something uses them.
+    pub fn with_clipboard(tooltip: &str, listen: bool) -> Result<Self> {
+        let mut tray = Self::create()?;
         tray.add_icon(tooltip)?;
-        if clipboard_history_installed || url_cleaner_listens {
-            tray.listening_to_clipboard = crate::clipboard::listen(tray.hwnd).is_ok();
-        }
+        tray.set_clipboard_listening(listen);
         Ok(tray)
     }
 
     /// The message window without a notification icon (tests, probes).
     pub fn window_only() -> Result<Self> {
-        Self::create(false, false, false, false)
+        Self::create()
     }
 
-    fn create(
-        keep_awake: bool,
-        keep_awake_installed: bool,
-        clipboard_history_installed: bool,
-        url_cleaner_installed: bool,
-    ) -> Result<Self> {
+    fn create() -> Result<Self> {
         let instance = unsafe { GetModuleHandleW(None) }.map_err(Error::Win)?;
         let hinstance = windows::Win32::Foundation::HINSTANCE(instance.0);
 
@@ -153,13 +122,7 @@ impl Tray {
             }
         }
 
-        let mut state = Box::new(TrayState {
-            keep_awake,
-            keep_awake_installed,
-            clipboard_history_installed,
-            url_cleaner_installed,
-            ..TrayState::default()
-        });
+        let mut state = Box::<TrayState>::default();
         let state_ptr = (&raw mut *state) as *const core::ffi::c_void;
 
         // SAFETY: the pointer handed over points at `state`, which lives in this
@@ -247,26 +210,10 @@ impl Tray {
         self.state.events.drain(..).collect()
     }
 
-    /// Reflect the app's real state in the next menu that opens.
-    pub fn set_keep_awake(&mut self, on: bool) {
-        self.state.keep_awake = on;
-    }
-
-    /// Apply an availability change without restarting the host. Clipboard
-    /// notifications are registered only while one of their consumers exists.
-    pub fn set_features(
-        &mut self,
-        keep_awake: bool,
-        clipboard_history: bool,
-        url_cleaner: bool,
-        url_cleaner_listens: bool,
-    ) {
-        self.state.keep_awake_installed = keep_awake;
-        self.state.clipboard_history_installed = clipboard_history;
-        self.state.url_cleaner_installed = url_cleaner;
-
-        let wants_clipboard = clipboard_history || url_cleaner_listens;
-        match (wants_clipboard, self.listening_to_clipboard) {
+    /// Clipboard notifications are registered only while something (history,
+    /// auto-clean) consumes them.
+    pub fn set_clipboard_listening(&mut self, wanted: bool) {
+        match (wanted, self.listening_to_clipboard) {
             (true, false) => {
                 self.listening_to_clipboard = crate::clipboard::listen(self.hwnd).is_ok();
             }
@@ -301,7 +248,7 @@ impl Tray {
     }
 
     /// Ask for a `Tick` event every `millis` milliseconds; used to pick up
-    /// settings changes made in the panel.
+    /// settings changes made from the command line.
     pub fn set_timer(&mut self, millis: u32) {
         // SAFETY: a timer on our own window; the id is fixed and passed back.
         unsafe {

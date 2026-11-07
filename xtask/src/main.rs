@@ -16,6 +16,7 @@ cargo xtask <command>
   clippy       cargo clippy --workspace --all-targets -- -D warnings
   selftest     run the binary's --selftest probes
   tray-smoke   create the tray for ~1.5s and remove it
+  ui-smoke     photograph every settings page into .sandbox/ui-smoke (no focus taken)
   gen          regenerate the feature enum and the Windows scope listing
   audit        fail if source mentions an admin/system-level operation
   all          fmt, clippy, test, selftest, audit
@@ -50,6 +51,9 @@ fn main() -> ExitCode {
             "--tray-smoke",
             "1500",
         ]),
+        Some("ui-smoke") => {
+            sandboxed_cargo(&["run", "--quiet", "--package", "zeta", "--", "--ui-smoke"])
+        }
         Some("gen") => generators(),
         Some("audit") => audit(),
         Some("all") => first_failure(&[

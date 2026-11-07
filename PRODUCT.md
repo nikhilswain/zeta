@@ -8,7 +8,7 @@ adaptive
 
 ## Stack
 
-Rust desktop application using direct Win32 APIs. The current Windows target stays dependency-light and does not adopt a web runtime or cross-platform UI framework for this redesign.
+Rust desktop application. The UI is Slint (Fluent style, winit backend, FemtoVG renderer) with Mica and Acrylic backdrops from DWM. Every operating-system call goes through one audited Win32 crate (`crates/win`). There is no web runtime. Linux comes later, on the same Slint UI.
 
 ## Users
 
@@ -27,8 +27,8 @@ One lightweight tray host owns multiple independently installable utilities, one
 ## Operating Context
 
 - The application normally runs from the Windows notification area.
-- Its primary interface is a compact floating utility window that can be moved anywhere on screen and remembers its placement.
-- Users move between focused pages for Clipboard, Clean URL, Window Layout, Scrolling, and other installed modules.
+- Left-clicking the tray icon opens an Acrylic flyout above it, with quick toggles, recent clipboard entries and a way into Settings. Right-clicking offers only Open settings and Quit.
+- The settings window looks like Windows Settings: a grouped sidebar, a Home page, a Features page for installing and removing modules, General, and one page per module (Keep Awake, Window Layout, Clipboard History, Clean URL, Scrolling). It remembers its size and position.
 - Clipboard entries are saved content. Clean URL is a separate utility with automatic cleaning, manual cleaning, and per-site parameter rules; there is no generic saved “Links” library.
 - The current UI is an operational desktop tool, not a marketing surface.
 
@@ -42,7 +42,7 @@ One lightweight tray host owns multiple independently installable utilities, one
 
 ## Brand Commitments
 
-The app is named Zeta (the working name was Zed). The product should feel compact, capable, calm, and local-first. Its primary surface is a desktop utility popover—never a website, dashboard, or marketing card grid. The original Vorssaint application is a functional and interaction reference, not an asset library or a one-for-one visual target.
+The app is named Zeta (the working name was Zed). The product should feel compact, capable, calm, and local-first. Its surfaces are a Windows Settings–style window and a tray flyout—never a website, dashboard, or marketing card grid. The original Vorssaint application is a functional and interaction reference, not an asset library or a one-for-one visual target.
 
 ## Evidence on Hand
 

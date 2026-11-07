@@ -46,6 +46,8 @@ pub struct UiHost {
     /// When the flyout last closed by losing focus: a click on the tray icon
     /// closes it that way first, and must not reopen it.
     flyout_closed: Rc<Cell<Option<Instant>>>,
+    /// `--ui-smoke`: show off-screen and never take focus.
+    quiet: bool,
 }
 
 impl UiHost {
@@ -57,6 +59,7 @@ impl UiHost {
             look: Rc::default(),
             flyout: None,
             flyout_closed: Rc::default(),
+            quiet: false,
         }
     }
 
@@ -70,13 +73,22 @@ impl UiHost {
             },
         };
         refresh(&ui, &self.runtime.borrow());
-        ui.set_animations(fluent::animations_enabled());
+        ui.set_animations(!self.quiet && fluent::animations_enabled());
         let page = page.and_then(Page::from_key).unwrap_or(Page::Home);
+        if self.quiet {
+            ui.window()
+                .set_position(slint::PhysicalPosition::new(-4000, -4000));
+        }
+        // The scheme must be right before the first frame: pages built under
+        // the wrong one keep some of its colours.
+        ui.set_dark(is_dark(self.runtime.borrow().settings().appearance));
         ui.show(page);
-        ui.window().with_winit_window(|window| {
-            window.set_minimized(false);
-            window.focus_window();
-        });
+        if !self.quiet {
+            ui.window().with_winit_window(|window| {
+                window.set_minimized(false);
+                window.focus_window();
+            });
+        }
 
         // The native window exists only once the event loop has run it.
         let (weak, look, runtime) = (Rc::downgrade(&ui), self.look.clone(), self.runtime.clone());
@@ -86,6 +98,18 @@ impl UiHost {
                 apply_look(&ui, &look, appearance, true);
             }
         });
+    }
+
+    /// For `--ui-smoke`: show `page` off-screen without taking focus.
+    pub fn show_quietly(&mut self, page: &str) {
+        self.quiet = true;
+        self.show(Some(page));
+    }
+
+    /// What the settings window shows right now.
+    pub fn snapshot(&self) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String> {
+        let ui = self.ui.as_ref().ok_or("the settings window is not open")?;
+        ui.window().take_snapshot().map_err(|err| err.to_string())
     }
 
     /// Tray left click: open the flyout above the icon, or close it.
@@ -108,6 +132,8 @@ impl UiHost {
             },
         };
         fill_flyout(&flyout, &self.runtime.borrow());
+        let dark = is_dark(self.runtime.borrow().settings().appearance);
+        flyout.set_look(true, dark);
         if let Err(err) = flyout.window().show() {
             elog!("flyout failed: {err}");
             return;
@@ -125,11 +151,7 @@ impl UiHost {
                 return;
             };
             fluent::make_popup(hwnd);
-            let dark = match runtime.borrow().settings().appearance {
-                Appearance::System => fluent::system_dark(),
-                Appearance::Light => false,
-                Appearance::Dark => true,
-            };
+            let dark = is_dark(runtime.borrow().settings().appearance);
             let backdrop = fluent::backdrop_for(
                 Material::Flyout,
                 zeta_win::windows_build_number(),
@@ -814,6 +836,14 @@ fn place_flyout(flyout: &FlyoutUi, tray: &Tray) {
     window.set_position(slint::PhysicalPosition::new(x, y));
 }
 
+fn is_dark(appearance: Appearance) -> bool {
+    match appearance {
+        Appearance::System => fluent::system_dark(),
+        Appearance::Light => false,
+        Appearance::Dark => true,
+    }
+}
+
 fn hwnd_of(window: &slint::Window) -> Option<zeta_win::HWND> {
     use zeta_ui::slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     window
@@ -835,11 +865,7 @@ fn apply_look(ui: &SettingsUi, last: &RefCell<Option<Look>>, appearance: Appeara
             fluent::transparency_enabled(),
             fluent::high_contrast(),
         ),
-        dark: match appearance {
-            Appearance::System => fluent::system_dark(),
-            Appearance::Light => false,
-            Appearance::Dark => true,
-        },
+        dark: is_dark(appearance),
     };
     if !force && *last.borrow() == Some(look) {
         return;

@@ -1,191 +1,131 @@
 ---
-name: Zed Desktop Utilities
-description: A compact native Windows utility popover with graphite surfaces and blue state cues.
+name: Zeta
+description: A Windows 11 settings app and tray flyout for a suite of small utilities, built with Slint's Fluent style over Mica and Acrylic.
 colors:
-  surface: "#17181a"
-  panel: "#1f2123"
-  card: "#292b2e"
-  card-active: "#2b3442"
-  blue: "#3d8aff"
-  text: "#ecedf2"
-  muted: "#aaaeb5"
+  # Layers drawn over the Mica backdrop (light / dark), from crates/ui/ui/controls.slint `Tone`.
+  card: "#ffffffb3 / #ffffff0d"
+  card-hover: "#f9f9f9cc / #ffffff15"
+  card-border: "#0000000f / #0000004d"
+  subtle-hover: "#0000000a / #ffffff0f"
+  subtle-selected: "#0000000f / #ffffff14"
+  secondary-text: "#0000009e / #ffffffc8"
+  divider: "#0000000f / #ffffff15"
+  caution: "#9d5d00 / #fce100"
+  accent: "Windows accent colour, through Slint's Palette.accent-background"
 typography:
-  title:
-    fontFamily: "Segoe UI"
-    fontSize: "10pt"
-    fontWeight: 600
-  body:
-    fontFamily: "Segoe UI"
-    fontSize: "9pt"
-    fontWeight: 400
+  family: "Segoe UI Variable Text"
+  icons: "Segoe Fluent Icons"
+  page-title: { fontSize: "28px", fontWeight: 600 }
+  section: { fontSize: "14px", fontWeight: 600 }
+  body: { fontSize: "14px", fontWeight: 400 }
+  caption: { fontSize: "12px", fontWeight: 400 }
 rounded:
   control: "4px"
+  card: "4px"
+  flyout-tile: "6px"
 spacing:
-  focus-inset: "2px"
-  row-inset: "4px"
-  gap: "8px"
-  content-gap: "10px"
-  card-text: "14px"
-  outer: "16px"
-components:
-  action-primary:
-    backgroundColor: "{colors.blue}"
-    textColor: "{colors.surface}"
-    typography: "{typography.body}"
-    rounded: "{rounded.control}"
-    height: "34px"
-  action-secondary:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.text}"
-    typography: "{typography.body}"
-    rounded: "{rounded.control}"
-    height: "34px"
-  action-disabled:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.muted}"
-    height: "34px"
-  navigation:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.text}"
-    typography: "{typography.body}"
-    rounded: "{rounded.control}"
-    height: "48px"
-  navigation-active:
-    backgroundColor: "{colors.blue}"
-    textColor: "{colors.surface}"
-    height: "48px"
-  utility-card:
-    backgroundColor: "{colors.card}"
-    textColor: "{colors.text}"
-    rounded: "{rounded.control}"
-    height: "56px"
-  utility-card-selected:
-    backgroundColor: "{colors.card-active}"
-    textColor: "{colors.text}"
-  input:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.text}"
-    typography: "{typography.body}"
-    height: "34px"
+  card-gap: "4px"
+  section-gap: "16px"
+  card-padding: "16px"
+  nested-inset: "16px"
+motion:
+  fast: "120ms"
+  normal: "200ms"
+  off-when: "Windows 'Animation effects' is off"
 ---
 
-# Design System: Zed Desktop Utilities
+# Design System: Zeta
 
 ## Overview
 
-**Creative North Star: "The Compact Desktop Utility Popover"**
+Zeta should feel built into Windows 11, the way the macOS original felt built into macOS.
+The reference is Windows Settings and PowerToys, not a website. There are two surfaces:
 
-A movable Windows utility panel keeps everyday controls close to their current state. Graphite surfaces, dense two-line cards, and a restrained blue tool strip carry the original-inspired direction. The user-pinned reference is a desktop popover; a website or dashboard shell would change the product's character.
+- **Settings window** (`crates/ui/ui/app.slint`): Mica backdrop, a grouped sidebar in the
+  Windows Settings style, a breadcrumb title, and pages made of setting cards.
+- **Tray flyout** (`crates/ui/ui/flyout.slint`): Acrylic, 360 px wide, opened by a left
+  click on the tray icon. It holds quick toggles, recent clipboard entries and a gear that
+  opens Settings.
 
-This system is extracted from `crates/win/src/panel.rs` and the panel model in `apps/zed/src/main.rs`. Native window framing, system text rendering, list scrolling, and keyboard interaction are part of the material. The four review captures establish the visible surface; source controls exact values and newer fit-to-content behavior. Zed remains a working identity.
+Widgets come from Slint's `fluent` style (Switch, ComboBox, SpinBox, LineEdit, Button).
+Our own building blocks live in `controls.slint`. Nothing is drawn with GDI.
 
-**Key Characteristics:**
+## Materials and colour
 
-- Compact single-window utility workflow.
-- Tonal graphite layers with blue state and action cues.
-- Native Segoe UI hierarchy and geometric GDI icons.
-- Two-line rows with explicit state and consequence.
-- Bottom actions and feedback remain close to the active utility.
-
-## Colors
-
-Cool graphite neutrals support one clear blue accent. Frontmatter hex values are user-facing RGB conversions of GDI `COLORREF` constants, whose stored byte order is BGR.
-
-### Primary
-
-- **Utility Blue** (`blue`): active navigation, enabled first action, enabled switch tracks, inactive navigation icons, and keyboard focus outlines.
-
-### Neutral
-
-- **Graphite Ground** (`surface`): client background and list gutters.
-- **Inset Graphite** (`panel`): resting navigation, secondary actions, disabled actions, off switch tracks, and edit background assignment.
-- **Raised Graphite** (`card`): utility row faces.
-- **Selected Slate** (`card-active`): selected rows and pressed secondary controls.
-- **Cool White** (`text`): primary row text, secondary control labels, and switch knobs.
-- **Quiet Silver** (`muted`): row explanations, static labels, status, and disabled control labels.
-
-**The State Before Decoration Rule.** Blue communicates the active utility, an available primary action, an on state, or focus. Carry state in words as well as color.
-
-Blue controls use Graphite Ground for their labels, icons, and focus outline so compact text retains strong contrast.
+- The settings window asks DWM for **Mica**; the flyout asks for **Acrylic**
+  (`zeta_win::fluent::backdrop_for`). Older builds, "Transparency effects" off and high
+  contrast all fall back to an opaque `Palette.background`.
+- Cards are translucent layers over the backdrop (`Tone.card`), never solid greys.
+- The accent is the user's Windows accent colour, never a hard-coded brand colour.
+- The light or dark theme follows the General page choice (System, Light or Dark). It is
+  set **before the first frame**: pages built under the wrong scheme keep some of its colours.
+- Warnings use `Tone.caution` inside an `InfoBar` or a card with `warning: true`.
 
 ## Typography
 
-**Body Font:** Segoe UI, selected directly through `CreateFontW` with ClearType rendering. There is no separate display or mono face.
-
-**Character:** A restrained native hierarchy gives the first line enough weight to scan while keeping explanations compact. System typography belongs to this Windows control surface; it is not a display treatment.
-
-### Hierarchy
-
-- **Title:** semibold utility-row names and values. The title token converts to a 13-pixel GDI character height at 96 DPI.
-- **Body:** regular explanations, navigation, actions, edit text, static labels, and status. The body token converts to a 12-pixel GDI character height at 96 DPI.
-
-Text is vertically centered, single-line, and end-ellipsized in owner-drawn labels. Row title and detail occupy separate rectangles; there is no invented CSS line-height or tracking scale.
-
-**The Two-Line Contract Rule.** Each utility row presents its name and state first, then one supporting explanation. Keep durable meaning in visible text when space forces truncation.
+Segoe UI Variable Text throughout, with Segoe Fluent Icons for glyphs. One page title,
+section headings at 14 px semibold, card titles at 14 px, descriptions and captions at
+12 px in `Tone.secondary-text`. Card descriptions stay on one line, because a wrapped line
+does not grow the card.
 
 ## Layout
 
-Measurements are logical pixels at 96 DPI, scaled with `value * dpi / 96`. The window is initially created at 500 × 720, including its native frame. Its current width is retained when content changes; the client layout recalculates on resize and DPI changes.
+- The window is 1000 px wide by default and at least 720 px. Below 860 px the sidebar
+  collapses to icons.
+- Sidebar order: Home, then the feature groups in upstream order (Windows · Mouse &
+  keyboard · Clipboard & files · Sound · Energy & display · Everyday tools · Island ·
+  Monitor). Only groups with an installed feature appear. Features and General come last,
+  below a divider.
+- A page is a vertical stack: an optional InfoBar, a master card, then sections. Each section
+  is a 14 px heading followed by cards or a `CardGroup`.
+- Size and position are remembered. A saved position on an unplugged screen is ignored.
 
-The client has outer padding, a 42-pixel header allocation, a 48-pixel navigation strip, then a content gap before the list. Four equally divided navigation buttons expose Clipboard, Clean URL, Layout, and Scrolling. Content width is client width minus both outer margins, with a 240-pixel calculation floor; that floor is not an enforced minimum window size.
+## Components (`controls.slint`)
 
-Rows have a 64-pixel pitch. Each visible card is inset horizontally by the focus-inset token and vertically by the row-inset token, giving a 56-pixel face and an 8-pixel inter-card gap. Title and detail start at the card-text inset. Action buttons divide the available width equally with the gap token between them.
+- **SettingCard**: icon, title, one-line description and a trailing control. `nested`
+  and `inset` make a child row in a CardGroup. `warning` turns the description into a
+  caution message. Clickable cards expose `accessible-action-default`.
+- **CardGroup**: a stack of cards joined into one block with dividers, as in Windows
+  Settings expanders.
+- **OnOffSwitch**: a Fluent switch with an "On"/"Off" label on its left. It is bound two-way
+  to an `in-out` global, so the page and the app never disagree.
+- **InfoBar**: an informational or warning strip at the top of a page or inside a section.
+- **KeyCap**: a shortcut chip (Ctrl, Alt, ←) on Home and Window layout.
+- **NavItem / Chevron / Icon**: sidebar entries, drill-in arrows, and Fluent glyphs.
+- **Flyout TileButton**: a 101×72 toggle tile in the accent colour when on. Its state
+  shows whether the feature is really running, not just the stored setting.
 
-Actions are anchored above a 24-pixel status allocation. Optional inputs occupy an additional 62 pixels including their label and separation. Layout omits the input. Short utilities fit their content: source reserves two row slots for zero or one row, at least four for other short lists, and at most seven before native scrolling. The Clipboard capture predates the current short-list fitting and is not a rule for preserving a large empty canvas.
+## States and honesty
 
-**The Fit the Utility Rule.** Let content determine panel height within the existing row-slot limits. Keep longer collections inside the native scrolling list.
+- A switch shows On only when the service is actually running. A failed start shows the
+  reason in the card description with the caution colour.
+- Removed features do no background work and are hidden from the sidebar, flyout and Home.
+  Their settings are kept for when they come back.
+- No status the app hasn't checked: no "You're up to date" without an update check.
+  A shortcut another app already holds is called out on the Window layout page.
 
-## Elevation & Depth
+## Motion
 
-Depth comes from tonal surfaces, selection fill, and the operating system's window frame. The client draws no shadows, blur, gradients, or animated elevation. Windows owns any exterior window shadow; no application shadow token is established.
+Page transitions and hover fades use `Motion.fast` (120 ms) and `Motion.normal` (200 ms).
+Both drop to 0 when Windows "Animation effects" is off.
 
-## Shapes
+## Accessibility
 
-Owner-drawn cards, actions, and navigation use the control radius. GDI receives an 8-pixel ellipse diameter in `RoundRect`, which produces a nominal 4-pixel corner radius; do not mistake that argument for an 8-pixel radius. Native edit fields retain their system border and rectangular silhouette. Focus uses a one-device-pixel `FrameRect` stroke.
-
-Switches have a 38 × 18-pixel capsule track and a 12-pixel knob, drawn with 18- and 12-pixel ellipse diameters respectively. Navigation icons are small GDI rectangles and tracks, approximately 16 × 14 pixels, rather than font glyphs or external brand assets.
-
-## Components
-
-### Buttons
-
-Compact owner-drawn controls sit in one bottom action row. The first action uses blue with a Graphite Ground label when enabled; others use inset graphite. Disabled controls use muted labels and inset graphite. A pressed secondary action uses selected slate. Labels are centered, with no padding value fabricated from the full-width label rectangle.
-
-Focus is a rectangular inset outline: blue for ordinary actions and inactive navigation, Graphite Ground for blue controls. No bespoke hover state or transition is implemented.
-
-### Navigation
-
-Four native owner-drawn buttons form a single equal-width strip. Active fill is blue; resting fill is inset graphite. Each has a geometric icon followed by its label. Active icons and labels use Graphite Ground; inactive icons use blue. Preserve native tab navigation and meaningful text labels.
-
-### Cards / Containers
-
-A native fixed-height list owns repeated rounded cards. Selected fill is selected slate; keyboard focus outlines the card in blue. The title is semibold and the explanation is muted regular text. Rows can be selected, activated with Enter or double-click, or immediately toggled where the model supports direct activation.
-
-### Inputs / Fields
-
-A labeled native `EDIT` control supports horizontal text scrolling and keyboard input. The visible label describes search, rule syntax, or an executable exclusion; the cue banner adds an example. Native border and focus behavior remain platform-owned; the field uses the inset graphite brush.
-
-### Inline Switches
-
-Titles containing explicit On or Off state receive a matching visual switch at the right. Text state remains present. On tracks are blue; off tracks are inset graphite; the cool-white knob changes position immediately. The switch is drawn within the row, not a separate focusable control.
-
-### Status and Empty State
-
-A muted status line below actions reports real action results. Empty clipboard history uses the same two-line card pattern as populated content. Service stopped, unavailable settings, and absent links are explained in ordinary state text rather than fabricated success indicators.
+Every control has an accessible label. Icon-only buttons are named for their action
+("Remove game.exe", "Copy …"). The whole UI can be driven through UI Automation, which is
+also how pages are checked during development. Keyboard: Tab order follows reading order,
+and Esc closes the flyout.
 
 ## Do's and Don'ts
 
-### Do:
+### Do
 
-- **Do** preserve the compact native panel, geometric icons, and two-line utility rows.
-- **Do** use the recorded DPI scaling and content-fitting row limits.
-- **Do** keep state words visible alongside switch position and accent color.
-- **Do** retain keyboard activation, focus order, and native list scrolling.
-- **Do** keep action feedback beside the utility that produced it.
+- Reuse `SettingCard`, `CardGroup` and the `fluent` widgets before drawing anything custom.
+- Keep page copy short and plain. Say what a setting does, not how it is implemented.
+- Put feature-specific view logic in `crates/ui/src/pages/<page>.rs`, where it is unit-tested.
 
-### Don't:
+### Don't
 
-- **Don't** turn the utility into a website or dashboard shell.
-- **Don't** copy the original application's protected identity or visual assets.
-- **Don't** invent animation, shadow, breakpoint, or display-type scales absent from the native artifact.
-- **Don't** expand the existing functional uppercase context and input labels into a decorative eyebrow system.
+- Don't build card grids, hero banners or dashboard tiles in the settings window.
+- Don't hard-code colours outside `Tone`, or use a brand colour in place of the accent.
+- Don't copy the macOS original's name, icon or visual assets.

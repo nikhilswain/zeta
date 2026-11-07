@@ -3,7 +3,7 @@
 //!
 //! Storage rules that exist for safety, not style:
 //!   * nothing is written to the registry or to any system directory; the
-//!     root is `%LOCALAPPDATA%\zed` unless `ZETA_DATA_DIR` says
+//!     root is `%LOCALAPPDATA%\Zeta` unless `ZETA_DATA_DIR` says
 //!     otherwise (tests and `cargo xtask` always point it at `./.sandbox`);
 //!   * writes are atomic (temp file + rename), so a crash cannot truncate the
 //!     only copy of a user's settings;

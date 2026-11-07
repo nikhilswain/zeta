@@ -27,14 +27,13 @@ macro_rules! elog {
         let _ = writeln!(std::io::stderr(), $($arg)*);
     }};
 }
-#[allow(dead_code)] // the panel tasks consume the rest of the API
 mod runtime;
 #[allow(dead_code)]
 mod status;
 mod ui_host;
 
 const USAGE: &str = "\
-Zeta — Windows tray host (M0-W)
+Zeta — Windows tray app
 
 USAGE:
     zeta                      run the tray (message loop)
@@ -49,18 +48,10 @@ USAGE:
     zeta --clipboard-smoke    copy a marker ourselves and prove the listener saw it
     zeta --scroll-probe [SECS]   log every wheel event the hook sees, then exit
     zeta --clean URL [--strip a,b]   strip tracking parameters from a link
-    zeta --ui [PAGE]        open settings (home, features, general, scrolling, ...)
-    zeta --panel [0|1|2|3]  old panel: clipboard, clean URL, layout, scrolling
-    zeta --rules              list the cleaning rules (built-in and yours)
-    zeta --rules-add TOKEN    add a name globally, or host|name for one site
-    zeta --rules-disable TOKEN   switch a built-in name (or |utm_*) off
-    zeta --rules-enable TOKEN    switch a disabled name back on
-    zeta --rules-reset        drop every rule you added or changed
-    zeta --clean-clipboard    clean the link currently on the clipboard, in place
-    zeta --scroll-probe [SECS]   log every wheel event the hook sees, then exit
-    zeta --clean URL [--strip a,b]   strip tracking parameters from a link
-    zeta --ui [PAGE]        open settings (home, features, general, scrolling, ...)
-    zeta --panel [0|1|2|3]  old panel: clipboard, clean URL, layout, scrolling
+    zeta --ui [PAGE]           open settings: home, features, general, keep-awake,
+                               window-layout, clipboard, clean-url or scrolling
+    zeta --ui-smoke            show every page for 400 ms without taking focus and
+                               save a PNG of each under <data>\\ui-smoke
     zeta --rules              list the cleaning rules (built-in and yours)
     zeta --rules-add TOKEN    add a name globally, or host|name for one site
     zeta --rules-disable TOKEN   switch a built-in name (or |utm_*) off
@@ -88,7 +79,7 @@ fn run() -> i32 {
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        None => tray_main(None),
+        None => tray_main(None, false),
         Some("--selftest") => selftest(),
         Some("--keep-awake") => keep_awake_demo(args.get(1)),
         Some("--tray-smoke") => tray_smoke(args.get(1)),
@@ -104,7 +95,7 @@ fn run() -> i32 {
         }
         Some("--scroll-probe") => scroll_probe(args.get(1)),
         Some("--ui") => open_settings(args.get(1).map(String::as_str)),
-        Some("--panel") => ui_main(args.get(1)),
+        Some("--ui-smoke") => ui_smoke(),
         Some("--ui-probe") => probe::ui_probe(),
         Some("--rules") => rules_list(),
         Some("--rules-add") => rules_edit(args.get(1), RuleAction::Add),
@@ -281,7 +272,7 @@ fn tray_smoke(millis: Option<&String>) -> i32 {
         None => 1500,
     };
 
-    let mut tray = match Tray::new("Zeta — smoke test", false) {
+    let mut tray = match Tray::new("Zeta — smoke test") {
         Ok(tray) => tray,
         Err(err) => {
             elog!("tray creation failed: {err}");
@@ -342,13 +333,6 @@ fn scroll_probe(seconds: Option<&String>) -> i32 {
         out!("    Settings > Bluetooth & devices > Touchpad > Scroll direction");
     }
     0
-}
-
-fn open_touchpad_settings() -> String {
-    match zeta_win::open_settings("ms-settings:devices-touchpad") {
-        Ok(()) => "opened Windows touchpad settings".to_string(),
-        Err(err) => format!("cannot open settings: {err}"),
-    }
 }
 
 fn scroll_preferences(settings: &Settings) -> zeta_scroll::Preferences {
@@ -618,849 +602,6 @@ fn record_clipboard(
     Some(text)
 }
 
-struct PanelUi {
-    store: Store,
-    settings: Settings,
-    history: History,
-    history_path: std::path::PathBuf,
-    rules: zeta_urlcleaner::Rules,
-    /// Clean URL rules, in display order.
-    link_rows: Vec<LinkRow>,
-    clipboard_query: String,
-    scroll_exclusion: String,
-    /// Indices into `history` that the current filter shows, newest first.
-    clipboard_rows: Vec<usize>,
-    /// The link currently on the clipboard, split for the Clean URL picker.
-    link: Option<zeta_urlcleaner::LinkParts>,
-    start_section: usize,
-}
-
-struct LinkRow {
-    site: String,
-    name: String,
-    built_in: bool,
-    enabled: bool,
-}
-
-const PANEL_SECTIONS: [&str; 4] = ["Clipboard", "Clean URL", "Layout", "Scrolling"];
-
-// Window Layout rows, in display order.
-const ROW_WINDOW_GAP: usize = 0;
-const ROW_SCREEN_GAP: usize = 1;
-const ROW_MARGIN: usize = 2;
-const ROW_SIDE_CYCLE: usize = 3;
-const LAYOUT_ROWS: usize = 4;
-
-// Scrolling rows, in display order.
-const ROW_SCROLL_HOOK: usize = 0;
-const ROW_INVERT_V: usize = 1;
-const ROW_INVERT_H: usize = 2;
-const ROW_LINEAR: usize = 3;
-const ROW_SMOOTH: usize = 4;
-const ROW_H_MODIFIER: usize = 5;
-const ROW_FRAMES: usize = 6;
-const ROW_EXCLUDED: usize = 7;
-const ROW_ZETA_RUNNING: usize = 8;
-const ROW_TOUCHPAD: usize = 9;
-const ROW_TOUCHPAD_LINK: usize = 10;
-const SCROLL_ROWS: usize = 11;
-use zeta_ui::pages::window_layout::GAP_PRESETS;
-
-impl PanelUi {
-    fn load() -> Self {
-        let store = Store::resolve();
-        let settings = store.load().settings;
-        let rules = url_rules(&settings);
-        let history_path = clipboard_path();
-        let history = History::load(&history_path);
-        let mut panel = Self {
-            store,
-            settings,
-            history,
-            history_path,
-            rules,
-            link_rows: Vec::new(),
-            clipboard_query: String::new(),
-            scroll_exclusion: String::new(),
-            clipboard_rows: Vec::new(),
-            link: None,
-            start_section: 0,
-        };
-        panel.rebuild_links();
-        panel.rebuild_clipboard();
-        panel
-    }
-
-    fn reload_link(&mut self) {
-        self.link = zeta_win::clipboard::read_text()
-            .and_then(|text| zeta_urlcleaner::LinkParts::parse(&text));
-    }
-
-    fn rebuild_clipboard(&mut self) {
-        self.clipboard_rows = self.history.matching(&self.clipboard_query);
-    }
-
-    fn selected_entry(&self, selected: Option<usize>) -> Option<usize> {
-        selected.and_then(|row| self.clipboard_rows.get(row).copied())
-    }
-
-    fn rebuild_links(&mut self) {
-        self.link_rows.clear();
-        for group in self.rules.groups() {
-            for entry in group.entries {
-                self.link_rows.push(LinkRow {
-                    site: group.site.clone(),
-                    name: entry.name,
-                    built_in: entry.built_in,
-                    enabled: entry.enabled,
-                });
-            }
-        }
-    }
-
-    fn save_settings(&mut self) {
-        let (global, sites, disabled) = self.rules.to_settings();
-        self.settings.url_cleaner.global_params = global;
-        self.settings.url_cleaner.site_params = sites;
-        self.settings.url_cleaner.disabled_params = disabled;
-        if let Err(err) = self.store.save(&self.settings) {
-            elog!("cannot save settings: {err}");
-        }
-    }
-}
-
-impl zeta_win::PanelModel for PanelUi {
-    fn title(&self) -> String {
-        "Zeta".to_string()
-    }
-
-    fn sections(&self) -> Vec<&'static str> {
-        PANEL_SECTIONS.to_vec()
-    }
-
-    fn initial_section(&self) -> usize {
-        self.start_section
-    }
-
-    fn initial_position(&self) -> Option<(i32, i32)> {
-        self.settings.window.x.zip(self.settings.window.y)
-    }
-
-    fn window_moved(&mut self, x: i32, y: i32) {
-        self.settings.window.x = Some(x);
-        self.settings.window.y = Some(y);
-        if let Err(err) = self.store.save(&self.settings) {
-            elog!("cannot save panel position: {err}");
-        }
-    }
-
-    fn rows(&self, section: usize) -> Vec<String> {
-        match section {
-            0 => {
-                let rows: Vec<_> = self
-                    .clipboard_rows
-                    .iter()
-                    .take(200)
-                    .enumerate()
-                    .filter_map(|(row, index)| {
-                        self.history.iter().nth(*index).map(|entry| {
-                            format!(
-                                "{}{}\tClipboard item {}{}",
-                                if entry.pinned { "Pinned · " } else { "" },
-                                entry.label(90),
-                                row + 1,
-                                if entry.image.is_some() {
-                                    " · Image"
-                                } else {
-                                    ""
-                                }
-                            )
-                        })
-                    })
-                    .collect();
-                if rows.is_empty() {
-                    vec![
-                        "Clipboard history is empty\tCopied text and images will appear here"
-                            .to_string(),
-                    ]
-                } else {
-                    rows
-                }
-            }
-            1 => {
-                let mut rows = vec![format!(
-                    "Automatic cleaning · {}\tClean tracking parameters as links reach the clipboard",
-                    if self.settings.url_cleaner.auto_clean {
-                        "On"
-                    } else {
-                        "Off"
-                    }
-                )];
-                match &self.link {
-                    None => rows.push(
-                        "No link on the clipboard\tCopy a link to inspect and clean it here"
-                            .to_string(),
-                    ),
-                    Some(parts) if parts.params.is_empty() => rows.push(format!(
-                        "{}\tCurrent link has no query parameters",
-                        parts.host
-                    )),
-                    Some(parts) => rows.extend(parts.params.iter().map(|param| {
-                        let stripped = zeta_urlcleaner::is_tracking_with(
-                            &param.name,
-                            &parts.host,
-                            &self.rules,
-                        );
-                        format!(
-                            "{} = {}\tCurrent link · {}",
-                            param.name,
-                            param.value(),
-                            if stripped { "will be stripped" } else { "kept" }
-                        )
-                    })),
-                }
-                rows.extend(self.link_rows.iter().map(|row| {
-                    let site = if row.site.is_empty() {
-                        "Everywhere"
-                    } else {
-                        row.site.as_str()
-                    };
-                    format!(
-                        "{} · {}\t{} rule · {}",
-                        row.name,
-                        if row.enabled { "On" } else { "Off" },
-                        if row.built_in { "Built-in" } else { "Your" },
-                        site
-                    )
-                }));
-                rows
-            }
-            2 => {
-                let layout = &self.settings.window_layout;
-                let rows = vec![
-                    format!(
-                        "Window gap · {:.0} px\tSpace between arranged windows",
-                        layout.window_gap
-                    ),
-                    format!(
-                        "Screen gap · {:.0} px\tSpace between windows and the work area",
-                        layout.screen_gap
-                    ),
-                    format!(
-                        "Margin · {:.0}%\tInset applied inside each layout zone",
-                        layout.margin_percent
-                    ),
-                    format!(
-                        "Side cycle · {}\tRepeat the shortcut to cycle halves and thirds",
-                        if layout.side_repeat_cycles_thirds {
-                            "On"
-                        } else {
-                            "Off"
-                        }
-                    ),
-                ];
-                debug_assert_eq!(rows.len(), LAYOUT_ROWS, "layout rows drifted");
-                rows
-            }
-            _ => {
-                let rows = vec![
-                    format!(
-                        "Scroll inversion · {}\tLow-level mouse wheel remapping",
-                        if self.settings.scroll.enabled {
-                            "On"
-                        } else {
-                            "Off"
-                        }
-                    ),
-                    format!(
-                        "Vertical direction · {}\tReverse vertical wheel movement",
-                        if self.settings.scroll.invert_vertical {
-                            "Reversed"
-                        } else {
-                            "Standard"
-                        }
-                    ),
-                    format!(
-                        "Horizontal direction · {}\tReverse horizontal wheel movement",
-                        if self.settings.scroll.invert_horizontal {
-                            "Reversed"
-                        } else {
-                            "Standard"
-                        }
-                    ),
-                    format!(
-                        "Linear scroll · {}\tNormalize wheel steps",
-                        if self.settings.scroll.linear {
-                            "On"
-                        } else {
-                            "Off"
-                        }
-                    ),
-                    format!(
-                        "Smooth scroll · {}{}\tAnimate wheel movement across frames",
-                        if self.settings.scroll.smooth {
-                            "On"
-                        } else {
-                            "Off"
-                        },
-                        if self.settings.scroll.smooth {
-                            format!(" · {} frames", self.settings.scroll.frames_per_notch)
-                        } else {
-                            String::new()
-                        }
-                    ),
-                    format!(
-                        "Horizontal modifier · {}\tHold this key for horizontal scrolling",
-                        if self.settings.scroll.horizontal_modifier.is_empty() {
-                            "Off".to_string()
-                        } else {
-                            self.settings.scroll.horizontal_modifier.clone()
-                        }
-                    ),
-                    format!(
-                        "Animation frames · {}\tFrames generated for each wheel notch",
-                        self.settings.scroll.frames_per_notch
-                    ),
-                    format!(
-                        "Excluded apps\t{}",
-                        if self.settings.scroll.excluded.is_empty() {
-                            "No exclusions".to_string()
-                        } else {
-                            self.settings.scroll.excluded.clone()
-                        }
-                    ),
-                    format!(
-                        "Background service · {}\tApplies saved scrolling settings",
-                        if zeta_win::tray_running() {
-                            "Running"
-                        } else {
-                            "Stopped"
-                        }
-                    ),
-                    format!(
-                        "Windows touchpad · {}\tSystem touchpad scroll direction",
-                        match zeta_win::touchpad_scroll_direction() {
-                            Some(0) => "Standard",
-                            Some(1) => "Reversed",
-                            Some(_) => "Custom value",
-                            None => "Unavailable",
-                        }
-                    ),
-                    "Open touchpad settings\tOpen the Windows settings page".to_string(),
-                ];
-                debug_assert_eq!(rows.len(), SCROLL_ROWS, "scroll rows drifted");
-                rows
-            }
-        }
-    }
-
-    fn buttons(&self, section: usize) -> Vec<&'static str> {
-        match section {
-            0 => vec!["Copy", "Pin", "Delete", "Clear"],
-            1 => vec!["Clean link", "Always strip", "Add rule"],
-            2 => vec!["Reset"],
-            _ => vec!["Exclude", "Start Zeta", "Reset"],
-        }
-    }
-
-    fn needs_text(&self, section: usize) -> bool {
-        section != 2
-    }
-
-    fn section_changed(&mut self, section: usize) {
-        if section == 1 {
-            self.reload_link();
-        }
-    }
-
-    fn text_hint(&self, section: usize) -> &'static str {
-        match section {
-            0 => "Search clipboard history",
-            1 => "Rule name, or site|name",
-            3 => "app.exe to exclude",
-            _ => "",
-        }
-    }
-
-    fn text_label(&self, section: usize) -> &'static str {
-        match section {
-            0 => "SEARCH CLIPBOARD HISTORY  ·  TYPE TO FILTER",
-            1 => "ADD A CLEANING RULE  ·  NAME OR SITE|NAME",
-            3 => "EXCLUDE AN APPLICATION  ·  EXAMPLE: APP.EXE",
-            _ => "INPUT",
-        }
-    }
-
-    fn button_enabled(&self, section: usize, button: usize, selected: Option<usize>) -> bool {
-        match section {
-            0 if button < 3 => self.selected_entry(selected).is_some(),
-            0 => !self.history.is_empty(),
-            1 if button == 0 => self.link.is_some(),
-            1 if button == 1 => self.link.as_ref().is_some_and(|parts| {
-                selected
-                    .and_then(|row| row.checked_sub(1))
-                    .is_some_and(|index| index < parts.params.len())
-            }),
-            1 if button == 3 => {
-                if selected == Some(0) {
-                    true
-                } else {
-                    let current_rows = self
-                        .link
-                        .as_ref()
-                        .map_or(1, |parts| parts.params.len().max(1));
-                    selected
-                        .and_then(|row| row.checked_sub(1 + current_rows))
-                        .is_some_and(|index| index < self.link_rows.len())
-                }
-            }
-            3 if button == 0 => !self.scroll_exclusion.trim().is_empty(),
-            3 if button == 1 => !zeta_win::tray_running(),
-            _ => true,
-        }
-    }
-
-    fn row_activated(&mut self, section: usize, index: usize, text: &str) -> String {
-        if section == 2 || section == 3 {
-            return self.activate(section, usize::MAX, Some(index), text);
-        }
-        if section != 1 {
-            return self.activate(section, 0, Some(index), text);
-        }
-        if index == 0 {
-            self.settings.url_cleaner.auto_clean = !self.settings.url_cleaner.auto_clean;
-            if let Err(err) = self.store.save(&self.settings) {
-                return format!("cannot save: {err}");
-            }
-            return format!(
-                "automatic cleaning: {}",
-                if self.settings.url_cleaner.auto_clean {
-                    "on"
-                } else {
-                    "off"
-                }
-            );
-        }
-        if let Some(parts) = &self.link
-            && let Some(param) = index
-                .checked_sub(1)
-                .and_then(|param_index| parts.params.get(param_index))
-        {
-            let name = param.name.clone();
-            let stripped = parts.without(index - 1);
-            return match zeta_win::clipboard::write_text(&stripped) {
-                Ok(()) => {
-                    self.reload_link();
-                    format!("stripped {name} from the link")
-                }
-                Err(err) => format!("cannot rewrite the clipboard: {err}"),
-            };
-        }
-        self.activate(section, 3, Some(index), text)
-    }
-
-    fn direct_activate(&self, section: usize, index: usize) -> bool {
-        match section {
-            1 if index == 0 => true,
-            1 => {
-                let current_rows = self
-                    .link
-                    .as_ref()
-                    .map_or(1, |parts| parts.params.len().max(1));
-                index > current_rows
-            }
-            2 => index < LAYOUT_ROWS,
-            3 => index <= ROW_FRAMES || index == ROW_TOUCHPAD,
-            _ => false,
-        }
-    }
-
-    fn activate(
-        &mut self,
-        section: usize,
-        button: usize,
-        selected: Option<usize>,
-        text: &str,
-    ) -> String {
-        match section {
-            0 if button == 0 => {
-                let Some(index) = self.selected_entry(selected) else {
-                    return "select an entry first".to_string();
-                };
-                let Some(entry) = self.history.iter().nth(index).cloned() else {
-                    return "select an entry first".to_string();
-                };
-                match &entry.image {
-                    Some(image) => {
-                        let directory = clipboard_path()
-                            .parent()
-                            .map(|parent| parent.join("clipboard-images"))
-                            .unwrap_or_default();
-                        let dib = match std::fs::read(directory.join(&image.file)) {
-                            Ok(bytes) => bytes,
-                            Err(err) => return format!("cannot read the picture: {err}"),
-                        };
-                        let png = image
-                            .png
-                            .as_ref()
-                            .and_then(|name| std::fs::read(directory.join(name)).ok());
-                        match zeta_win::clipboard::write_image(&dib, png.as_deref()) {
-                            Ok(()) => "copied the picture".to_string(),
-                            Err(err) => format!("cannot copy: {err}"),
-                        }
-                    }
-                    None => match zeta_win::clipboard::write_text(&entry.text) {
-                        Ok(()) => "copied".to_string(),
-                        Err(err) => format!("cannot copy: {err}"),
-                    },
-                }
-            }
-            0 if button == 1 => {
-                let Some(index) = self.selected_entry(selected) else {
-                    return "select an entry first".to_string();
-                };
-                let pinned = self
-                    .history
-                    .iter()
-                    .nth(index)
-                    .is_some_and(|entry| entry.pinned);
-                self.history.set_pinned(index, !pinned);
-                let _ = self.history.save(&self.history_path);
-                self.rebuild_clipboard();
-                if pinned { "unpinned" } else { "pinned" }.to_string()
-            }
-            0 if button == 2 => {
-                let Some(index) = self.selected_entry(selected) else {
-                    return "select an entry first".to_string();
-                };
-                self.history.remove(index);
-                let _ = self.history.save(&self.history_path);
-                self.rebuild_clipboard();
-                "deleted".to_string()
-            }
-            0 => {
-                self.history.clear();
-                let _ = self.history.save(&self.history_path);
-                self.rebuild_clipboard();
-                format!("{} kept", self.history.len())
-            }
-            1 if button == 0 => {
-                let Some(text) = zeta_win::clipboard::read_text() else {
-                    return "the clipboard holds no text".to_string();
-                };
-                let Some(cleaned) = zeta_urlcleaner::clean_with(&text, &self.rules) else {
-                    return "the clipboard does not hold a valid link".to_string();
-                };
-                if cleaned.removed.is_empty() {
-                    return "the link is already clean".to_string();
-                }
-                match zeta_win::clipboard::write_text(&cleaned.url) {
-                    Ok(()) => {
-                        self.reload_link();
-                        format!("removed {}", cleaned.removed.join(", "))
-                    }
-                    Err(err) => format!("cannot rewrite the clipboard: {err}"),
-                }
-            }
-            1 if button == 1 => {
-                let Some(parts) = &self.link else {
-                    return "copy a link first".to_string();
-                };
-                let Some(param_index) = selected.and_then(|row| row.checked_sub(1)) else {
-                    return "select a current-link parameter first".to_string();
-                };
-                let Some(param) = parts.params.get(param_index) else {
-                    return "select a current-link parameter first".to_string();
-                };
-                let (host, name) = (parts.host.clone(), param.name.clone());
-                self.rules.add(&host, &name);
-                self.rebuild_links();
-                self.save_settings();
-                self.reload_link();
-                format!("will strip {name} on {host}")
-            }
-            1 if button == 2 => {
-                let Some((site, name)) = zeta_urlcleaner::parse_rule_token(text) else {
-                    return "enter `name` or `site|name`".to_string();
-                };
-                self.rules.add(&site, &name);
-                self.rebuild_links();
-                self.save_settings();
-                format!("added {name}")
-            }
-            1 => {
-                if selected == Some(0) {
-                    self.settings.url_cleaner.auto_clean = !self.settings.url_cleaner.auto_clean;
-                    if let Err(err) = self.store.save(&self.settings) {
-                        return format!("cannot save: {err}");
-                    }
-                    return format!(
-                        "automatic cleaning: {}",
-                        if self.settings.url_cleaner.auto_clean {
-                            "on"
-                        } else {
-                            "off"
-                        }
-                    );
-                }
-                let current_rows = self
-                    .link
-                    .as_ref()
-                    .map_or(1, |parts| parts.params.len().max(1));
-                let Some(rule_index) = selected.and_then(|row| row.checked_sub(1 + current_rows))
-                else {
-                    return "select a saved rule first".to_string();
-                };
-                let Some(row) = self.link_rows.get(rule_index) else {
-                    return "select a saved rule first".to_string();
-                };
-                let (site, name, built_in, enabled) = (
-                    row.site.clone(),
-                    row.name.clone(),
-                    row.built_in,
-                    row.enabled,
-                );
-                if built_in {
-                    if enabled {
-                        self.rules.disable(&site, &name);
-                    } else {
-                        self.rules.enable(&site, &name);
-                    }
-                } else {
-                    self.rules
-                        .added
-                        .get_mut(&site)
-                        .map(|names| names.remove(&name));
-                }
-                self.rebuild_links();
-                self.save_settings();
-                format!("{name}: {}", if enabled { "off" } else { "on" })
-            }
-            2 if button == 0 => {
-                self.settings.window_layout = Default::default();
-                if let Err(err) = self.store.save(&self.settings) {
-                    return format!("cannot save: {err}");
-                }
-                "layout reset to defaults".to_string()
-            }
-            2 => {
-                let Some(index) = selected else {
-                    return "select a layout setting first".to_string();
-                };
-                let mut layout = self.settings.window_layout.clone();
-                match index {
-                    ROW_WINDOW_GAP => layout.window_gap = next_gap(layout.window_gap),
-                    ROW_SCREEN_GAP => layout.screen_gap = next_gap(layout.screen_gap),
-                    ROW_MARGIN => {
-                        layout.margin_percent = if layout.margin_percent >= 20.0 {
-                            0.0
-                        } else {
-                            layout.margin_percent + 5.0
-                        }
-                    }
-                    ROW_SIDE_CYCLE => {
-                        layout.side_repeat_cycles_thirds = !layout.side_repeat_cycles_thirds
-                    }
-                    _ => return "no action for this row".to_string(),
-                }
-                self.settings.window_layout = layout;
-                if let Err(err) = self.store.save(&self.settings) {
-                    return format!("cannot save: {err}");
-                }
-                "saved".to_string()
-            }
-            3 if button == 0 => {
-                let name = text.trim();
-                if name.is_empty() {
-                    return "type an app name first".to_string();
-                }
-                let mut excluded: Vec<String> = self
-                    .settings
-                    .scroll
-                    .excluded
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|entry| !entry.is_empty())
-                    .map(str::to_string)
-                    .collect();
-                if excluded
-                    .iter()
-                    .any(|entry| entry.eq_ignore_ascii_case(name))
-                {
-                    return format!("{name} is already excluded");
-                }
-                excluded.push(name.to_string());
-                self.settings.scroll.excluded = excluded.join(", ");
-                if let Err(err) = self.store.save(&self.settings) {
-                    return format!("cannot save: {err}");
-                }
-                format!("excluded {name}")
-            }
-            3 if button == 1 => {
-                if zeta_win::tray_running() {
-                    return "Zeta is already running".to_string();
-                }
-                match std::env::current_exe() {
-                    Ok(exe) => {
-                        use std::os::windows::process::CommandExt;
-                        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                        match std::process::Command::new(exe)
-                            .creation_flags(CREATE_NO_WINDOW)
-                            .spawn()
-                        {
-                            Ok(_) => {
-                                "Zeta started; the hook follows the saved settings".to_string()
-                            }
-                            Err(err) => format!("cannot start Zeta: {err}"),
-                        }
-                    }
-                    Err(err) => format!("cannot find our executable: {err}"),
-                }
-            }
-            3 if button == 2 => {
-                self.settings.scroll = Default::default();
-                if let Err(err) = self.store.save(&self.settings) {
-                    return format!("cannot save: {err}");
-                }
-                "scrolling reset to defaults".to_string()
-            }
-            3 => {
-                let Some(index) = selected else {
-                    return "select a row first".to_string();
-                };
-                match index {
-                    ROW_SCROLL_HOOK => self.settings.scroll.enabled = !self.settings.scroll.enabled,
-                    ROW_INVERT_V => {
-                        self.settings.scroll.invert_vertical = !self.settings.scroll.invert_vertical
-                    }
-                    ROW_INVERT_H => {
-                        self.settings.scroll.invert_horizontal =
-                            !self.settings.scroll.invert_horizontal
-                    }
-                    ROW_LINEAR => self.settings.scroll.linear = !self.settings.scroll.linear,
-                    ROW_SMOOTH => self.settings.scroll.smooth = !self.settings.scroll.smooth,
-                    ROW_H_MODIFIER => {
-                        self.settings.scroll.horizontal_modifier =
-                            match self.settings.scroll.horizontal_modifier.as_str() {
-                                "" => "ctrl".to_string(),
-                                "ctrl" => "alt".to_string(),
-                                "alt" => "shift".to_string(),
-                                "shift" => "win".to_string(),
-                                _ => String::new(),
-                            }
-                    }
-                    ROW_FRAMES => {
-                        self.settings.scroll.frames_per_notch =
-                            match self.settings.scroll.frames_per_notch {
-                                2 => 4,
-                                4 => 8,
-                                8 => 12,
-                                12 => 16,
-                                16 => 24,
-                                _ => 2,
-                            }
-                    }
-                    ROW_TOUCHPAD => {
-                        let Some(current) = zeta_win::touchpad_scroll_direction() else {
-                            return "Windows has no touchpad setting to change".to_string();
-                        };
-                        let next = if current == 0 { 1 } else { 0 };
-                        return match zeta_win::set_touchpad_scroll_direction(next) {
-                            Ok(()) => format!(
-                                "touchpad: {} (was {})",
-                                if next == 1 { "reversed" } else { "standard" },
-                                if current == 1 { "reversed" } else { "standard" }
-                            ),
-                            Err(err) => format!("cannot change the touchpad setting: {err}"),
-                        };
-                    }
-                    ROW_TOUCHPAD_LINK => return open_touchpad_settings(),
-                    ROW_ZETA_RUNNING => {
-                        return if zeta_win::tray_running() {
-                            "Zeta is running; its hook follows these settings".to_string()
-                        } else {
-                            "press Start Zeta".to_string()
-                        };
-                    }
-                    ROW_EXCLUDED => {
-                        return "type an app name, then Exclude".to_string();
-                    }
-                    _ => return "no action for this row".to_string(),
-                }
-                if let Err(err) = self.store.save(&self.settings) {
-                    return format!("cannot save: {err}");
-                }
-                if index <= ROW_FRAMES && !zeta_win::tray_running() {
-                    "saved - press Start Zeta to apply".to_string()
-                } else {
-                    "saved".to_string()
-                }
-            }
-            _ => "unknown panel section".to_string(),
-        }
-    }
-
-    fn selected(&mut self, _section: usize, _index: Option<usize>) {}
-
-    fn text_changed(&mut self, section: usize, text: &str) {
-        if section == 0 {
-            self.clipboard_query = text.to_string();
-            self.rebuild_clipboard();
-        } else if section == 3 {
-            self.scroll_exclusion = text.to_string();
-        }
-    }
-}
-
-fn next_gap(current: f64) -> f64 {
-    GAP_PRESETS
-        .iter()
-        .copied()
-        .find(|preset| *preset > current)
-        .unwrap_or(0.0)
-}
-
-fn ui_main(section: Option<&String>) -> i32 {
-    let mut panel = PanelUi::load();
-    panel.start_section = section
-        .and_then(|raw| raw.parse::<usize>().ok())
-        .unwrap_or(0)
-        .min(PANEL_SECTIONS.len() - 1);
-    match zeta_win::run_panel(&mut panel) {
-        Ok(()) => 0,
-        Err(err) => {
-            elog!("panel failed: {err}");
-            1
-        }
-    }
-}
-
-fn clipboard_summary(history: &History) -> String {
-    if history.is_empty() {
-        return "Nothing copied yet.".to_string();
-    }
-    let mut body = String::new();
-    for (index, entry) in history.iter().take(12).enumerate() {
-        let preview: String = entry
-            .text
-            .chars()
-            .take(120)
-            .collect::<String>()
-            .replace(['\r', '\n'], " ");
-        body.push_str(&format!(
-            "{}{}. {}\n",
-            if entry.pinned { "* " } else { "" },
-            index + 1,
-            preview
-        ));
-    }
-    if history.len() > 12 {
-        body.push_str(&format!("\n... and {} more", history.len() - 12));
-    }
-    body.push_str("\n\nFull list: zeta --clipboard");
-    body
-}
-
 fn clipboard_list(limit: Option<&String>) -> i32 {
     let limit = limit
         .and_then(|raw| raw.parse::<usize>().ok())
@@ -1510,7 +651,7 @@ fn clipboard_smoke(wait_ms: Option<&String>) -> i32 {
         .and_then(|raw| raw.parse::<u64>().ok())
         .unwrap_or(600);
 
-    let mut tray = match Tray::new("Zeta - clipboard smoke", false) {
+    let mut tray = match Tray::new("Zeta - clipboard smoke") {
         Ok(tray) => tray,
         Err(err) => {
             elog!("tray creation failed: {err}");
@@ -1835,7 +976,7 @@ fn hotkey_pump(id: Option<&String>) -> i32 {
         None => 1,
     };
 
-    let mut tray = match Tray::new("Zeta — hotkey pump", false) {
+    let mut tray = match Tray::new("Zeta — hotkey pump") {
         Ok(tray) => tray,
         Err(err) => {
             elog!("tray creation failed: {err}");
@@ -2025,34 +1166,94 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
     unavailable
 }
 
-fn spawn_panel() {
-    match std::env::current_exe() {
-        Ok(exe) => {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            match std::process::Command::new(exe)
-                .arg("--panel")
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
-            {
-                Ok(_) => out!("panel opened"),
-                Err(err) => elog!("cannot open the panel: {err}"),
-            }
-        }
-        Err(err) => elog!("cannot find our own executable: {err}"),
-    }
-}
-
 /// `zeta --ui [page]`: hand the request to the running tray, or start it.
+/// The old panel's section numbers still work.
 fn open_settings(page: Option<&str>) -> i32 {
+    let page = match page {
+        Some("0") => Some("clipboard"),
+        Some("1") => Some("clean-url"),
+        Some("2") => Some("window-layout"),
+        Some("3") => Some("scrolling"),
+        other => other,
+    };
     if zeta_win::request_ui(page) {
         return 0;
     }
-    tray_main(Some(page.unwrap_or("home")))
+    tray_main(Some(page.unwrap_or("home")), false)
 }
 
-fn tray_main(open_page: Option<&str>) -> i32 {
-    use std::cell::RefCell;
+/// Pages `--ui-smoke` photographs, in order.
+const SMOKE_PAGES: [&str; 8] = [
+    "home",
+    "features",
+    "general",
+    "keep-awake",
+    "window-layout",
+    "clipboard",
+    "clean-url",
+    "scrolling",
+];
+
+/// `zeta --ui-smoke`: every settings page, shown without focus, saved as PNG.
+fn ui_smoke() -> i32 {
+    use zeta_ui::slint;
+    // Unattended: windows must never take focus from whatever is in front.
+    let selected = slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .with_winit_window_attributes_hook(|attributes| attributes.with_active(false))
+        .select();
+    if let Err(err) = selected {
+        elog!("ui-smoke: no winit backend: {err}");
+        return 1;
+    }
+    tray_main(None, true)
+}
+
+fn smoke_step(
+    host: std::rc::Rc<std::cell::RefCell<ui_host::UiHost>>,
+    dir: std::rc::Rc<std::path::PathBuf>,
+    index: usize,
+    failed: std::rc::Rc<std::cell::Cell<bool>>,
+) {
+    use zeta_ui::slint;
+    let Some(page) = SMOKE_PAGES.get(index) else {
+        let _ = slint::quit_event_loop();
+        return;
+    };
+    host.borrow_mut().show_quietly(page);
+    slint::Timer::single_shot(Duration::from_millis(400), move || {
+        let path = dir.join(format!("{:02}-{page}.png", index + 1));
+        let saved = host
+            .borrow()
+            .snapshot()
+            .and_then(|shot| save_png(&path, &shot));
+        match saved {
+            Ok(()) => out!("ui-smoke: {}", path.display()),
+            Err(err) => {
+                elog!("ui-smoke {page}: {err}");
+                failed.set(true);
+            }
+        }
+        smoke_step(host, dir, index + 1, failed);
+    });
+}
+
+fn save_png(
+    path: &std::path::Path,
+    shot: &zeta_ui::slint::SharedPixelBuffer<zeta_ui::slint::Rgba8Pixel>,
+) -> Result<(), String> {
+    let file = std::fs::File::create(path).map_err(|err| err.to_string())?;
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), shot.width(), shot.height());
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|err| err.to_string())?;
+    writer
+        .write_image_data(shot.as_bytes())
+        .map_err(|err| err.to_string())
+}
+
+fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use zeta_ui::slint;
 
@@ -2069,15 +1270,10 @@ fn tray_main(open_page: Option<&str>) -> i32 {
     out!("settings root: {}", store.root().display());
 
     let initial = store.load().settings;
-    let keep_awake_installed = initial.is_installed(Feature::KeepAwake);
-    let cleaner_installed = initial.is_installed(Feature::UrlCleaner);
-    let mut tray = match Tray::new_with_features(
-        "Zeta - Ctrl+Alt+arrows place windows",
-        keep_awake_installed && initial.is_enabled(Feature::KeepAwake),
-        keep_awake_installed,
-        initial.is_installed(Feature::ClipboardHistory),
-        cleaner_installed,
-        cleaner_installed && initial.url_cleaner.auto_clean,
+    let mut tray = match Tray::with_clipboard(
+        "Zeta",
+        initial.is_installed(Feature::ClipboardHistory)
+            || (initial.is_installed(Feature::UrlCleaner) && initial.url_cleaner.auto_clean),
     ) {
         Ok(tray) => tray,
         Err(err) => {
@@ -2088,7 +1284,7 @@ fn tray_main(open_page: Option<&str>) -> i32 {
     // Slint's loop drops window-less thread messages, so chords bind to the tray window.
     let hotkeys = zeta_win::hotkeys::Hotkeys::for_window(tray.hwnd());
     let runtime = Rc::new(RefCell::new(runtime::Runtime::start(store, hotkeys)));
-    // Settings changed in the panel reach this process within two seconds.
+    // Settings changed from the command line reach this process within two seconds.
     tray.set_timer(2000);
 
     let tray = Rc::new(RefCell::new(tray));
@@ -2103,7 +1299,6 @@ fn tray_main(open_page: Option<&str>) -> i32 {
             for event in events {
                 match event {
                     TrayEvent::ShowSettings(page) => host.borrow_mut().show(page.as_deref()),
-                    TrayEvent::OpenPanel => host.borrow_mut().show(None),
                     TrayEvent::LeftClick => host.borrow_mut().toggle_flyout(),
                     TrayEvent::Quit => {
                         runtime
@@ -2136,7 +1331,15 @@ fn tray_main(open_page: Option<&str>) -> i32 {
     out!("  click:    left-click for quick toggles; right-click for Open settings / Quit");
     out!("  test it:  focus any normal window, press Ctrl+Alt+Left, watch this console");
 
-    if let Some(page) = open_page {
+    let failed = Rc::new(Cell::new(false));
+    if smoke {
+        let dir = runtime.borrow().data_root().join("ui-smoke");
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            elog!("ui-smoke: cannot create {}: {err}", dir.display());
+            return 1;
+        }
+        smoke_step(host.clone(), Rc::new(dir), 0, failed.clone());
+    } else if let Some(page) = open_page {
         host.borrow_mut().show(Some(page));
     }
     let result = slint::run_event_loop_until_quit();
@@ -2146,7 +1349,7 @@ fn tray_main(open_page: Option<&str>) -> i32 {
         return 1;
     }
     out!("bye");
-    0
+    i32::from(failed.get())
 }
 
 #[cfg(test)]
@@ -2155,51 +1358,6 @@ mod tests {
 
     /// The Change handler addresses rows by constant; if a row moves, the wrong
     /// control is pressed. This pins label to index.
-    #[test]
-    fn layout_rows_match_their_constants() {
-        use zeta_win::PanelModel as _;
-        let panel = PanelUi::load();
-        let rows = panel.rows(2);
-        assert_eq!(rows.len(), LAYOUT_ROWS);
-        let expected = [
-            (ROW_WINDOW_GAP, "Window gap"),
-            (ROW_SCREEN_GAP, "Screen gap"),
-            (ROW_MARGIN, "Margin"),
-            (ROW_SIDE_CYCLE, "Side cycle"),
-        ];
-        for (index, label) in expected {
-            assert!(
-                rows[index].starts_with(label),
-                "row {index} is {:?}, expected it to start with {label:?}",
-                rows[index]
-            );
-        }
-    }
-
-    #[test]
-    fn scrolling_rows_match_their_constants() {
-        use zeta_win::PanelModel as _;
-        let panel = PanelUi::load();
-        let rows = panel.rows(3);
-        assert_eq!(rows.len(), SCROLL_ROWS);
-        let expected = [
-            (ROW_SCROLL_HOOK, "Scroll inversion"),
-            (ROW_INVERT_V, "Vertical direction"),
-            (ROW_INVERT_H, "Horizontal direction"),
-            (ROW_LINEAR, "Linear scroll"),
-            (ROW_SMOOTH, "Smooth scroll"),
-            (ROW_H_MODIFIER, "Horizontal modifier"),
-            (ROW_FRAMES, "Animation frames"),
-            (ROW_EXCLUDED, "Excluded apps"),
-            (ROW_ZETA_RUNNING, "Background service"),
-            (ROW_TOUCHPAD, "Windows touchpad"),
-            (ROW_TOUCHPAD_LINK, "Open touchpad settings"),
-        ];
-        for (index, label) in expected {
-            assert!(rows[index].starts_with(label));
-        }
-    }
-
     use super::*;
 
     #[test]
@@ -2218,14 +1376,6 @@ mod tests {
         );
         assert_eq!(zeta_urlcleaner::parse_rule_token("bad|name|x"), None);
         assert_eq!(zeta_urlcleaner::parse_rule_token(""), None);
-    }
-
-    #[test]
-    fn gap_presets_cycle_and_wrap() {
-        assert_eq!(next_gap(0.0), 8.0);
-        assert_eq!(next_gap(8.0), 16.0);
-        assert_eq!(next_gap(128.0), 0.0);
-        assert_eq!(next_gap(7.0), 8.0);
     }
 
     #[test]
@@ -2266,21 +1416,5 @@ mod tests {
         assert!(!preferences.invert_vertical);
         assert!(!preferences.linear);
         assert_eq!(preferences.horizontal_modifier, None);
-    }
-
-    #[test]
-    fn clipboard_summary_marks_pins_and_limits_rows() {
-        let mut history = History::default();
-        history.push("first", 1);
-        history.push("second", 2);
-        history.entries[1].pinned = true;
-        let text = clipboard_summary(&history);
-        assert!(text.contains("1. second"));
-        assert!(text.contains("* 2. first"));
-        assert!(text.contains("zeta --clipboard"));
-        assert_eq!(
-            clipboard_summary(&History::default()),
-            "Nothing copied yet."
-        );
     }
 }

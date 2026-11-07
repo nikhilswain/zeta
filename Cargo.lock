@@ -5814,6 +5814,7 @@ dependencies = [
 name = "zeta"
 version = "0.1.0"
 dependencies = [
+ "png",
  "zeta-clipboard",
  "zeta-core",
  "zeta-layout",

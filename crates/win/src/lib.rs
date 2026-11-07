@@ -13,7 +13,6 @@ pub mod fluent;
 pub mod hotkeys;
 mod layout;
 mod monitors;
-pub mod panel;
 pub mod scroll;
 mod sys;
 mod tray;
@@ -22,11 +21,10 @@ mod window;
 pub use execution_state::{AwakeMode, KeepAwake, battery_discharging};
 pub use layout::{LayoutService, Outcome};
 pub use monitors::{Flip, Monitor, init_process, monitor_handle_for, monitors, work_area_for};
-pub use panel::{PanelModel, focus_existing as focus_panel, run as run_panel};
 pub use scroll::ScrollHook;
 pub use sys::{ScreenInfo, screen_info};
 pub use tray::{Tray, TrayEvent, request_ui};
-pub use window::{Window, pump_once, show_text};
+pub use window::{Window, pump_once};
 /// Window handles cross into the app (Slint gives us the raw value).
 pub use windows::Win32::Foundation::{HWND, RECT};
 
