@@ -117,6 +117,12 @@ impl Rules {
         insert(&mut self.disabled, site, name)
     }
 
+    /// Delete a name the user added. Built-in names are never in `added`, so
+    /// they cannot be deleted, only disabled.
+    pub fn remove_added(&mut self, site: &str, name: &str) -> bool {
+        remove(&mut self.added, site, name)
+    }
+
     /// Re-enable a built-in name (removes it from `disabled`).
     pub fn enable(&mut self, site: &str, name: &str) -> bool {
         remove(&mut self.disabled, site, name)
@@ -283,8 +289,32 @@ fn remove(
 ) -> bool {
     let site = site.trim().to_ascii_lowercase();
     let site = site_key(&site).unwrap_or(site);
-    map.get_mut(&site)
-        .is_some_and(|names| names.remove(name.trim().to_ascii_lowercase().as_str()))
+    let removed = map
+        .get_mut(&site)
+        .is_some_and(|names| names.remove(name.trim().to_ascii_lowercase().as_str()));
+    // An emptied site would otherwise linger as a group with no rules.
+    if map.get(&site).is_some_and(|names| names.is_empty()) {
+        map.remove(&site);
+    }
+    removed
+}
+
+/// A rule typed by the user: `name` (everywhere) or `host|name`; an empty host
+/// (`|utm_*`) also means everywhere.
+pub fn parse_rule_token(token: &str) -> Option<(String, String)> {
+    match token.split_once('|') {
+        Some((host, name)) => {
+            let name = parameter_name(name)?;
+            // An empty host (`|utm_*`) means "everywhere".
+            let site = if host.trim().is_empty() {
+                ALL_SITES.to_string()
+            } else {
+                site_key(host)?
+            };
+            Some((site, name))
+        }
+        None => Some((ALL_SITES.to_string(), parameter_name(token)?)),
+    }
 }
 
 /// `host|name` tokens; a token without `|` is a global name.

@@ -11,6 +11,9 @@ use zeta_core::{Feature, IMPLEMENTED};
 use zeta_settings::Appearance;
 use zeta_ui::home::{FeatureStatus, StatusSource, home_cards};
 use zeta_ui::nav::{Page, PageId};
+use zeta_ui::pages::clean_url::{
+    CleanUrlChange, CleanUrlView, link_picker, rule_groups, strip_chosen,
+};
 use zeta_ui::pages::clipboard::{ClipboardAction, Thumbnail, dib_thumbnail};
 use zeta_ui::pages::keep_awake::{KeepAwakeChange, KeepAwakeView, remaining_text};
 use zeta_ui::pages::window_layout::{WindowLayoutChange, WindowLayoutView, shortcut_rows};
@@ -21,6 +24,7 @@ use zeta_win::Tray;
 use zeta_win::fluent::{self, Backdrop, Material};
 
 use crate::runtime::Runtime;
+use crate::url_rules;
 
 /// What the backdrop was last applied for; a change means re-apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -212,6 +216,57 @@ impl UiHost {
             }
         });
 
+        let (weak, runtime, tray) = (Rc::downgrade(&ui), self.runtime.clone(), self.tray.clone());
+        ui.on_clean_url(move |change| {
+            let Some(ui) = weak.upgrade() else { return };
+            match change {
+                CleanUrlChange::AutoClean(on) => {
+                    let mut runtime = runtime.borrow_mut();
+                    runtime.update(|s| s.url_cleaner.auto_clean = on);
+                    runtime.sync_tray(&mut tray.borrow_mut());
+                }
+                CleanUrlChange::CleanNow { link, strip } => {
+                    let result = clean_now(&runtime.borrow(), &link, &strip);
+                    ui.set_clean_result(&result);
+                }
+                CleanUrlChange::AlwaysStrip { host, name } => {
+                    let site = zeta_urlcleaner::site_key(&host).unwrap_or(host);
+                    runtime.borrow_mut().edit_url_rules(|rules| rules.add(&site, &name));
+                }
+                CleanUrlChange::SetRule { site, name, on } => {
+                    runtime.borrow_mut().edit_url_rules(|rules| {
+                        if on {
+                            rules.enable(&site, &name)
+                        } else {
+                            rules.disable(&site, &name)
+                        }
+                    });
+                }
+                CleanUrlChange::DeleteRule { site, name } => {
+                    runtime
+                        .borrow_mut()
+                        .edit_url_rules(|rules| rules.remove_added(&site, &name));
+                }
+                CleanUrlChange::AddRule(text) => {
+                    let error = match zeta_urlcleaner::parse_rule_token(&text) {
+                        None => "Type a parameter name like ref, or a site and name like example.com|ref",
+                        Some((site, name)) => {
+                            if runtime
+                                .borrow_mut()
+                                .edit_url_rules(|rules| rules.add(&site, &name))
+                            {
+                                ""
+                            } else {
+                                "That rule is already in the list"
+                            }
+                        }
+                    };
+                    ui.set_rule_error(error);
+                }
+            }
+            refresh(&ui, &runtime.borrow());
+        });
+
         // Changes made elsewhere (tray menu, hotkeys) show up while the window is open.
         // Subscribers run inside a runtime borrow, so the refresh waits a turn.
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
@@ -240,10 +295,82 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_home(&home_cards(runtime));
     ui.set_keep_awake(&keep_awake_view(runtime));
     ui.set_window_layout(&window_layout_view(runtime));
+    ui.set_clean_url(&clean_url_view(runtime));
     let images = runtime.clipboard_images_dir();
     ui.set_clipboard(runtime.history(), unix_now(), &|meta| {
         thumbnail(&images, meta.hash, &meta.file)
     });
+}
+
+fn clean_url_view(runtime: &Runtime) -> CleanUrlView {
+    let settings = runtime.settings();
+    if !settings.is_installed(Feature::UrlCleaner) {
+        return CleanUrlView::default();
+    }
+    let rules = url_rules(settings);
+    CleanUrlView {
+        auto_clean: settings.url_cleaner.auto_clean,
+        groups: rule_groups(&rules),
+        picker: clipboard_text().and_then(|text| link_picker(&text, &rules)),
+    }
+}
+
+thread_local! {
+    /// Clipboard text, re-read only when Windows' clipboard sequence number moves.
+    static CLIPBOARD_TEXT: RefCell<Option<(u32, Option<String>)>> = const { RefCell::new(None) };
+}
+
+fn clipboard_text() -> Option<String> {
+    let sequence = zeta_win::clipboard::sequence();
+    CLIPBOARD_TEXT.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        match &*cache {
+            Some((seen, text)) if *seen == sequence => text.clone(),
+            _ => {
+                let text = zeta_win::clipboard::read_text();
+                *cache = Some((sequence, text.clone()));
+                text
+            }
+        }
+    })
+}
+
+/// "Clean now": the picker's choices when it still shows this link, else the rules.
+fn clean_now(runtime: &Runtime, link: &str, strip: &[bool]) -> String {
+    let Some(text) = zeta_win::clipboard::read_text() else {
+        return "The clipboard doesn't hold a link".into();
+    };
+    let rules = url_rules(runtime.settings());
+    let same_link = !link.is_empty()
+        && zeta_urlcleaner::LinkParts::parse(&text).is_some_and(|parts| parts.text() == link);
+    let cleaned = if same_link {
+        let names: Vec<String> = link_picker(&text, &rules)
+            .map(|picker| {
+                picker
+                    .params
+                    .into_iter()
+                    .zip(strip)
+                    .filter(|(_, strip)| **strip)
+                    .map(|(param, _)| param.name)
+                    .collect()
+            })
+            .unwrap_or_default();
+        strip_chosen(&text, strip).map(|url| (url, names))
+    } else {
+        zeta_urlcleaner::clean_with(&text, &rules)
+            .filter(|cleaned| !cleaned.removed.is_empty())
+            .map(|cleaned| (cleaned.url, cleaned.removed))
+    };
+    match cleaned {
+        Some((url, removed)) => match zeta_win::clipboard::write_text(&url) {
+            Ok(()) => format!("Removed {}", removed.join(", ")),
+            Err(err) => format!("Couldn't update the clipboard: {err}"),
+        },
+        None if zeta_urlcleaner::LinkParts::parse(&text).is_none() => {
+            "The clipboard doesn't hold a link".into()
+        }
+        None => "Nothing to remove from this link".into(),
+    }
 }
 
 fn unix_now() -> u64 {

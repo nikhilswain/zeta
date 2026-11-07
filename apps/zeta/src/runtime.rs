@@ -240,6 +240,24 @@ impl<S: Services> Runtime<S> {
             .collect()
     }
 
+    /// Change the link-cleaning rules and save them; false when nothing changed.
+    pub fn edit_url_rules(
+        &mut self,
+        edit: impl FnOnce(&mut zeta_urlcleaner::Rules) -> bool,
+    ) -> bool {
+        let mut rules = url_rules(&self.settings);
+        if !edit(&mut rules) {
+            return false;
+        }
+        let (global, sites, disabled) = rules.to_settings();
+        self.update(|settings| {
+            settings.url_cleaner.global_params = global;
+            settings.url_cleaner.site_params = sites;
+            settings.url_cleaner.disabled_params = disabled;
+        });
+        true
+    }
+
     /// Shortcut ids Windows refused because another app registered them first.
     pub fn unavailable_hotkeys(&self) -> &[u32] {
         &self.unavailable_hotkeys
@@ -854,5 +872,20 @@ mod tests {
         runtime.history_mut().unwrap().push("c", 3);
         runtime.clipboard_action(ClipboardAction::Delete(1, 1));
         assert_eq!(texts(&runtime), ["c", "b"]);
+    }
+
+    #[test]
+    fn url_rule_edits_are_saved() {
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(sandbox("url-rules"), &state);
+        assert!(runtime.edit_url_rules(|rules| rules.add("example.com", "ref")));
+        assert!(
+            runtime
+                .settings()
+                .url_cleaner
+                .site_params
+                .contains("example.com|ref")
+        );
+        assert!(!runtime.edit_url_rules(|rules| rules.add("example.com", "ref")));
     }
 }

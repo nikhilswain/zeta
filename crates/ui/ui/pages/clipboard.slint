@@ -135,6 +135,7 @@ export component ClipboardPage inherits VerticalLayout {
         spacing: 8px;
         LineEdit {
             placeholder-text: "Search clipboard history";
+            accessible-label: "Search clipboard history";
             text <=> Clips.query;
             horizontal-stretch: 1;
             edited(text) => { Clips.search(text); }

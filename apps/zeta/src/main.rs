@@ -536,7 +536,7 @@ fn rules_edit(token: Option<&String>, action: RuleAction) -> i32 {
             elog!("usage: zeta --rules-add|--rules-disable|--rules-enable <name | host|name>");
             return 2;
         };
-        let Some((site, name)) = parse_rule_token(token) else {
+        let Some((site, name)) = zeta_urlcleaner::parse_rule_token(token) else {
             elog!("not a usable rule: {token:?} (want `name` or `host|name`)");
             return 2;
         };
@@ -567,25 +567,6 @@ fn rules_edit(token: Option<&String>, action: RuleAction) -> i32 {
             elog!("cannot save settings: {err}");
             1
         }
-    }
-}
-
-fn parse_rule_token(token: &str) -> Option<(String, String)> {
-    match token.split_once('|') {
-        Some((host, name)) => {
-            let name = zeta_urlcleaner::parameter_name(name)?;
-            // An empty host (`|utm_*`) means "everywhere".
-            let site = if host.trim().is_empty() {
-                zeta_urlcleaner::ALL_SITES.to_string()
-            } else {
-                zeta_urlcleaner::site_key(host)?
-            };
-            Some((site, name))
-        }
-        None => Some((
-            zeta_urlcleaner::ALL_SITES.to_string(),
-            zeta_urlcleaner::parameter_name(token)?,
-        )),
     }
 }
 
@@ -1199,7 +1180,7 @@ impl zeta_win::PanelModel for PanelUi {
                 format!("will strip {name} on {host}")
             }
             1 if button == 2 => {
-                let Some((site, name)) = parse_rule_token(text) else {
+                let Some((site, name)) = zeta_urlcleaner::parse_rule_token(text) else {
                     return "enter `name` or `site|name`".to_string();
                 };
                 self.rules.add(&site, &name);
@@ -2223,19 +2204,19 @@ mod tests {
     #[test]
     fn rule_tokens_accept_a_name_or_a_host() {
         assert_eq!(
-            parse_rule_token("utm"),
+            zeta_urlcleaner::parse_rule_token("utm"),
             Some((zeta_urlcleaner::ALL_SITES.to_string(), "utm".to_string()))
         );
         assert_eq!(
-            parse_rule_token("YouTube.com|v"),
+            zeta_urlcleaner::parse_rule_token("YouTube.com|v"),
             Some(("youtube.com".to_string(), "v".to_string()))
         );
         assert_eq!(
-            parse_rule_token("|utm_*"),
+            zeta_urlcleaner::parse_rule_token("|utm_*"),
             Some((String::new(), "utm_*".to_string()))
         );
-        assert_eq!(parse_rule_token("bad|name|x"), None);
-        assert_eq!(parse_rule_token(""), None);
+        assert_eq!(zeta_urlcleaner::parse_rule_token("bad|name|x"), None);
+        assert_eq!(zeta_urlcleaner::parse_rule_token(""), None);
     }
 
     #[test]

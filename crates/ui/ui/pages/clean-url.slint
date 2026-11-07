@@ -1,0 +1,181 @@
+// Clean URL: strip tracking parameters from copied links.
+
+import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { SettingCard, CardGroup, OnOffSwitch, Chevron, Tone } from "../controls.slint";
+
+export struct PickerParamData {
+    name: string,
+    value: string,
+    tracking: bool,
+    strip: bool,
+}
+
+export struct RuleRowData {
+    name: string,
+    built-in: bool,
+    enabled: bool,
+}
+
+export struct RuleGroupData {
+    title: string,
+    site: string,
+    summary: string,
+    rows: [RuleRowData],
+}
+
+export global CleanUrl {
+    in-out property <bool> auto;
+    in property <string> result;
+    in property <bool> has-link;
+    in property <string> link;
+    in property <string> host;
+    in property <[PickerParamData]> params;
+    in property <[RuleGroupData]> groups;
+    in-out property <string> new-rule;
+    in property <string> rule-error;
+    callback auto-toggled(bool);
+    callback clean-now();
+    callback strip-toggled(int, bool);
+    callback always-strip(int);
+    callback rule-toggled(string, string, bool);
+    callback rule-deleted(string, string);
+    callback rule-added(string);
+}
+
+component SectionTitle inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Palette.foreground;
+}
+
+component RuleGroupCard inherits CardGroup {
+    in property <RuleGroupData> group;
+    property <bool> open;
+
+    SettingCard {
+        title: root.group.title;
+        description: root.group.summary;
+        clickable: true;
+        clicked => { root.open = !root.open; }
+        Chevron {
+            text: root.open ? "\u{E70D}" : "\u{E76C}";
+        }
+    }
+    if root.open: VerticalLayout {
+        spacing: 1px;
+        for rule in root.group.rows: SettingCard {
+            nested: true;
+            title: rule.name;
+            description: rule.built-in ? "" : "Added by you";
+            HorizontalLayout {
+                alignment: end;
+                if rule.built-in: OnOffSwitch {
+                    checked: rule.enabled;
+                    label: rule.name;
+                    toggled(on) => { CleanUrl.rule-toggled(root.group.site, rule.name, on); }
+                }
+                if !rule.built-in: Button {
+                    text: "Delete";
+                    accessible-label: "Delete " + rule.name;
+                    clicked => { CleanUrl.rule-deleted(root.group.site, rule.name); }
+                }
+            }
+        }
+    }
+}
+
+export component CleanUrlPage inherits VerticalLayout {
+    spacing: 4px;
+
+    CardGroup {
+        SettingCard {
+            icon: "\u{E71B}";
+            title: "Clean links when you copy them";
+            description: "Removes tracking parameters as soon as a link lands on the clipboard";
+            OnOffSwitch {
+                checked <=> CleanUrl.auto;
+                label: "Clean links when you copy them";
+                toggled(on) => { CleanUrl.auto-toggled(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Clean the link on the clipboard";
+            description: CleanUrl.result != "" ? CleanUrl.result : "Also works anywhere with Ctrl+Alt+L";
+            Button {
+                text: "Clean now";
+                clicked => { CleanUrl.clean-now(); }
+            }
+        }
+    }
+
+    if CleanUrl.has-link: VerticalLayout {
+        spacing: 4px;
+        Rectangle { height: 16px; }
+        SectionTitle { text: "Link on the clipboard"; }
+        Text {
+            text: CleanUrl.link;
+            font-size: 12px;
+            overflow: elide;
+            color: Tone.secondary-text;
+        }
+        Rectangle { height: 2px; }
+        CardGroup {
+            for param[index] in CleanUrl.params: SettingCard {
+                nested: true;
+                inset: 16px;
+                title: param.name;
+                description: param.tracking ? "Tracking \u{b7} " + param.value : param.value;
+                one-line: true;
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: end;
+                    if !param.tracking: Button {
+                        text: "Always remove";
+                        accessible-label: "Always remove " + param.name + " on " + CleanUrl.host;
+                        clicked => { CleanUrl.always-strip(index); }
+                    }
+                    OnOffSwitch {
+                        checked: param.strip;
+                        label: "Remove " + param.name;
+                        toggled(on) => { CleanUrl.strip-toggled(index, on); }
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle { height: 16px; }
+    SectionTitle { text: "Rules"; }
+    Text {
+        text: "Parameters removed from links, everywhere or on one site.";
+        font-size: 12px;
+        color: Tone.secondary-text;
+    }
+    Rectangle { height: 2px; }
+    HorizontalLayout {
+        spacing: 8px;
+        LineEdit {
+            placeholder-text: "Add a parameter: name, or site|name";
+            accessible-label: "Add a rule";
+            text <=> CleanUrl.new-rule;
+            horizontal-stretch: 1;
+            accepted(text) => { CleanUrl.rule-added(text); }
+        }
+        Button {
+            text: "Add";
+            enabled: CleanUrl.new-rule != "";
+            clicked => { CleanUrl.rule-added(CleanUrl.new-rule); }
+        }
+    }
+    if CleanUrl.rule-error != "": Text {
+        text: CleanUrl.rule-error;
+        font-size: 12px;
+        color: Tone.caution;
+    }
+    Rectangle { height: 4px; }
+    for group in CleanUrl.groups: VerticalLayout {
+        padding-bottom: 6px;
+        RuleGroupCard { group: group; }
+    }
+}

@@ -112,6 +112,11 @@ export component SettingCard inherits Rectangle {
     animate background { duration: Motion.normal; }
     accessible-role: groupbox;
     accessible-label: root.title;
+    accessible-action-default => {
+        if root.clickable {
+            root.clicked();
+        }
+    }
 
     link := TouchArea {
         enabled: root.clickable;

@@ -5863,6 +5863,7 @@ dependencies = [
  "slint-build",
  "zeta-clipboard",
  "zeta-core",
+ "zeta-urlcleaner",
 ]
 
 [[package]]

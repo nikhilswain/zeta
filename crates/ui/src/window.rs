@@ -12,6 +12,7 @@ use crate::features::{FeaturesTab, RowState, feature_rows};
 use crate::home::{HomeCard, version_text};
 use crate::nav::{self, Page, PageId};
 use crate::notes::{NOTES, parse_notes};
+use crate::pages::clean_url::{CleanUrlChange, CleanUrlView, LinkPicker, RuleGroupView};
 use crate::pages::clipboard::{ClipRow, ClipboardAction, Thumbnail, clipboard_rows};
 use crate::pages::keep_awake::{
     KeepAwakeChange, KeepAwakeView, battery_floor_at, battery_floor_options, duration_at,
@@ -22,9 +23,9 @@ use crate::pages::window_layout::{
 };
 use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
-    Awake, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features, General, Home,
-    HomeCardData, Motion, Nav, NavEntry, ReleaseData, SearchRow, SettingsWindow, ShortcutData,
-    WindowLayout,
+    Awake, CleanUrl, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features,
+    General, Home, HomeCardData, Motion, Nav, NavEntry, PickerParamData, ReleaseData,
+    RuleGroupData, RuleRowData, SearchRow, SettingsWindow, ShortcutData, WindowLayout,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -40,6 +41,10 @@ struct State {
     clip_rows: Vec<ClipRow>,
     clip_total: usize,
     on_clip_search: Option<Rc<dyn Fn()>>,
+    url_groups: Vec<RuleGroupView>,
+    url_group_model: Option<Rc<VecModel<RuleGroupData>>>,
+    picker: Option<LinkPicker>,
+    picker_strip: Vec<bool>,
     index: Vec<SearchEntry>,
     hits: Vec<SearchHit>,
     on_navigate: Option<Rc<dyn Fn(Page)>>,
@@ -395,6 +400,147 @@ impl SettingsUi {
         self.state.borrow_mut().on_clip_search = Some(Rc::new(f));
     }
 
+    pub fn set_clean_url(&self, view: &CleanUrlView) {
+        let clean = self.window.global::<CleanUrl>();
+        clean.set_auto(view.auto_clean);
+        let mut state = self.state.borrow_mut();
+
+        // Update groups in place so a group the user opened stays open.
+        let rows: Vec<RuleGroupData> = view.groups.iter().map(rule_group_data).collect();
+        match &state.url_group_model {
+            Some(existing) if existing.row_count() == rows.len() => {
+                for (index, (group, row)) in view.groups.iter().zip(rows).enumerate() {
+                    if state.url_groups.get(index) != Some(group) {
+                        existing.set_row_data(index, row);
+                    }
+                }
+            }
+            _ => {
+                let fresh = Rc::new(VecModel::from(rows));
+                clean.set_groups(ModelRc::from(fresh.clone()));
+                state.url_group_model = Some(fresh);
+            }
+        }
+        state.url_groups = view.groups.clone();
+
+        if state.picker != view.picker {
+            let picker = view.picker.clone();
+            state.picker_strip = picker
+                .iter()
+                .flat_map(|p| p.params.iter().map(|param| param.tracking))
+                .collect();
+            clean.set_has_link(picker.is_some());
+            clean.set_link(
+                picker
+                    .as_ref()
+                    .map(|p| p.link.as_str())
+                    .unwrap_or("")
+                    .into(),
+            );
+            clean.set_host(
+                picker
+                    .as_ref()
+                    .map(|p| p.host.as_str())
+                    .unwrap_or("")
+                    .into(),
+            );
+            clean.set_params(model(
+                picker
+                    .iter()
+                    .flat_map(|p| p.params.iter())
+                    .map(|param| PickerParamData {
+                        name: param.name.as_str().into(),
+                        value: param.value.as_str().into(),
+                        tracking: param.tracking,
+                        strip: param.tracking,
+                    })
+                    .collect(),
+            ));
+            state.picker = picker;
+        }
+    }
+
+    /// Outcome of "Clean now".
+    pub fn set_clean_result(&self, text: &str) {
+        self.window.global::<CleanUrl>().set_result(text.into());
+    }
+
+    /// Message under the add-rule box; an empty `error` also clears the box.
+    pub fn set_rule_error(&self, error: &str) {
+        let clean = self.window.global::<CleanUrl>();
+        clean.set_rule_error(error.into());
+        if error.is_empty() {
+            clean.set_new_rule("".into());
+        }
+    }
+
+    pub fn on_clean_url(&self, f: impl Fn(CleanUrlChange) + 'static) {
+        let f = Rc::new(f);
+        let clean = self.window.global::<CleanUrl>();
+        clean.on_auto_toggled({
+            let f = f.clone();
+            move |on| f(CleanUrlChange::AutoClean(on))
+        });
+        clean.on_clean_now({
+            let (f, state) = (f.clone(), self.state.clone());
+            move || {
+                let (link, strip) = {
+                    let state = state.borrow();
+                    let link = state
+                        .picker
+                        .as_ref()
+                        .map(|p| p.link.clone())
+                        .unwrap_or_default();
+                    (link, state.picker_strip.clone())
+                };
+                f(CleanUrlChange::CleanNow { link, strip });
+            }
+        });
+        clean.on_strip_toggled({
+            let state = self.state.clone();
+            move |index, on| {
+                if let Some(flag) = state.borrow_mut().picker_strip.get_mut(index as usize) {
+                    *flag = on;
+                }
+            }
+        });
+        clean.on_always_strip({
+            let (f, state) = (f.clone(), self.state.clone());
+            move |index| {
+                let target = {
+                    let state = state.borrow();
+                    state.picker.as_ref().and_then(|p| {
+                        let param = p.params.get(index as usize)?;
+                        Some((p.host.clone(), param.name.clone()))
+                    })
+                };
+                if let Some((host, name)) = target {
+                    f(CleanUrlChange::AlwaysStrip { host, name });
+                }
+            }
+        });
+        clean.on_rule_toggled({
+            let f = f.clone();
+            move |site, name, on| {
+                f(CleanUrlChange::SetRule {
+                    site: site.into(),
+                    name: name.into(),
+                    on,
+                })
+            }
+        });
+        clean.on_rule_deleted({
+            let f = f.clone();
+            move |site, name| {
+                f(CleanUrlChange::DeleteRule {
+                    site: site.into(),
+                    name: name.into(),
+                })
+            }
+        });
+        clean.on_rule_added(move |text| f(CleanUrlChange::AddRule(text.into())));
+    }
+
     /// App theme choice: 0 follow Windows, 1 light, 2 dark.
     pub fn set_appearance(&self, choice: i32) {
         self.window.global::<General>().set_appearance(choice);
@@ -508,6 +654,25 @@ fn refresh_features(window: &SettingsWindow, state: &State) {
     });
     features.set_installed_count(state.installed.len() as i32);
     features.set_groups(model(groups));
+}
+
+fn rule_group_data(group: &RuleGroupView) -> RuleGroupData {
+    RuleGroupData {
+        title: group.title.as_str().into(),
+        site: group.site.as_str().into(),
+        summary: group.summary.as_str().into(),
+        rows: model(
+            group
+                .rows
+                .iter()
+                .map(|row| RuleRowData {
+                    name: row.name.as_str().into(),
+                    built_in: row.built_in,
+                    enabled: row.enabled,
+                })
+                .collect(),
+        ),
+    }
 }
 
 fn clip_row_data(row: &ClipRow) -> ClipRowData {
