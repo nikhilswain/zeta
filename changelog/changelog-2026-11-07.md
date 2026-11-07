@@ -15,6 +15,7 @@
 - 14:09 — Settings window Home page: installed version (no update claim until updates exist), What's new from release-notes.md (expands to every release), one card per installed feature page with a live one-line status, the failure reason when a feature could not start, shortcut key caps, a Keep awake switch that also updates the tray menu, and a Get more features link. FeatureStatus moved into zeta-ui so the app and the UI share it.
 - 14:22 — Settings window Features page: All / Installed (n) / Available / Coming later tabs, features grouped like the sidebar, Install and Remove buttons that start or stop the feature at once (no restart, no confirmation; settings are kept and a removed feature that was customised says so), and titles plus one-line descriptions for all 57 features still to come, worded for Windows.
 - 14:35 — Settings window General page: App theme (Use Windows setting / Light / Dark) applied at once to the window and its Mica, saved as "appearance" in settings.json (an unknown value falls back to following Windows); Start with Windows shown but disabled until a startup entry is approved; About with version, licence, credit to Vorssaint and the data folder with an Open folder button. NOTICE now names the port Zeta.
+- 14:38 — General page About no longer shows a credit row; it lists the version, licence and data folder.
 
 ## Verified
 
