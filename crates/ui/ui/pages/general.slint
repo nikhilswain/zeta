@@ -30,7 +30,7 @@ export component GeneralPage inherits VerticalLayout {
         ComboBox {
             width: 200px;
             model: ["Use Windows setting", "Light", "Dark"];
-            current-index: General.appearance;
+            current-index <=> General.appearance;
             accessible-label: "App theme";
             selected => { General.set-appearance(self.current-index); }
         }

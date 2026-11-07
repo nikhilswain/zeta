@@ -4,12 +4,13 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zeta_core::{Feature, IMPLEMENTED};
 use zeta_settings::Appearance;
 use zeta_ui::home::{FeatureStatus, StatusSource, home_cards};
 use zeta_ui::nav::{Page, PageId};
+use zeta_ui::pages::keep_awake::{KeepAwakeChange, KeepAwakeView, remaining_text};
 use zeta_ui::slint;
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::window::SettingsUi;
@@ -149,6 +150,31 @@ impl UiHost {
             }
         });
 
+        let (weak, runtime, tray) = (Rc::downgrade(&ui), self.runtime.clone(), self.tray.clone());
+        ui.on_keep_awake(move |change| {
+            {
+                let mut runtime = runtime.borrow_mut();
+                match change {
+                    KeepAwakeChange::On(on) => {
+                        runtime.set_enabled(Feature::KeepAwake, on);
+                    }
+                    KeepAwakeChange::IncludeDisplay(on) => {
+                        runtime.update(|s| s.keep_awake.include_display = on)
+                    }
+                    KeepAwakeChange::Duration(minutes) => {
+                        runtime.update(|s| s.keep_awake.duration_minutes = minutes)
+                    }
+                    KeepAwakeChange::BatteryFloor(floor) => {
+                        runtime.update(|s| s.keep_awake.battery_floor = floor)
+                    }
+                }
+                runtime.sync_tray(&mut tray.borrow_mut());
+            }
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &runtime.borrow());
+            }
+        });
+
         // Changes made elsewhere (tray menu, hotkeys) show up while the window is open.
         // Subscribers run inside a runtime borrow, so the refresh waits a turn.
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
@@ -175,6 +201,23 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
         Appearance::Dark => 2,
     });
     ui.set_home(&home_cards(runtime));
+    ui.set_keep_awake(&keep_awake_view(runtime));
+}
+
+fn keep_awake_view(runtime: &Runtime) -> KeepAwakeView {
+    let settings = &runtime.settings().keep_awake;
+    let status = Runtime::status(runtime, Feature::KeepAwake);
+    KeepAwakeView {
+        on: status == FeatureStatus::Running,
+        status: match &status {
+            FeatureStatus::Failed(reason) => format!("Couldn't keep the PC awake: {reason}"),
+            _ => runtime.summary(PageId::KeepAwake),
+        },
+        failed: matches!(status, FeatureStatus::Failed(_)),
+        include_display: settings.include_display,
+        duration_minutes: settings.duration_minutes,
+        battery_floor: settings.battery_floor,
+    }
 }
 
 impl StatusSource for Runtime {
@@ -193,10 +236,20 @@ impl StatusSource for Runtime {
         let settings = self.settings();
         match page {
             PageId::KeepAwake => match Runtime::status(self, Feature::KeepAwake) {
-                FeatureStatus::Running if settings.keep_awake.include_display => {
-                    "PC and screen stay awake until you turn this off".into()
+                FeatureStatus::Running => {
+                    let what = if settings.keep_awake.include_display {
+                        "PC and screen stay awake"
+                    } else {
+                        "PC won't sleep"
+                    };
+                    match self.keep_awake_ends() {
+                        Some(end) => format!(
+                            "{what} for another {}",
+                            remaining_text(end.saturating_duration_since(Instant::now()))
+                        ),
+                        None => format!("{what} until you turn this off"),
+                    }
                 }
-                FeatureStatus::Running => "PC won't sleep until you turn this off".into(),
                 _ => "Your PC sleeps as usual".into(),
             },
             PageId::WindowLayout => {

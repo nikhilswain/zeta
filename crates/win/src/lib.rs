@@ -19,7 +19,7 @@ mod sys;
 mod tray;
 mod window;
 
-pub use execution_state::{AwakeMode, KeepAwake};
+pub use execution_state::{AwakeMode, KeepAwake, battery_discharging};
 pub use layout::{LayoutService, Outcome};
 pub use monitors::{Flip, Monitor, init_process, monitor_handle_for, monitors, work_area_for};
 pub use panel::{PanelModel, focus_existing as focus_panel, run as run_panel};

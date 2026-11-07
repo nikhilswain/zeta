@@ -1,0 +1,71 @@
+// Keep awake: stop the PC (and optionally the screen) from sleeping.
+
+import { ComboBox } from "std-widgets.slint";
+import { SettingCard, CardGroup, OnOffSwitch } from "../controls.slint";
+
+export global Awake {
+    in-out property <bool> on;
+    in property <string> status;
+    in property <bool> failed;
+    in-out property <bool> include-display;
+    in property <[string]> durations;
+    in-out property <int> duration;
+    in property <[string]> floors;
+    in-out property <int> floor;
+    callback toggled(bool);
+    callback include-display-toggled(bool);
+    callback duration-picked(int);
+    callback floor-picked(int);
+}
+
+export component KeepAwakePage inherits VerticalLayout {
+    spacing: 4px;
+
+    CardGroup {
+        SettingCard {
+            icon: "\u{E708}";
+            title: "Keep awake";
+            description: Awake.status;
+            warning: Awake.failed;
+            OnOffSwitch {
+                checked <=> Awake.on;
+                label: "Keep awake";
+                toggled(on) => { Awake.toggled(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Keep the screen on too";
+            description: "Otherwise the screen can still turn off";
+            OnOffSwitch {
+                checked <=> Awake.include-display;
+                label: "Keep the screen on too";
+                toggled(on) => { Awake.include-display-toggled(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Stay awake for";
+            description: "Turns itself off after this long";
+            ComboBox {
+                width: 200px;
+                model: Awake.durations;
+                current-index <=> Awake.duration;
+                accessible-label: "Stay awake for";
+                selected => { Awake.duration-picked(self.current-index); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Stop when the battery is below";
+            description: "Only while running on battery";
+            ComboBox {
+                width: 200px;
+                model: Awake.floors;
+                current-index <=> Awake.floor;
+                accessible-label: "Stop when the battery is below";
+                selected => { Awake.floor-picked(self.current-index); }
+            }
+        }
+    }
+}

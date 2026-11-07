@@ -16,6 +16,7 @@
 - 14:22 — Settings window Features page: All / Installed (n) / Available / Coming later tabs, features grouped like the sidebar, Install and Remove buttons that start or stop the feature at once (no restart, no confirmation; settings are kept and a removed feature that was customised says so), and titles plus one-line descriptions for all 57 features still to come, worded for Windows.
 - 14:35 — Settings window General page: App theme (Use Windows setting / Light / Dark) applied at once to the window and its Mica, saved as "appearance" in settings.json (an unknown value falls back to following Windows); Start with Windows shown but disabled until a startup entry is approved; About with version, licence, credit to Vorssaint and the data folder with an Open folder button. NOTICE now names the port Zeta.
 - 14:38 — General page About no longer shows a credit row; it lists the version, licence and data folder.
+- 14:46 — Settings window Keep awake page: on/off, keep the screen on too, stay awake for (until turned off / 30 min / 1 h / 2 h / 4 h; a custom value set with zeta --set is listed as-is) and stop below a battery level (off / 10 / 20 / 30 %). Both limits now actually work: Keep awake turns itself off when its time is up or, on battery, below the chosen level (checked every 2 s); the status line shows the time left.
 
 ## Verified
 
@@ -27,3 +28,4 @@
 - 14:09 — Home page checked in the sandbox: cards and summaries render, Keep awake switch flipped through UI Automation saved keepAwake=true and updated the card, flipped back off; switch exposes the name Keep awake to screen readers. cargo xtask all passes.
 - 14:22 — Features page checked in the sandbox through UI Automation: Remove Smooth scrolling dropped it from Installed (8 -> 7) and zeta --features reported it not installed; Install from the Available tab brought it back. cargo xtask all passes.
 - 14:35 — General page checked in the sandbox in dark and in light (appearance=light): theme, Mica and controls follow; cargo xtask all passes. Open folder was not pressed (it would open Explorer on the desktop).
+- 14:46 — Keep awake page checked in the sandbox through UI Automation: switching it on with a 30 min duration showed 'for another 30 min', the screen switch and on/off were written to settings.json; expiry and battery floor covered by runtime tests. cargo xtask all passes.

@@ -2,6 +2,7 @@
 //! The services behind the tray, owned in one place so a UI can drive them.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use zeta_clipboard::History;
 use zeta_core::Feature;
@@ -26,6 +27,8 @@ pub trait Services {
     fn keep_awake_acquire(&mut self, mode: AwakeMode) -> Result<(), String>;
     fn keep_awake_release(&mut self) -> Result<(), String>;
     fn keep_awake_active(&self) -> bool;
+    /// Battery percent while unplugged; `None` on mains power.
+    fn battery_discharging(&self) -> Option<u8>;
 }
 
 pub struct RealServices {
@@ -76,6 +79,9 @@ impl Services for RealServices {
     fn keep_awake_active(&self) -> bool {
         self.keep_awake.is_active()
     }
+    fn battery_discharging(&self) -> Option<u8> {
+        zeta_win::battery_discharging()
+    }
 }
 
 pub struct Runtime<S: Services = RealServices> {
@@ -86,6 +92,8 @@ pub struct Runtime<S: Services = RealServices> {
     layout: Option<LayoutService>,
     scroll_failure: Option<String>,
     awake_failure: Option<String>,
+    /// When Keep Awake last went from off to on; its duration counts from here.
+    awake_since: Option<Instant>,
     corrupt_reported: bool,
     tray_stale: bool,
     subscribers: Vec<Box<dyn Fn()>>,
@@ -115,6 +123,7 @@ impl<S: Services> Runtime<S> {
             layout: None,
             scroll_failure: None,
             awake_failure: None,
+            awake_since: None,
             corrupt_reported: loaded.source == LoadSource::Recovered,
             tray_stale: false,
             subscribers: Vec::new(),
@@ -227,6 +236,44 @@ impl<S: Services> Runtime<S> {
             .collect()
     }
 
+    /// When Keep Awake turns itself off; `None` when it is off or has no duration.
+    pub fn keep_awake_ends(&self) -> Option<Instant> {
+        if !self.services.keep_awake_active() {
+            return None;
+        }
+        let minutes = self.settings.keep_awake.duration_minutes?;
+        Some(self.awake_since? + Duration::from_secs(u64::from(minutes) * 60))
+    }
+
+    /// Ends Keep Awake when its time is up or the battery falls below the floor.
+    pub fn check_keep_awake(&mut self, now: Instant) {
+        if !self.services.keep_awake_active() {
+            return;
+        }
+        let awake = &self.settings.keep_awake;
+        let expired = match (awake.duration_minutes, self.awake_since) {
+            (Some(minutes), Some(since)) => {
+                now >= since + Duration::from_secs(u64::from(minutes) * 60)
+            }
+            _ => false,
+        };
+        let low = match (awake.battery_floor, self.services.battery_discharging()) {
+            (Some(floor), Some(percent)) => percent < floor,
+            _ => false,
+        };
+        if expired || low {
+            out!(
+                "keep awake: off ({})",
+                if expired {
+                    "time is up"
+                } else {
+                    "battery is low"
+                }
+            );
+            self.set_enabled(Feature::KeepAwake, false);
+        }
+    }
+
     pub fn update(&mut self, edit: impl FnOnce(&mut Settings)) {
         edit(&mut self.settings);
         self.persist();
@@ -280,7 +327,10 @@ impl<S: Services> Runtime<S> {
                 }
             }
             TrayEvent::Clipboard => self.record_clipboard(),
-            TrayEvent::Tick => self.refresh_from_disk(),
+            TrayEvent::Tick => {
+                self.refresh_from_disk();
+                self.check_keep_awake(Instant::now());
+            }
             TrayEvent::OpenPanel | TrayEvent::ShowSettings(_) | TrayEvent::LeftClick => {
                 if !zeta_win::focus_panel() {
                     spawn_panel();
@@ -362,7 +412,14 @@ impl<S: Services> Runtime<S> {
             self.services.keep_awake_release()
         };
         match result {
-            Ok(()) => self.awake_failure = None,
+            Ok(()) => {
+                self.awake_failure = None;
+                self.awake_since = if on {
+                    self.awake_since.or(Some(Instant::now()))
+                } else {
+                    None
+                };
+            }
             Err(err) => {
                 elog!(
                     "keep awake {}failed: {err}",
@@ -488,6 +545,7 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::time::{Duration, Instant};
     use zeta_core::Feature;
     use zeta_settings::Store;
     use zeta_win::{Tray, TrayEvent};
@@ -500,6 +558,8 @@ mod tests {
         scroll_running: bool,
         scroll_stops: u32,
         awake: bool,
+        /// Percent while running on battery; `None` when plugged in.
+        battery: Option<u8>,
     }
 
     struct Fake(Rc<RefCell<FakeState>>);
@@ -538,6 +598,9 @@ mod tests {
         }
         fn keep_awake_active(&self) -> bool {
             self.0.borrow().awake
+        }
+        fn battery_discharging(&self) -> Option<u8> {
+            self.0.borrow().battery
         }
     }
 
@@ -653,5 +716,39 @@ mod tests {
             FeatureStatus::Running
         );
         assert!(!runtime.settings_kept().contains(&Feature::SmoothScroll));
+    }
+
+    #[test]
+    fn keep_awake_turns_off_after_its_duration() {
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(sandbox("awake-duration"), &state);
+        runtime.update(|settings| settings.keep_awake.duration_minutes = Some(30));
+        runtime.set_enabled(Feature::KeepAwake, true);
+        let started = Instant::now();
+
+        runtime.check_keep_awake(started + Duration::from_secs(29 * 60));
+        assert!(state.borrow().awake);
+        runtime.check_keep_awake(started + Duration::from_secs(31 * 60));
+        assert!(!state.borrow().awake);
+        assert_eq!(runtime.status(Feature::KeepAwake), FeatureStatus::Off);
+        assert!(!runtime.settings().is_enabled(Feature::KeepAwake));
+    }
+
+    #[test]
+    fn keep_awake_stops_below_battery_floor() {
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(sandbox("awake-battery"), &state);
+        runtime.update(|settings| settings.keep_awake.battery_floor = Some(20));
+        runtime.set_enabled(Feature::KeepAwake, true);
+
+        state.borrow_mut().battery = None; // plugged in
+        runtime.check_keep_awake(Instant::now());
+        assert!(state.borrow().awake);
+        state.borrow_mut().battery = Some(25);
+        runtime.check_keep_awake(Instant::now());
+        assert!(state.borrow().awake);
+        state.borrow_mut().battery = Some(15);
+        runtime.check_keep_awake(Instant::now());
+        assert!(!state.borrow().awake);
     }
 }

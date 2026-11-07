@@ -12,10 +12,14 @@ use crate::features::{FeaturesTab, RowState, feature_rows};
 use crate::home::{HomeCard, version_text};
 use crate::nav::{self, Page, PageId};
 use crate::notes::{NOTES, parse_notes};
+use crate::pages::keep_awake::{
+    KeepAwakeChange, KeepAwakeView, battery_floor_at, battery_floor_options, duration_at,
+    duration_options,
+};
 use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
-    Crumb, FeatureGroupData, FeatureRowData, Features, General, Home, HomeCardData, Motion, Nav,
-    NavEntry, ReleaseData, SearchRow, SettingsWindow,
+    Awake, Crumb, FeatureGroupData, FeatureRowData, Features, General, Home, HomeCardData, Motion,
+    Nav, NavEntry, ReleaseData, SearchRow, SettingsWindow,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -26,6 +30,7 @@ struct State {
     installed: Vec<Feature>,
     settings_kept: Vec<Feature>,
     tab: Option<FeaturesTab>,
+    awake: KeepAwakeView,
     index: Vec<SearchEntry>,
     hits: Vec<SearchHit>,
     on_navigate: Option<Rc<dyn Fn(Page)>>,
@@ -197,6 +202,54 @@ impl SettingsUi {
             })
             .collect();
         self.window.global::<Home>().set_cards(model(rows));
+    }
+
+    pub fn set_keep_awake(&self, view: &KeepAwakeView) {
+        let awake = self.window.global::<Awake>();
+        awake.set_on(view.on);
+        awake.set_status(view.status.as_str().into());
+        awake.set_failed(view.failed);
+        awake.set_include_display(view.include_display);
+        let (labels, index) = duration_options(view.duration_minutes);
+        awake.set_durations(model(labels.into_iter().map(Into::into).collect()));
+        awake.set_duration(index as i32);
+        let (labels, index) = battery_floor_options(view.battery_floor);
+        awake.set_floors(model(labels.into_iter().map(Into::into).collect()));
+        awake.set_floor(index as i32);
+        self.state.borrow_mut().awake = view.clone();
+    }
+
+    pub fn on_keep_awake(&self, f: impl Fn(KeepAwakeChange) + 'static) {
+        let f = Rc::new(f);
+        let awake = self.window.global::<Awake>();
+        awake.on_toggled({
+            let f = f.clone();
+            move |on| f(KeepAwakeChange::On(on))
+        });
+        awake.on_include_display_toggled({
+            let f = f.clone();
+            move |on| f(KeepAwakeChange::IncludeDisplay(on))
+        });
+        awake.on_duration_picked({
+            let (f, state) = (f.clone(), self.state.clone());
+            move |index| {
+                let current = state.borrow().awake.duration_minutes;
+                f(KeepAwakeChange::Duration(duration_at(
+                    index as usize,
+                    current,
+                )));
+            }
+        });
+        awake.on_floor_picked({
+            let state = self.state.clone();
+            move |index| {
+                let current = state.borrow().awake.battery_floor;
+                f(KeepAwakeChange::BatteryFloor(battery_floor_at(
+                    index as usize,
+                    current,
+                )));
+            }
+        });
     }
 
     /// App theme choice: 0 follow Windows, 1 light, 2 dark.

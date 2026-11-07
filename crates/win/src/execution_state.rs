@@ -95,6 +95,18 @@ impl Drop for KeepAwake {
     }
 }
 
+/// Battery percent while running on battery; `None` on mains power or with no battery.
+pub fn battery_discharging() -> Option<u8> {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+
+    let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: `status` is a valid, writable struct for the duration of the call.
+    unsafe { GetSystemPowerStatus(&mut status) }.ok()?;
+    // ACLineStatus 0 = offline; BatteryLifePercent 255 = unknown.
+    (status.ACLineStatus == 0 && status.BatteryLifePercent <= 100)
+        .then_some(status.BatteryLifePercent)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
