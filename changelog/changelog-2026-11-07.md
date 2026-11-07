@@ -7,8 +7,10 @@
 - 13:18 — Renamed the app to Zeta: crates zeta-*, binary zeta.exe, ZETA_DATA_DIR (ZED_DATA_DIR still read), data root %LOCALAPPDATA%\Zeta with a one-time move from the old zed folder.
 - 13:20 — Builds now put WinLibs MinGW binutils (dlltool, as) on PATH via tools/env.ps1 and every cargo xtask command, failing with a pointer to the README when missing; tools/binutils-only.ps1 recreates the folder.
 - 13:22 — Core now carries a generated Windows support table (native/adapt/drop per feature, from tools/windows_scope.py) plus the list of implemented features; the Features page will read it.
+- 13:29 — The tray window now handles hotkeys, clipboard and timer messages in its own window proc and accepts a ShowSettings request (WM_COPYDATA), so it keeps working when Slint's event loop pumps the thread; new zeta-ui crate (Slint, fluent) and zeta --ui-probe to prove it. Left-click on the tray icon opens the panel; right-click keeps the menu.
 
 ## Verified
 
 - 13:18 — cargo xtask all passes (fmt, clippy -D warnings, tests, selftest, audit) after the rename.
 - 13:20 — cargo xtask all passes with the binutils PATH prefix; env.ps1 resolves dlltool from binutils-only.
+- 13:29 — zeta --ui-probe: hotkey and UI request both delivered under the Slint loop; cargo xtask all passes.

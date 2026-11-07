@@ -12,7 +12,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_RIGHT, VK_U, VK_UP,
 };
 
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_HOTKEY};
 
 use crate::{Error, Result};
@@ -57,11 +57,22 @@ pub const KEY_F13: u32 = VK_F13.0 as u32;
 #[derive(Debug, Default)]
 pub struct Hotkeys {
     registered: Vec<u32>,
+    window: Option<HWND>,
 }
 
 impl Hotkeys {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Deliver `WM_HOTKEY` to `window` instead of the thread queue. Needed when
+    /// another event loop (winit) pumps the thread: it drops window-less
+    /// thread messages.
+    pub fn for_window(window: HWND) -> Self {
+        Self {
+            registered: Vec::new(),
+            window: Some(window),
+        }
     }
 
     /// Register one chord. Failure is expected when another app owns it; the
@@ -70,7 +81,8 @@ impl Hotkeys {
         let id = id as i32;
         let modifiers = HOT_KEY_MODIFIERS(modifiers | MOD_NOREPEAT.0);
         // SAFETY: thread-level registration on the thread that pumps messages.
-        unsafe { RegisterHotKey(None, id, modifiers, key) }.map_err(Error::Win)?;
+        unsafe { RegisterHotKey(self.window.unwrap_or_default(), id, modifiers, key) }
+            .map_err(Error::Win)?;
         self.registered.push(id as u32);
         Ok(())
     }
@@ -89,7 +101,7 @@ impl Hotkeys {
         for id in self.registered.drain(..) {
             // SAFETY: unregistering ids this object registered.
             unsafe {
-                let _ = UnregisterHotKey(None, id as i32);
+                let _ = UnregisterHotKey(self.window.unwrap_or_default(), id as i32);
             }
         }
     }

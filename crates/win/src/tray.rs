@@ -9,7 +9,10 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{
+    ERROR_CLASS_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, WPARAM,
+};
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIN_SELECT, NOTIFYICONDATAW,
@@ -17,12 +20,12 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
-    DispatchMessageW, GWLP_USERDATA, GetCursorPos, GetMessageW, GetWindowLongPtrW, IDI_APPLICATION,
-    LoadIconW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PM_REMOVE, PeekMessageW,
-    PostMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow, SetWindowLongPtrW,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU,
-    WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
-    WS_OVERLAPPED,
+    DispatchMessageW, FindWindowW, GWLP_USERDATA, GetCursorPos, GetMessageW, GetWindowLongPtrW,
+    IDI_APPLICATION, LoadIconW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PM_REMOVE,
+    PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetForegroundWindow,
+    SetWindowLongPtrW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP,
+    WM_CONTEXTMENU, WM_COPYDATA, WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_QUIT,
+    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::w;
 
@@ -41,7 +44,7 @@ const MENU_PANEL: usize = 4;
 const MENU_QUIT: usize = 5;
 
 /// Something the user asked for from the tray menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayEvent {
     /// The "Keep awake" item was chosen; the item's check state was flipped.
     ToggleKeepAwake,
@@ -57,10 +60,16 @@ pub enum TrayEvent {
     ShowClipboard,
     /// "Open panel" was chosen from the menu.
     OpenPanel,
+    /// Left click on the icon (the flyout, later; the settings window for now).
+    LeftClick,
+    /// Right click; the menu is still shown by the tray itself.
+    RightClick,
+    /// Another `zeta --ui [page]` asked the running instance for its settings.
+    ShowSettings(Option<String>),
     Quit,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct TrayState {
     events: VecDeque<TrayEvent>,
     quit: bool,
@@ -68,6 +77,16 @@ struct TrayState {
     keep_awake_installed: bool,
     clipboard_history_installed: bool,
     url_cleaner_installed: bool,
+    waker: Option<Box<dyn Fn()>>,
+}
+
+impl TrayState {
+    fn push(&mut self, event: TrayEvent) {
+        self.events.push_back(event);
+        if let Some(wake) = &self.waker {
+            wake();
+        }
+    }
 }
 
 /// Owns the hidden window and the notification icon.
@@ -93,6 +112,30 @@ impl Tray {
         url_cleaner_installed: bool,
         url_cleaner_listens: bool,
     ) -> Result<Self> {
+        let mut tray = Self::create(
+            keep_awake,
+            keep_awake_installed,
+            clipboard_history_installed,
+            url_cleaner_installed,
+        )?;
+        tray.add_icon(tooltip)?;
+        if clipboard_history_installed || url_cleaner_listens {
+            tray.listening_to_clipboard = crate::clipboard::listen(tray.hwnd).is_ok();
+        }
+        Ok(tray)
+    }
+
+    /// The message window without a notification icon (tests, probes).
+    pub fn window_only() -> Result<Self> {
+        Self::create(false, false, false, false)
+    }
+
+    fn create(
+        keep_awake: bool,
+        keep_awake_installed: bool,
+        clipboard_history_installed: bool,
+        url_cleaner_installed: bool,
+    ) -> Result<Self> {
         let instance = unsafe { GetModuleHandleW(None) }.map_err(Error::Win)?;
         let hinstance = windows::Win32::Foundation::HINSTANCE(instance.0);
 
@@ -107,7 +150,10 @@ impl Tray {
         // SAFETY: a well-formed WNDCLASSW that outlives the call.
         let atom = unsafe { RegisterClassW(&wc) };
         if atom == 0 {
-            return Err(Error::Win(windows::core::Error::from_win32()));
+            let err = windows::core::Error::from_win32();
+            if err.code() != ERROR_CLASS_ALREADY_EXISTS.to_hresult() {
+                return Err(Error::Win(err));
+            }
         }
 
         let mut state = Box::new(TrayState {
@@ -142,12 +188,22 @@ impl Tray {
         // SAFETY: storing the state pointer in our own window's user data.
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, state_ptr as isize) };
 
+        Ok(Self {
+            hwnd,
+            nid: NOTIFYICONDATAW::default(),
+            state,
+            instance: hinstance,
+            listening_to_clipboard: false,
+        })
+    }
+
+    fn add_icon(&mut self, tooltip: &str) -> Result<()> {
         // SAFETY: a standard system icon; LoadIconW only reads.
         let icon = unsafe { LoadIconW(None, IDI_APPLICATION) }.map_err(Error::Win)?;
 
         let mut nid = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
-            hWnd: hwnd,
+            hWnd: self.hwnd,
             uID: TRAY_UID,
             uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
             uCallbackMessage: CALLBACK_MESSAGE,
@@ -159,23 +215,33 @@ impl Tray {
 
         // SAFETY: `nid` is fully initialized and lives until NIM_DELETE.
         if !unsafe { Shell_NotifyIconW(NIM_ADD, &nid) }.as_bool() {
-            // SAFETY: tearing down the window we just created.
-            unsafe {
-                let _ = DestroyWindow(hwnd);
-            }
             return Err(Error::Unavailable("notification area"));
         }
+        self.nid = nid;
+        Ok(())
+    }
 
-        let wants_clipboard = clipboard_history_installed || url_cleaner_listens;
-        let listening_to_clipboard = wants_clipboard && crate::clipboard::listen(hwnd).is_ok();
+    pub fn hwnd(&self) -> HWND {
+        self.hwnd
+    }
 
-        Ok(Self {
-            hwnd,
-            nid,
-            state,
-            instance: hinstance,
-            listening_to_clipboard,
-        })
+    /// Called from the window proc whenever an event is queued, so a host
+    /// event loop that does the pumping (Slint/winit) knows to drain.
+    pub fn set_waker(&mut self, waker: Box<dyn Fn()>) {
+        self.state.waker = Some(waker);
+    }
+
+    /// Post `WM_HOTKEY` to this window, exactly as a registered chord would.
+    pub fn simulate_hotkey(&self, id: u32) {
+        // SAFETY: posting to our own window.
+        unsafe {
+            let _ = PostMessageW(self.hwnd, WM_HOTKEY, WPARAM(id as usize), LPARAM(0));
+        }
+    }
+
+    /// Queued events, without pumping messages.
+    pub fn take_events(&mut self) -> Vec<TrayEvent> {
+        self.state.events.drain(..).collect()
     }
 
     /// Reflect the app's real state in the next menu that opens.
@@ -299,7 +365,9 @@ impl Drop for Tray {
     fn drop(&mut self) {
         // SAFETY: removing our own icon, then our own window and class.
         unsafe {
-            let _ = Shell_NotifyIconW(NIM_DELETE, &self.nid);
+            if self.nid.cbSize != 0 {
+                let _ = Shell_NotifyIconW(NIM_DELETE, &self.nid);
+            }
             if self.listening_to_clipboard {
                 crate::clipboard::stop_listening(self.hwnd);
             }
@@ -314,28 +382,91 @@ impl Drop for Tray {
     }
 }
 
+fn state_of<'a>(hwnd: HWND) -> Option<&'a mut TrayState> {
+    // SAFETY: the pointer was installed by `Tray::create` and stays valid for
+    // the window's lifetime; messages arrive on the owning thread only.
+    unsafe { (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut TrayState).as_mut() }
+}
+
+/// `dwData` tag on `WM_COPYDATA`, so foreign senders are ignored.
+const COPYDATA_SHOW_SETTINGS: usize = 0x5A45_5441;
+
+/// Ask the running instance to show its settings window, optionally on a page.
+pub fn request_ui(page: Option<&str>) -> bool {
+    // SAFETY: looking up a top-level window by our own class name.
+    match unsafe { FindWindowW(w!("ZetaTrayWindow"), None) } {
+        Ok(hwnd) if !hwnd.is_invalid() => request_ui_to(hwnd, page),
+        _ => false,
+    }
+}
+
+fn request_ui_to(hwnd: HWND, page: Option<&str>) -> bool {
+    let wide: Vec<u16> = page.unwrap_or("").encode_utf16().collect();
+    let data = COPYDATASTRUCT {
+        dwData: COPYDATA_SHOW_SETTINGS,
+        cbData: (wide.len() * 2) as u32,
+        lpData: wide.as_ptr() as *mut _,
+    };
+    // SAFETY: `data` and `wide` outlive the synchronous SendMessage.
+    let handled = unsafe {
+        SendMessageW(
+            hwnd,
+            WM_COPYDATA,
+            WPARAM(0),
+            LPARAM(&data as *const _ as isize),
+        )
+    };
+    handled.0 == 1
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
+        WM_HOTKEY | WM_CLIPBOARDUPDATE | WM_TIMER => {
+            let message = MSG {
+                message: msg,
+                wParam: wparam,
+                ..Default::default()
+            };
+            if let (Some(state), Some(event)) = (state_of(hwnd), event_for(&message)) {
+                state.push(event);
+            }
+            LRESULT(0)
+        }
+        WM_COPYDATA => {
+            // SAFETY: WM_COPYDATA guarantees lparam points at a COPYDATASTRUCT
+            // that is valid for the duration of this call.
+            let data = unsafe { &*(lparam.0 as *const COPYDATASTRUCT) };
+            if data.dwData != COPYDATA_SHOW_SETTINGS {
+                return LRESULT(0);
+            }
+            let units = data.cbData as usize / 2;
+            let page = if units == 0 || data.lpData.is_null() {
+                None
+            } else {
+                // SAFETY: cbData bytes at lpData, as sent by `request_ui_to`.
+                let wide = unsafe { std::slice::from_raw_parts(data.lpData as *const u16, units) };
+                Some(String::from_utf16_lossy(wide))
+            };
+            if let Some(state) = state_of(hwnd) {
+                state.push(TrayEvent::ShowSettings(page));
+            }
+            LRESULT(1)
+        }
         WM_DESTROY => {
             // SAFETY: posting the quit message is always valid.
             unsafe { PostQuitMessage(0) };
             LRESULT(0)
         }
         _ if msg == CALLBACK_MESSAGE => {
-            // SAFETY: the pointer was installed by `Tray::new` and is valid for
-            // the lifetime of the window.
-            let state_ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut TrayState;
-            if state_ptr.is_null() {
+            let Some(state) = state_of(hwnd) else {
                 return LRESULT(0);
-            }
-            let state = unsafe { &mut *state_ptr };
+            };
             let event = (lparam.0 as u32) & 0xFFFF;
-            if event == WM_CONTEXTMENU
-                || event == WM_RBUTTONUP
-                || event == WM_LBUTTONUP
-                || event == NIN_SELECT
-            {
+            if event == WM_CONTEXTMENU || event == WM_RBUTTONUP {
+                state.push(TrayEvent::RightClick);
                 show_menu(hwnd, state);
+            } else if event == WM_LBUTTONUP || event == NIN_SELECT {
+                state.push(TrayEvent::LeftClick);
             }
             LRESULT(0)
         }
@@ -402,14 +533,14 @@ fn show_menu(hwnd: HWND, state: &mut TrayState) {
             match command.0 as usize {
                 MENU_TOGGLE => {
                     state.keep_awake = !state.keep_awake;
-                    state.events.push_back(TrayEvent::ToggleKeepAwake);
+                    state.push(TrayEvent::ToggleKeepAwake);
                 }
-                MENU_SHOW => state.events.push_back(TrayEvent::ShowClipboard),
-                MENU_PANEL => state.events.push_back(TrayEvent::OpenPanel),
-                MENU_CLEAN => state.events.push_back(TrayEvent::CleanClipboard),
+                MENU_SHOW => state.push(TrayEvent::ShowClipboard),
+                MENU_PANEL => state.push(TrayEvent::OpenPanel),
+                MENU_CLEAN => state.push(TrayEvent::CleanClipboard),
                 MENU_QUIT => {
                     state.quit = true;
-                    state.events.push_back(TrayEvent::Quit);
+                    state.push(TrayEvent::Quit);
                 }
                 _ => {}
             }
@@ -448,5 +579,40 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(event_for(&message), None);
+    }
+
+    #[test]
+    fn hotkey_event_from_window_proc() {
+        let mut tray = Tray::window_only().expect("message window");
+        // SAFETY: posting to our own window.
+        unsafe { PostMessageW(tray.hwnd(), WM_HOTKEY, WPARAM(7), LPARAM(0)) }.unwrap();
+        crate::pump_once();
+        assert_eq!(tray.take_events(), vec![TrayEvent::Hotkey(7)]);
+    }
+
+    #[test]
+    fn waker_runs_when_an_event_is_queued() {
+        let mut tray = Tray::window_only().expect("message window");
+        let woken = std::rc::Rc::new(std::cell::Cell::new(0));
+        let seen = woken.clone();
+        tray.set_waker(Box::new(move || seen.set(seen.get() + 1)));
+        // SAFETY: posting to our own window.
+        unsafe { PostMessageW(tray.hwnd(), WM_HOTKEY, WPARAM(3), LPARAM(0)) }.unwrap();
+        crate::pump_once();
+        assert_eq!(woken.get(), 1);
+    }
+
+    #[test]
+    fn ui_request_reaches_running_instance() {
+        let mut tray = Tray::window_only().expect("message window");
+        assert!(request_ui_to(tray.hwnd(), Some("home")));
+        assert!(request_ui_to(tray.hwnd(), None));
+        assert_eq!(
+            tray.take_events(),
+            vec![
+                TrayEvent::ShowSettings(Some("home".into())),
+                TrayEvent::ShowSettings(None)
+            ]
+        );
     }
 }

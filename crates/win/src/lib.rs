@@ -24,7 +24,7 @@ pub use monitors::{Flip, Monitor, init_process, monitor_handle_for, monitors, wo
 pub use panel::{PanelModel, focus_existing as focus_panel, run as run_panel};
 pub use scroll::ScrollHook;
 pub use sys::{ScreenInfo, screen_info};
-pub use tray::{Tray, TrayEvent};
+pub use tray::{Tray, TrayEvent, request_ui};
 pub use window::{Window, pump_once, show_text};
 
 /// The registry subkey that holds the touchpad settings.

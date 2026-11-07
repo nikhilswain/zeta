@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+mod probe;
+
 use zeta_clipboard::History;
 use zeta_core::{Feature, FeatureGroup, catalog};
 use zeta_layout::{LayoutAction, Rect};
@@ -95,6 +97,7 @@ fn run() -> i32 {
         }
         Some("--scroll-probe") => scroll_probe(args.get(1)),
         Some("--ui") => ui_main(args.get(1)),
+        Some("--ui-probe") => probe::ui_probe(),
         Some("--rules") => rules_list(),
         Some("--rules-add") => rules_edit(args.get(1), RuleAction::Add),
         Some("--rules-disable") => rules_edit(args.get(1), RuleAction::Disable),
@@ -2242,7 +2245,7 @@ fn tray_main() -> i32 {
             }
             settings = fresh;
         }
-        TrayEvent::OpenPanel => {
+        TrayEvent::OpenPanel | TrayEvent::ShowSettings(_) | TrayEvent::LeftClick => {
             if zeta_win::focus_panel() {
                 return;
             }
@@ -2276,7 +2279,7 @@ fn tray_main() -> i32 {
                 }
             }
         }
-        TrayEvent::Quit => {}
+        TrayEvent::Quit | TrayEvent::RightClick => {}
     });
 
     let _ = keep_awake.release();
