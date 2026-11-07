@@ -3,6 +3,7 @@
 pub mod clean_url;
 pub mod clipboard;
 pub mod keep_awake;
+pub mod scrolling;
 pub mod window_layout;
 
 /// Labels and selected index for a dropdown over presets. A value set elsewhere

@@ -18,6 +18,9 @@ use crate::pages::keep_awake::{
     KeepAwakeChange, KeepAwakeView, battery_floor_at, battery_floor_options, duration_at,
     duration_options,
 };
+use crate::pages::scrolling::{
+    ScrollChange, ScrollSection, ScrollView, frames_value, modifier_at, modifier_options,
+};
 use crate::pages::window_layout::{
     WindowLayoutChange, WindowLayoutView, gap_at, gap_options, margin_value,
 };
@@ -25,7 +28,7 @@ use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
     Awake, CleanUrl, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features,
     General, Home, HomeCardData, Motion, Nav, NavEntry, PickerParamData, ReleaseData,
-    RuleGroupData, RuleRowData, SearchRow, SettingsWindow, ShortcutData, WindowLayout,
+    RuleGroupData, RuleRowData, SearchRow, SettingsWindow, ShortcutData, Wheel, WindowLayout,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -45,6 +48,7 @@ struct State {
     url_group_model: Option<Rc<VecModel<RuleGroupData>>>,
     picker: Option<LinkPicker>,
     picker_strip: Vec<bool>,
+    scroll: ScrollView,
     index: Vec<SearchEntry>,
     hits: Vec<SearchHit>,
     on_navigate: Option<Rc<dyn Fn(Page)>>,
@@ -539,6 +543,106 @@ impl SettingsUi {
             }
         });
         clean.on_rule_added(move |text| f(CleanUrlChange::AddRule(text.into())));
+    }
+
+    pub fn set_scroll(&self, view: &ScrollView) {
+        let wheel = self.window.global::<Wheel>();
+        wheel.set_on(view.on);
+        wheel.set_status(view.status.as_str().into());
+        wheel.set_failed(view.failed);
+        let shows = |section| view.sections.contains(&section);
+        wheel.set_show_reverse(shows(ScrollSection::Reverse));
+        wheel.set_show_sideways(shows(ScrollSection::Sideways));
+        wheel.set_show_smooth(shows(ScrollSection::Smooth));
+        wheel.set_show_linear(shows(ScrollSection::Linear));
+        wheel.set_vertical(i32::from(view.invert_vertical));
+        wheel.set_horizontal(i32::from(view.invert_horizontal));
+        let (labels, index) = modifier_options(&view.modifier);
+        wheel.set_modifiers(model(labels.into_iter().map(Into::into).collect()));
+        wheel.set_modifier(index as i32);
+        wheel.set_smooth(view.smooth);
+        wheel.set_frames(frames_value(view.frames as i32) as i32);
+        wheel.set_linear(view.linear);
+        wheel.set_excluded(model(
+            view.excluded
+                .iter()
+                .map(|app| app.as_str().into())
+                .collect(),
+        ));
+        wheel.set_has_touchpad(view.touchpad_reversed.is_some());
+        wheel.set_touchpad_reversed(view.touchpad_reversed.unwrap_or(false));
+        self.state.borrow_mut().scroll = view.clone();
+    }
+
+    /// Message under the add-app box; an empty `error` also clears the box.
+    pub fn set_app_error(&self, error: &str) {
+        let wheel = self.window.global::<Wheel>();
+        wheel.set_app_error(error.into());
+        if error.is_empty() {
+            wheel.set_new_app("".into());
+        }
+    }
+
+    /// For a file picker on another thread: hands a chosen program back to the
+    /// page as if it had been typed in.
+    pub fn exclude_sender(&self) -> impl Fn(String) + Send + 'static {
+        let weak = self.window.as_weak();
+        move |path| {
+            let _ = weak.upgrade_in_event_loop(move |window| {
+                window.global::<Wheel>().invoke_exclude(path.into());
+            });
+        }
+    }
+
+    pub fn on_scroll(&self, f: impl Fn(ScrollChange) + 'static) {
+        let f = Rc::new(f);
+        let wheel = self.window.global::<Wheel>();
+        let send = |make: fn(bool) -> ScrollChange| {
+            let f = f.clone();
+            move |on: bool| f(make(on))
+        };
+        wheel.on_toggled(send(ScrollChange::On));
+        wheel.on_smooth_toggled(send(ScrollChange::Smooth));
+        wheel.on_linear_toggled(send(ScrollChange::Linear));
+        wheel.on_vertical_picked({
+            let f = f.clone();
+            move |index| f(ScrollChange::InvertVertical(index == 1))
+        });
+        wheel.on_horizontal_picked({
+            let f = f.clone();
+            move |index| f(ScrollChange::InvertHorizontal(index == 1))
+        });
+        wheel.on_modifier_picked({
+            let (f, state) = (f.clone(), self.state.clone());
+            move |index| {
+                let current = state.borrow().scroll.modifier.clone();
+                f(ScrollChange::Modifier(modifier_at(
+                    index as usize,
+                    &current,
+                )));
+            }
+        });
+        wheel.on_frames_edited({
+            let f = f.clone();
+            move |value| f(ScrollChange::Frames(frames_value(value)))
+        });
+        wheel.on_exclude({
+            let f = f.clone();
+            move |text| f(ScrollChange::Exclude(text.into()))
+        });
+        wheel.on_unexclude({
+            let f = f.clone();
+            move |app| f(ScrollChange::Unexclude(app.into()))
+        });
+        wheel.on_browse({
+            let f = f.clone();
+            move || f(ScrollChange::BrowseForApp)
+        });
+        wheel.on_flip_touchpad({
+            let f = f.clone();
+            move || f(ScrollChange::FlipTouchpad)
+        });
+        wheel.on_touchpad_settings(move || f(ScrollChange::OpenTouchpadSettings));
     }
 
     /// App theme choice: 0 follow Windows, 1 light, 2 dark.

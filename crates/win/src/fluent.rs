@@ -196,22 +196,70 @@ pub fn on_screen(x: i32, y: i32) -> bool {
 
 /// Show a folder of ours in Explorer (the settings "Open folder" button).
 pub fn open_folder(path: &std::path::Path) -> Result<()> {
-    use windows::Win32::UI::Shell::ShellExecuteW;
-    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    use windows::core::HSTRING;
-
     if !path.is_dir() {
         return Err(Error::Unavailable("folder"));
     }
-    let target = HSTRING::from(path.as_os_str());
+    shell_open(&windows::core::HSTRING::from(path.as_os_str()), "Explorer")
+}
+
+/// Open a Windows Settings page such as `ms-settings:devices-touchpad`.
+pub fn open_uri(uri: &str) -> Result<()> {
+    shell_open(&windows::core::HSTRING::from(uri), "Settings")
+}
+
+fn shell_open(target: &windows::core::HSTRING, what: &'static str) -> Result<()> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
     // SAFETY: both strings outlive the call; ShellExecuteW only reads them.
-    let result = unsafe { ShellExecuteW(None, w!("open"), &target, None, None, SW_SHOWNORMAL) };
+    let result = unsafe { ShellExecuteW(None, w!("open"), target, None, None, SW_SHOWNORMAL) };
     // ShellExecute reports success as a value above 32.
     if result.0 as isize > 32 {
         Ok(())
     } else {
-        Err(Error::Unavailable("Explorer"))
+        Err(Error::Unavailable(what))
     }
+}
+
+/// The standard Open dialog for one program (`.exe`); `None` when cancelled.
+/// Blocks, so call it off the UI thread; `owner` is the raw HWND to sit over.
+pub fn pick_program(owner: isize, title: &str) -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    use windows::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+    use windows::core::PWSTR;
+
+    let filter: Vec<u16> = "Programs (*.exe)\0*.exe\0\0".encode_utf16().collect();
+    let title: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
+    let mut path = vec![0u16; 1024];
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: HWND(owner as *mut _),
+        lpstrFilter: PCWSTR(filter.as_ptr()),
+        lpstrFile: PWSTR(path.as_mut_ptr()),
+        nMaxFile: path.len() as u32,
+        lpstrTitle: PCWSTR(title.as_ptr()),
+        Flags: OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    // SAFETY: the dialog's shell views need COM on this thread; every buffer
+    // in `dialog` outlives the modal call.
+    let picked = unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let picked = GetOpenFileNameW(&mut dialog).as_bool();
+        if com {
+            CoUninitialize();
+        }
+        picked
+    };
+    if !picked {
+        return None;
+    }
+    let len = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+    Some(std::path::PathBuf::from(String::from_utf16_lossy(
+        &path[..len],
+    )))
 }
 
 const OVERLAY_EX: u32 = WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0;

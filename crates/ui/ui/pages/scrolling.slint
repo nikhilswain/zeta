@@ -1,0 +1,239 @@
+// Scrolling: mouse wheel direction, sideways, smooth and linear scrolling.
+
+import { Button, ComboBox, LineEdit, SpinBox, Palette } from "std-widgets.slint";
+import { SettingCard, CardGroup, OnOffSwitch, InfoBar, Tone } from "../controls.slint";
+
+export global Wheel {
+    in-out property <bool> on;
+    in property <string> status;
+    in property <bool> failed;
+    in property <bool> show-reverse;
+    in property <bool> show-sideways;
+    in property <bool> show-smooth;
+    in property <bool> show-linear;
+    /// 0 standard, 1 reversed.
+    in-out property <int> vertical;
+    in-out property <int> horizontal;
+    in property <[string]> modifiers;
+    in-out property <int> modifier;
+    in-out property <bool> smooth;
+    in-out property <int> frames;
+    in-out property <bool> linear;
+    in property <[string]> excluded;
+    in-out property <string> new-app;
+    in property <string> app-error;
+    in property <bool> has-touchpad;
+    in property <bool> touchpad-reversed;
+    callback toggled(bool);
+    callback vertical-picked(int);
+    callback horizontal-picked(int);
+    callback modifier-picked(int);
+    callback smooth-toggled(bool);
+    callback frames-edited(int);
+    callback linear-toggled(bool);
+    callback exclude(string);
+    callback unexclude(string);
+    callback browse();
+    callback flip-touchpad();
+    callback touchpad-settings();
+}
+
+component SectionTitle inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Palette.foreground;
+}
+
+export component ScrollingPage inherits VerticalLayout {
+    spacing: 4px;
+
+    InfoBar {
+        message: "These settings change the mouse wheel. A touchpad keeps the direction Windows gives it; you can flip that at the bottom of this page.";
+    }
+    Rectangle { height: 8px; }
+
+    SettingCard {
+        icon: "\u{E962}";
+        title: "Mouse wheel tweaks";
+        description: Wheel.status;
+        warning: Wheel.failed;
+        OnOffSwitch {
+            checked <=> Wheel.on;
+            label: "Mouse wheel tweaks";
+            toggled(on) => { Wheel.toggled(on); }
+        }
+    }
+
+    if Wheel.show-reverse: VerticalLayout {
+        spacing: 4px;
+        Rectangle { height: 16px; }
+        SectionTitle { text: "Reverse scrolling"; }
+        Rectangle { height: 2px; }
+        CardGroup {
+            SettingCard {
+                title: "Up and down";
+                description: "Reversed moves the page the way your finger turns the wheel";
+                ComboBox {
+                    width: 200px;
+                    model: ["Standard", "Reversed"];
+                    current-index <=> Wheel.vertical;
+                    accessible-label: "Up and down scrolling";
+                    selected => { Wheel.vertical-picked(self.current-index); }
+                }
+            }
+            SettingCard {
+                nested: true;
+                inset: 16px;
+                title: "Sideways";
+                description: "For mice with a tilting wheel or a side wheel";
+                ComboBox {
+                    width: 200px;
+                    model: ["Standard", "Reversed"];
+                    current-index <=> Wheel.horizontal;
+                    accessible-label: "Sideways scrolling";
+                    selected => { Wheel.horizontal-picked(self.current-index); }
+                }
+            }
+        }
+    }
+
+    if Wheel.show-sideways: VerticalLayout {
+        spacing: 4px;
+        Rectangle { height: 16px; }
+        SectionTitle { text: "Sideways scrolling"; }
+        Rectangle { height: 2px; }
+        SettingCard {
+            title: "Hold to scroll sideways";
+            description: "Hold this key while turning the wheel";
+            ComboBox {
+                width: 200px;
+                model: Wheel.modifiers;
+                current-index <=> Wheel.modifier;
+                accessible-label: "Hold to scroll sideways";
+                selected => { Wheel.modifier-picked(self.current-index); }
+            }
+        }
+    }
+
+    if Wheel.show-smooth: VerticalLayout {
+        spacing: 4px;
+        Rectangle { height: 16px; }
+        SectionTitle { text: "Smooth scrolling"; }
+        Rectangle { height: 2px; }
+        CardGroup {
+            SettingCard {
+                title: "Smooth scrolling";
+                description: "Glide between notches instead of jumping";
+                OnOffSwitch {
+                    checked <=> Wheel.smooth;
+                    label: "Smooth scrolling";
+                    toggled(on) => { Wheel.smooth-toggled(on); }
+                }
+            }
+            SettingCard {
+                nested: true;
+                inset: 16px;
+                title: "Smoothness";
+                description: "Steps per notch; more is smoother";
+                SpinBox {
+                    width: 120px;
+                    minimum: 4;
+                    maximum: 16;
+                    enabled: Wheel.smooth;
+                    value <=> Wheel.frames;
+                    accessible-label: "Smoothness";
+                    edited(value) => { Wheel.frames-edited(value); }
+                }
+            }
+        }
+    }
+
+    if Wheel.show-linear: VerticalLayout {
+        spacing: 4px;
+        Rectangle { height: 16px; }
+        SectionTitle { text: "Linear scrolling"; }
+        Rectangle { height: 2px; }
+        SettingCard {
+            title: "Linear scrolling";
+            description: "Every notch moves the same distance, however fast you turn";
+            OnOffSwitch {
+                checked <=> Wheel.linear;
+                label: "Linear scrolling";
+                toggled(on) => { Wheel.linear-toggled(on); }
+            }
+        }
+    }
+
+    Rectangle { height: 16px; }
+    SectionTitle { text: "Apps left alone"; }
+    Text {
+        text: "Scrolling in these apps is never changed.";
+        font-size: 12px;
+        color: Tone.secondary-text;
+    }
+    Rectangle { height: 2px; }
+    HorizontalLayout {
+        spacing: 8px;
+        LineEdit {
+            placeholder-text: "Program name, like game.exe";
+            accessible-label: "Add an app";
+            text <=> Wheel.new-app;
+            horizontal-stretch: 1;
+            accepted(text) => { Wheel.exclude(text); }
+        }
+        Button {
+            text: "Add";
+            enabled: Wheel.new-app != "";
+            clicked => { Wheel.exclude(Wheel.new-app); }
+        }
+        Button {
+            text: "Browse\u{2026}";
+            accessible-label: "Browse for an app";
+            clicked => { Wheel.browse(); }
+        }
+    }
+    if Wheel.app-error != "": Text {
+        text: Wheel.app-error;
+        font-size: 12px;
+        color: Tone.caution;
+    }
+    if Wheel.excluded.length > 0: CardGroup {
+        for app in Wheel.excluded: SettingCard {
+            nested: true;
+            inset: 16px;
+            title: app;
+            Button {
+                text: "Remove";
+                accessible-label: "Remove " + app;
+                clicked => { Wheel.unexclude(app); }
+            }
+        }
+    }
+
+    Rectangle { height: 16px; }
+    SectionTitle { text: "Touchpad"; }
+    Rectangle { height: 2px; }
+    CardGroup {
+        SettingCard {
+            icon: "\u{EFA5}";
+            title: "Touchpad scrolling direction";
+            description: !Wheel.has-touchpad ? "No precision touchpad found" : Wheel.touchpad-reversed ? "Reversed" : "Standard";
+            Button {
+                text: "Flip";
+                enabled: Wheel.has-touchpad;
+                accessible-label: "Flip touchpad scrolling direction";
+                clicked => { Wheel.flip-touchpad(); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Touchpad settings";
+            description: "Gestures, speed and more in Windows Settings";
+            Button {
+                text: "Open";
+                accessible-label: "Open touchpad settings";
+                clicked => { Wheel.touchpad-settings(); }
+            }
+        }
+    }
+}

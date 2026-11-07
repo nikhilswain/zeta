@@ -16,6 +16,9 @@ use zeta_ui::pages::clean_url::{
 };
 use zeta_ui::pages::clipboard::{ClipboardAction, Thumbnail, dib_thumbnail};
 use zeta_ui::pages::keep_awake::{KeepAwakeChange, KeepAwakeView, remaining_text};
+use zeta_ui::pages::scrolling::{
+    ScrollChange, ScrollView, add_excluded, join_excluded, parse_excluded, scroll_sections,
+};
 use zeta_ui::pages::window_layout::{WindowLayoutChange, WindowLayoutView, shortcut_rows};
 use zeta_ui::slint;
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
@@ -267,6 +270,69 @@ impl UiHost {
             refresh(&ui, &runtime.borrow());
         });
 
+        let (weak, runtime, tray) = (Rc::downgrade(&ui), self.runtime.clone(), self.tray.clone());
+        ui.on_scroll(move |change| {
+            let Some(ui) = weak.upgrade() else { return };
+            match change {
+                ScrollChange::On(on) => {
+                    let mut runtime = runtime.borrow_mut();
+                    runtime.update(|s| s.scroll.enabled = on);
+                    runtime.sync_tray(&mut tray.borrow_mut());
+                }
+                ScrollChange::InvertVertical(on) => runtime
+                    .borrow_mut()
+                    .update(|s| s.scroll.invert_vertical = on),
+                ScrollChange::InvertHorizontal(on) => runtime
+                    .borrow_mut()
+                    .update(|s| s.scroll.invert_horizontal = on),
+                ScrollChange::Modifier(key) => runtime
+                    .borrow_mut()
+                    .update(|s| s.scroll.horizontal_modifier = key),
+                ScrollChange::Smooth(on) => runtime.borrow_mut().update(|s| s.scroll.smooth = on),
+                ScrollChange::Frames(frames) => runtime
+                    .borrow_mut()
+                    .update(|s| s.scroll.frames_per_notch = frames),
+                ScrollChange::Linear(on) => runtime.borrow_mut().update(|s| s.scroll.linear = on),
+                ScrollChange::Exclude(entry) => {
+                    let message = exclude_app(&mut runtime.borrow_mut(), &entry);
+                    ui.set_app_error(message);
+                }
+                ScrollChange::Unexclude(app) => {
+                    let mut list = parse_excluded(&runtime.borrow().settings().scroll.excluded);
+                    list.retain(|seen| !seen.eq_ignore_ascii_case(&app));
+                    runtime
+                        .borrow_mut()
+                        .update(|s| s.scroll.excluded = join_excluded(&list));
+                }
+                ScrollChange::BrowseForApp => {
+                    let owner = hwnd_of(ui.window()).map_or(0, |hwnd| hwnd.0 as isize);
+                    let send = ui.exclude_sender();
+                    // The dialog runs its own modal loop; keep it off the UI thread.
+                    std::thread::spawn(move || {
+                        if let Some(path) =
+                            fluent::pick_program(owner, "Choose an app to leave alone")
+                        {
+                            send(path.display().to_string());
+                        }
+                    });
+                }
+                ScrollChange::FlipTouchpad => {
+                    if let Some(direction) = zeta_win::touchpad_scroll_direction()
+                        && let Err(err) =
+                            zeta_win::set_touchpad_scroll_direction(1 - direction.min(1))
+                    {
+                        elog!("touchpad direction: {err}");
+                    }
+                }
+                ScrollChange::OpenTouchpadSettings => {
+                    if let Err(err) = fluent::open_uri("ms-settings:devices-touchpad") {
+                        elog!("cannot open touchpad settings: {err}");
+                    }
+                }
+            }
+            refresh(&ui, &runtime.borrow());
+        });
+
         // Changes made elsewhere (tray menu, hotkeys) show up while the window is open.
         // Subscribers run inside a runtime borrow, so the refresh waits a turn.
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
@@ -296,10 +362,61 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_keep_awake(&keep_awake_view(runtime));
     ui.set_window_layout(&window_layout_view(runtime));
     ui.set_clean_url(&clean_url_view(runtime));
+    ui.set_scroll(&scroll_view(runtime));
     let images = runtime.clipboard_images_dir();
     ui.set_clipboard(runtime.history(), unix_now(), &|meta| {
         thumbnail(&images, meta.hash, &meta.file)
     });
+}
+
+fn scroll_view(runtime: &Runtime) -> ScrollView {
+    let settings = runtime.settings();
+    let scroll = &settings.scroll;
+    let installed = StatusSource::installed(runtime);
+    let sections = scroll_sections(&installed);
+    let failure = sections.first().and_then(|_| {
+        [
+            Feature::ScrollInverter,
+            Feature::ScrollHorizontal,
+            Feature::SmoothScroll,
+            Feature::LinearScroll,
+        ]
+        .into_iter()
+        .find_map(|feature| match Runtime::status(runtime, feature) {
+            FeatureStatus::Failed(reason) => Some(reason),
+            _ => None,
+        })
+    });
+    ScrollView {
+        on: scroll.enabled,
+        status: match &failure {
+            Some(reason) => format!("Couldn't change the mouse wheel: {reason}"),
+            None => runtime.summary(PageId::Scrolling),
+        },
+        failed: failure.is_some(),
+        sections,
+        invert_vertical: scroll.invert_vertical,
+        invert_horizontal: scroll.invert_horizontal,
+        modifier: scroll.horizontal_modifier.clone(),
+        smooth: scroll.smooth,
+        frames: scroll.frames_per_notch,
+        linear: scroll.linear,
+        excluded: parse_excluded(&scroll.excluded),
+        touchpad_reversed: zeta_win::touchpad_scroll_direction().map(|direction| direction == 1),
+    }
+}
+
+/// Add a program to the scroll exclusions; returns the message for the add box.
+fn exclude_app(runtime: &mut Runtime, entry: &str) -> &'static str {
+    let mut list = parse_excluded(&runtime.settings().scroll.excluded);
+    if add_excluded(&mut list, entry) {
+        runtime.update(|s| s.scroll.excluded = join_excluded(&list));
+        ""
+    } else if add_excluded(&mut Vec::new(), entry) {
+        "That app is already in the list"
+    } else {
+        "Type a program name ending in .exe, like game.exe"
+    }
 }
 
 fn clean_url_view(runtime: &Runtime) -> CleanUrlView {
