@@ -332,8 +332,16 @@ fn read_virtual(data: &IDataObject) -> Option<Vec<VirtualFile>> {
             continue;
         }
         if let Some(mut bytes) = read_contents(data, contents, index as i32) {
-            if let Some(size) = size {
-                bytes.truncate(size as usize);
+            match size {
+                Some(size) => bytes.truncate(size as usize),
+                // A memory block can be larger than what it holds; a text
+                // shortcut must not end in padding.
+                None if name.to_ascii_lowercase().ends_with(".url") => {
+                    while bytes.last() == Some(&0) {
+                        bytes.pop();
+                    }
+                }
+                None => {}
             }
             files.push(VirtualFile { name, bytes });
         }
@@ -350,6 +358,9 @@ fn read_contents(data: &IDataObject, id: u16, index: i32) -> Option<Vec<u8>> {
             global_bytes(medium.u.hGlobal)
         } else if medium.tymed == TYMED_ISTREAM.0 as u32 {
             medium.u.pstm.as_ref().and_then(|stream| {
+                use windows::Win32::System::Com::STREAM_SEEK_SET;
+                // Some sources hand the stream over still at its end.
+                let _ = stream.Seek(0, STREAM_SEEK_SET, None);
                 let mut out = Vec::new();
                 let mut chunk = vec![0u8; 64 * 1024];
                 loop {

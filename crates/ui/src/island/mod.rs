@@ -196,6 +196,11 @@ impl IslandUi {
         self.window.set_music_on(true);
     }
 
+    /// The shaken-open shelf is only for dropping: no Links or Music tabs.
+    pub fn set_tabs_shown(&self, shown: bool) {
+        self.window.set_tabs(shown);
+    }
+
     pub fn tab(&self) -> music::Tab {
         music::Tab::from_index(self.window.get_tab())
     }
@@ -439,5 +444,13 @@ mod tests {
         assert_eq!(pressed.get(), Some(MediaButton::Next));
         ui.set_music(None);
         assert!(!component.get_music_on());
+    }
+
+    #[test]
+    fn the_shaken_shelf_has_no_tabs_to_switch_to() {
+        let ui = open_panel();
+        ui.set_tabs_shown(false);
+        click(&ui, 160.0, 33.0);
+        assert_eq!(ui.tab(), music::Tab::Shelf);
     }
 }

@@ -136,6 +136,10 @@ use windows::Media::Control::{
 struct Reader {
     manager: Option<Manager>,
     last: Option<NowPlaying>,
+    /// Polls spent on the current track's cover.
+    art_tries: u32,
+    /// Reads that failed in a row while a session existed.
+    errors: u32,
 }
 
 impl Reader {
@@ -147,12 +151,38 @@ impl Reader {
     }
 
     fn read(&mut self) -> Option<NowPlaying> {
-        let session = self.session()?;
-        let mut now = snapshot(&session).ok()?;
-        // Art is fetched once per track.
-        match &self.last {
-            Some(last) if last.same_track(&now) && last.art.is_some() => now.art = last.art.clone(),
-            _ => now.art = art(&session),
+        let Some(session) = self.session() else {
+            self.last = None;
+            return None;
+        };
+        let mut now = match snapshot(&session) {
+            Ok(now) => now,
+            // A getter failing once is noise: show what was there a moment ago.
+            Err(_) if self.errors < 3 => {
+                self.errors += 1;
+                return self.last.clone();
+            }
+            Err(_) => {
+                self.last = None;
+                return None;
+            }
+        };
+        self.errors = 0;
+        let same = self.last.as_ref().is_some_and(|last| last.same_track(&now));
+        if !same {
+            self.art_tries = 0;
+        }
+        now.art = self
+            .last
+            .as_ref()
+            .filter(|_| same)
+            .and_then(|last| last.art.clone());
+        if art_due(same, self.art_tries) {
+            self.art_tries += 1;
+            // The newest cover wins; a failed fetch keeps the one shown.
+            if let Some(cover) = art(&session) {
+                now.art = Some(cover);
+            }
         }
         self.last = Some(now.clone());
         Some(now)
@@ -171,6 +201,15 @@ impl Reader {
             eprintln!("media: {command:?} failed: {err}");
         }
     }
+}
+
+/// Polls spent fetching a track's cover: apps often publish it a moment
+/// after the title, and some never do.
+const ART_TRIES: u32 = 5;
+
+/// Fetch the cover on this poll? `tries`: polls already spent on this track.
+fn art_due(same_track: bool, tries: u32) -> bool {
+    !same_track || tries < ART_TRIES
 }
 
 /// 100 ns ticks to milliseconds.
@@ -252,6 +291,21 @@ pub fn probe() -> Option<NowPlaying> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cover_is_fetched_for_a_new_track_then_left_alone() {
+        assert!(art_due(false, 7), "a new track always asks");
+        for tries in 0..ART_TRIES {
+            assert!(
+                art_due(true, tries),
+                "covers can arrive late: keep asking a while"
+            );
+        }
+        assert!(
+            !art_due(true, ART_TRIES),
+            "a track without a cover stops asking"
+        );
+    }
 
     #[test]
     fn app_ids_read_as_app_names() {

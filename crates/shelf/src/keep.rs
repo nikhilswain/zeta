@@ -27,14 +27,15 @@ pub fn safe_name(name: &str) -> String {
     if name.is_empty() {
         return "Dropped item".into();
     }
-    let stem = split_ext(&name).0.to_ascii_uppercase();
-    let reserved = ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str())
-        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.len() == 4
-            && stem.as_bytes()[3].is_ascii_digit());
+    // Windows reads a device name from the part before the first dot.
+    let first = name.find('.').unwrap_or(name.len());
+    let device = name[..first].trim_end().to_ascii_uppercase();
+    let reserved = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&device.as_str())
+        || ((device.starts_with("COM") || device.starts_with("LPT"))
+            && device.len() == 4
+            && device.as_bytes()[3].is_ascii_digit());
     if reserved {
-        let (stem, ext) = split_ext(&name);
-        name = format!("{stem} item{ext}");
+        name = format!("{} item{}", &name[..first], &name[first..]);
     }
     name
 }
@@ -93,6 +94,8 @@ pub fn link_file(url: &str, title: Option<&str>) -> (String, Vec<u8>) {
         .filter(|title| !title.is_empty())
         .map_or_else(host, str::to_string);
     let name = format!("{}.url", safe_name(&label));
+    // One line, whatever the source sent: control characters are dropped.
+    let url: String = url.chars().filter(|c| !c.is_control()).collect();
     let body = format!("[InternetShortcut]\r\nURL={url}\r\n");
     (name, body.into_bytes())
 }
@@ -110,6 +113,27 @@ pub fn text_file(text: &str) -> (String, Vec<u8>) {
         safe_name(&words)
     };
     (format!("{stem}.txt"), text.as_bytes().to_vec())
+}
+
+/// Only web addresses become link shortcuts.
+pub fn is_web_link(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://")
+}
+
+/// Files in `dir` that no shelf item uses any more.
+pub fn strays(dir: &Path, used: &[PathBuf]) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let lower = |p: &Path| p.to_string_lossy().replace('/', "\\").to_lowercase();
+    let used: Vec<String> = used.iter().map(|p| lower(p)).collect();
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
+        .map(|entry| entry.path())
+        .filter(|path| !used.contains(&lower(path)))
+        .collect()
 }
 
 /// The shelf made this file itself, so removing the item may delete it.
@@ -171,5 +195,36 @@ mod tests {
             "  Meet at the north gate at nine, bring the keys\nthanks"
         );
         assert_eq!(text_file("   ").0, "Text.txt");
+    }
+
+    #[test]
+    fn device_names_are_caught_before_the_first_dot() {
+        assert_eq!(safe_name("NUL.tar.gz"), "NUL item.tar.gz");
+        assert_eq!(safe_name("con.x.y"), "con item.x.y");
+        assert_eq!(safe_name("CONIN$"), "CONIN$ item");
+        assert_eq!(safe_name("console.log"), "console.log");
+    }
+
+    #[test]
+    fn a_link_shortcut_holds_one_clean_web_address() {
+        let (_, body) = link_file("https://a.com/x\r\nIconFile=evil", None);
+        assert_eq!(
+            String::from_utf8(body).unwrap(),
+            "[InternetShortcut]\r\nURL=https://a.com/xIconFile=evil\r\n"
+        );
+        assert!(is_web_link("https://a.com"));
+        assert!(!is_web_link("file:///C:/x"));
+        assert!(!is_web_link("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn strays_are_kept_files_no_item_points_at() {
+        let dir = std::env::temp_dir().join(format!("zeta-strays-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let a = keep(&dir, "a.txt", b"a").unwrap();
+        let b = keep(&dir, "b.txt", b"b").unwrap();
+        assert_eq!(strays(&dir, std::slice::from_ref(&a)), vec![b]);
+        assert!(strays(&dir.join("missing"), &[]).is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

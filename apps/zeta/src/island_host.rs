@@ -151,8 +151,13 @@ impl IslandHost {
             }
             let watching = inner.extras.media.borrow().is_some();
             match (wants_top, watching) {
-                (true, false) => *inner.extras.media.borrow_mut() = Some(Media::start()),
+                (true, false) => {
+                    // A new watcher counts its changes from zero again.
+                    inner.music_seen = 0;
+                    *inner.extras.media.borrow_mut() = Some(Media::start());
+                }
                 (false, true) => {
+                    inner.music_seen = 0;
                     *inner.extras.media.borrow_mut() = None;
                     inner.music = None;
                     inner.music_gen += 1;
@@ -499,6 +504,15 @@ impl Inner {
             self.runtime
                 .borrow_mut()
                 .shelf_edit(|shelf| shelf.prune(|path| !zeta_shelf::is_gone(path)) > 0);
+            // Saved drops whose item left the shelf (removed past its limit,
+            // or the shelf was edited elsewhere) are deleted.
+            let runtime = self.runtime.borrow();
+            if let Some(shelf) = runtime.shelf() {
+                let used: Vec<PathBuf> = shelf.items.iter().map(|item| item.path.clone()).collect();
+                for stray in zeta_shelf::keep::strays(&kept_dir(&runtime), &used) {
+                    let _ = std::fs::remove_file(stray);
+                }
+            }
         }
         let (items, hide_fullscreen, shake_on, links_ready) = {
             let runtime = self.runtime.borrow();
@@ -627,6 +641,7 @@ impl Inner {
         };
         // The shaken shelf is for dropping: it always opens on the shelf.
         popup.ui.set_tab(Tab::Shelf);
+        popup.ui.set_tabs_shown(false);
         let Some(monitor) = os::monitor_at(cursor.0, cursor.1) else {
             return;
         };
@@ -736,7 +751,8 @@ fn store(dir: &std::path::Path, what: Dropped) -> Vec<PathBuf> {
     let made: Vec<(String, Vec<u8>)> = match what {
         Dropped::Files(paths) => return paths,
         Dropped::Virtual(files) => files.into_iter().map(|f| (f.name, f.bytes)).collect(),
-        Dropped::Link(url) => vec![keep::link_file(&url, None)],
+        Dropped::Link(url) if keep::is_web_link(&url) => vec![keep::link_file(&url, None)],
+        Dropped::Link(text) => vec![keep::text_file(&text)],
         Dropped::Text(text) => vec![keep::text_file(&text)],
     };
     made.into_iter()
