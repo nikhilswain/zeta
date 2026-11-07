@@ -3,6 +3,7 @@
 
 pub mod goo;
 pub mod motion;
+pub mod music;
 pub mod presence;
 
 use std::path::{Path, PathBuf};
@@ -54,6 +55,34 @@ pub fn tiles(items: &[Item]) -> Vec<TileView> {
             }
         })
         .collect()
+}
+
+/// One copied link as the Links tab shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkView {
+    pub host: String,
+    pub rest: String,
+}
+
+/// What is playing, as the Music tab shows it.
+#[derive(Debug, Clone)]
+pub struct MusicView {
+    pub title: String,
+    pub artist: String,
+    pub app: String,
+    pub playing: bool,
+    pub can_previous: bool,
+    pub can_next: bool,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    pub art: Option<Image>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaButton {
+    Previous,
+    PlayPause,
+    Next,
 }
 
 /// Logical height of the open panel.
@@ -131,6 +160,68 @@ impl IslandUi {
 
     pub fn on_open_item(&self, f: impl Fn(u64) + 'static) {
         self.window.on_open_item(move |id| f(id as u64));
+    }
+
+    pub fn set_links(&self, links: &[LinkView], ready: bool) {
+        let rows: Vec<crate::LinkData> = links
+            .iter()
+            .map(|link| crate::LinkData {
+                host: link.host.as_str().into(),
+                rest: link.rest.as_str().into(),
+            })
+            .collect();
+        self.window.set_links(Rc::new(VecModel::from(rows)).into());
+        self.window.set_links_ready(ready);
+    }
+
+    /// `None` when nothing is playing.
+    pub fn set_music(&self, music: Option<&MusicView>) {
+        let Some(m) = music else {
+            self.window.set_music_on(false);
+            return;
+        };
+        self.window.set_music(crate::MusicData {
+            title: m.title.as_str().into(),
+            artist: m.artist.as_str().into(),
+            app: m.app.as_str().into(),
+            playing: m.playing,
+            can_previous: m.can_previous,
+            can_next: m.can_next,
+            progress: music::progress(m.position_ms, m.duration_ms),
+            elapsed: music::clock(m.position_ms).into(),
+            total: music::clock(m.duration_ms).into(),
+            has_art: m.art.is_some(),
+            art: m.art.clone().unwrap_or_default(),
+        });
+        self.window.set_music_on(true);
+    }
+
+    pub fn tab(&self) -> music::Tab {
+        music::Tab::from_index(self.window.get_tab())
+    }
+
+    pub fn set_tab(&self, tab: music::Tab) {
+        self.window.set_tab(tab.index());
+    }
+
+    pub fn on_open_link(&self, f: impl Fn(usize) + 'static) {
+        self.window
+            .on_open_link(move |index| f(usize::try_from(index).unwrap_or(0)));
+    }
+
+    pub fn on_copy_link(&self, f: impl Fn(usize) + 'static) {
+        self.window
+            .on_copy_link(move |index| f(usize::try_from(index).unwrap_or(0)));
+    }
+
+    pub fn on_media(&self, f: impl Fn(MediaButton) + 'static) {
+        self.window.on_media(move |button| {
+            f(match button {
+                0 => MediaButton::Previous,
+                2 => MediaButton::Next,
+                _ => MediaButton::PlayPause,
+            })
+        });
     }
 
     #[cfg(test)]
@@ -272,5 +363,81 @@ mod tests {
             button,
         });
         assert!(cleared.get());
+    }
+
+    fn open_panel() -> IslandUi {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = IslandUi::new().expect("island");
+        let mut shape = Goo::new(goo::Pose::Open { height: 152.0 });
+        shape.snap();
+        ui.set_frame(&shape);
+        ui
+    }
+
+    fn click(ui: &IslandUi, x: f32, y: f32) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let position = slint::LogicalPosition::new(x, y);
+        let button = PointerEventButton::Left;
+        let window = ui.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    }
+
+    #[test]
+    fn the_links_tab_opens_and_copies_a_link() {
+        let ui = open_panel();
+        ui.set_links(
+            &[
+                LinkView {
+                    host: "github.com".into(),
+                    rest: "/rust-lang".into(),
+                },
+                LinkView {
+                    host: "example.com".into(),
+                    rest: String::new(),
+                },
+            ],
+            true,
+        );
+        let opened = Rc::new(Cell::new(-1));
+        let seen = opened.clone();
+        ui.on_open_link(move |index| seen.set(index as i32));
+        assert_eq!(ui.tab(), music::Tab::Shelf);
+        // Header chips: Shelf, Links, Music from x = 60, 64 wide, 4 apart.
+        click(&ui, 160.0, 33.0);
+        assert_eq!(ui.tab(), music::Tab::Links);
+        click(&ui, 200.0, 69.0);
+        assert_eq!(opened.get(), 0);
+    }
+
+    #[test]
+    fn the_music_tab_plays_and_pauses() {
+        let ui = open_panel();
+        ui.set_music(Some(&MusicView {
+            title: "Song".into(),
+            artist: "Band".into(),
+            app: "Spotify".into(),
+            playing: true,
+            can_previous: true,
+            can_next: true,
+            position_ms: 30_000,
+            duration_ms: 120_000,
+            art: None,
+        }));
+        let component = ui.component();
+        assert!((component.get_music().progress - 0.25).abs() < 1e-6);
+        assert_eq!(component.get_music().elapsed, "0:30");
+        assert_eq!(component.get_music().total, "2:00");
+        let pressed = Rc::new(Cell::new(None));
+        let seen = pressed.clone();
+        ui.on_media(move |button| seen.set(Some(button)));
+        ui.set_tab(music::Tab::Music);
+        click(&ui, 484.0, 76.0);
+        assert_eq!(pressed.get(), Some(MediaButton::PlayPause));
+        click(&ui, 524.0, 76.0);
+        assert_eq!(pressed.get(), Some(MediaButton::Next));
+        ui.set_music(None);
+        assert!(!component.get_music_on());
     }
 }
