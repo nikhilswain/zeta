@@ -4,3 +4,8 @@
 slint::include_modules!();
 
 pub use slint;
+
+pub mod features;
+pub mod nav;
+pub mod notes;
+pub mod search;

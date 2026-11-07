@@ -10,9 +10,11 @@
 - 13:29 — The tray window now handles hotkeys, clipboard and timer messages in its own window proc and accepts a ShowSettings request (WM_COPYDATA), so it keeps working when Slint's event loop pumps the thread; new zeta-ui crate (Slint, fluent) and zeta --ui-probe to prove it. Left-click on the tray icon opens the panel; right-click keeps the menu.
 - 13:33 — New zeta_win::fluent: picks Mica (settings window) or Acrylic (flyout) only on Windows 11 22H2+ with transparency on and high contrast off, applies it through DWM, reads dark mode/transparency/high contrast/animation settings, finds the tray icon rectangle and keeps overlay window styles in place.
 - 13:36 — The tray host now runs inside the Slint event loop; all services (keep awake, layout, clipboard, URL cleaner, scrolling, hotkeys) live in one Runtime the settings UI will drive, with a per-feature status (On/Off/Removed/failure reason). An unreadable settings file no longer resets the running app to defaults; it keeps the last good copy.
+- 13:39 — New view models in zeta-ui for the settings window: sidebar groups and pages, breadcrumbs, the Features page rows (installed / available / coming later, with kept settings), settings search, and release notes parsed from release-notes.md.
 
 ## Verified
 
 - 13:18 — cargo xtask all passes (fmt, clippy -D warnings, tests, selftest, audit) after the rename.
 - 13:20 — cargo xtask all passes with the binutils PATH prefix; env.ps1 resolves dlltool from binutils-only.
 - 13:29 — zeta --ui-probe: hotkey and UI request both delivered under the Slint loop; cargo xtask all passes.
+- 13:39 — cargo xtask all passes after the Runtime and view-model tasks (fmt, clippy -D warnings, workspace tests, selftest, audit).
