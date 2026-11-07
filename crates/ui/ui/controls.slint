@@ -94,6 +94,8 @@ export component SettingCard inherits Rectangle {
     in property <string> description;
     in property <bool> highlighted;
     in property <bool> nested;
+    /// Left padding: nested rows line up under a parent card's title by default.
+    in property <length> inset: root.nested ? 56px : 16px;
     /// Description in the caution colour (a feature that failed to start).
     in property <bool> warning;
     /// Whole card is a link (to its page); controls inside still get their own clicks.
@@ -117,7 +119,7 @@ export component SettingCard inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: root.nested ? 56px : 16px;
+        padding-left: root.inset;
         padding-right: 16px;
         padding-top: 10px;
         padding-bottom: 10px;

@@ -8,12 +8,14 @@ use std::time::Duration;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use zeta_core::{Feature, FeatureGroup};
 
+use crate::features::{FeaturesTab, RowState, feature_rows};
 use crate::home::{HomeCard, version_text};
 use crate::nav::{self, Page, PageId};
 use crate::notes::{NOTES, parse_notes};
 use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
-    Crumb, Home, HomeCardData, Motion, Nav, NavEntry, ReleaseData, SearchRow, SettingsWindow,
+    Crumb, FeatureGroupData, FeatureRowData, Features, Home, HomeCardData, Motion, Nav, NavEntry,
+    ReleaseData, SearchRow, SettingsWindow,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -22,6 +24,8 @@ const HIGHLIGHT: Duration = Duration::from_millis(1500);
 #[derive(Default)]
 struct State {
     installed: Vec<Feature>,
+    settings_kept: Vec<Feature>,
+    tab: Option<FeaturesTab>,
     index: Vec<SearchEntry>,
     hits: Vec<SearchHit>,
     on_navigate: Option<Rc<dyn Fn(Page)>>,
@@ -128,6 +132,21 @@ impl SettingsUi {
                 .collect(),
         ));
 
+        window.global::<Features>().on_select_tab({
+            let (weak, state) = (window.as_weak(), state.clone());
+            move |tab| {
+                state.borrow_mut().tab = Some(match tab {
+                    1 => FeaturesTab::Installed,
+                    2 => FeaturesTab::Available,
+                    3 => FeaturesTab::ComingLater,
+                    _ => FeaturesTab::All,
+                });
+                if let Some(window) = weak.upgrade() {
+                    refresh_features(&window, &state.borrow());
+                }
+            }
+        });
+
         let ui = Self { window, state };
         ui.set_installed(&[]);
         ui.set_page(Page::Home);
@@ -145,6 +164,7 @@ impl SettingsUi {
 
     pub fn set_installed(&self, installed: &[Feature]) {
         self.state.borrow_mut().installed = installed.to_vec();
+        refresh_features(&self.window, &self.state.borrow());
         self.window
             .global::<Nav>()
             .set_entries(model(sidebar_entries(installed)));
@@ -174,6 +194,23 @@ impl SettingsUi {
             })
             .collect();
         self.window.global::<Home>().set_cards(model(rows));
+    }
+
+    /// Removed features whose settings are still stored (shown on the Features page).
+    pub fn set_settings_kept(&self, kept: &[Feature]) {
+        self.state.borrow_mut().settings_kept = kept.to_vec();
+        refresh_features(&self.window, &self.state.borrow());
+    }
+
+    /// Install (`true`) or Remove (`false`) was pressed on the Features page.
+    pub fn on_set_installed(&self, f: impl Fn(Feature, bool) + 'static) {
+        self.window
+            .global::<Features>()
+            .on_set_installed(move |id, install| {
+                if let Some(feature) = Feature::from_id(&id) {
+                    f(feature, install);
+                }
+            });
     }
 
     /// A switch on a Home card was flipped.
@@ -216,6 +253,40 @@ impl SettingsUi {
     fn set_page(&self, page: Page) {
         apply_page(&self.window, page);
     }
+}
+
+fn refresh_features(window: &SettingsWindow, state: &State) {
+    let tab = state.tab.unwrap_or(FeaturesTab::All);
+    let groups = feature_rows(&state.installed, &state.settings_kept, tab)
+        .into_iter()
+        .map(|(group, rows)| FeatureGroupData {
+            title: nav::sidebar_title(group).into(),
+            rows: model(
+                rows.into_iter()
+                    .map(|row| FeatureRowData {
+                        id: row.feature.id().into(),
+                        title: row.title.into(),
+                        blurb: row.blurb.into(),
+                        state: match row.state {
+                            RowState::Installed => 0,
+                            RowState::Available => 1,
+                            RowState::ComingLater => 2,
+                        },
+                        kept: row.settings_kept,
+                    })
+                    .collect(),
+            ),
+        })
+        .collect();
+    let features = window.global::<Features>();
+    features.set_tab(match tab {
+        FeaturesTab::All => 0,
+        FeaturesTab::Installed => 1,
+        FeaturesTab::Available => 2,
+        FeaturesTab::ComingLater => 3,
+    });
+    features.set_installed_count(state.installed.len() as i32);
+    features.set_groups(model(groups));
 }
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
@@ -354,5 +425,38 @@ mod tests {
         let nav = ui.window.global::<Nav>();
         nav.invoke_search("smo".into());
         assert_eq!(nav.get_results().row_count(), 0);
+    }
+
+    #[test]
+    fn installed_tab_lists_only_installed_rows() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = SettingsUi::new().expect("window");
+        ui.set_installed(&[Feature::KeepAwake]);
+        let features = ui.window.global::<Features>();
+        features.invoke_select_tab(1);
+        assert_eq!(features.get_installed_count(), 1);
+        let ids: Vec<String> = features
+            .get_groups()
+            .iter()
+            .flat_map(|group| group.rows.iter().collect::<Vec<_>>())
+            .map(|row| row.id.to_string())
+            .collect();
+        assert_eq!(ids, ["keepAwake"]);
+    }
+
+    #[test]
+    fn kept_settings_show_on_available_rows() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = SettingsUi::new().expect("window");
+        ui.set_settings_kept(&[Feature::SmoothScroll]);
+        let features = ui.window.global::<Features>();
+        features.invoke_select_tab(2);
+        let row = features
+            .get_groups()
+            .iter()
+            .flat_map(|group| group.rows.iter().collect::<Vec<_>>())
+            .find(|row| row.id == "smoothScroll")
+            .expect("smooth scrolling is available");
+        assert!(row.kept);
     }
 }

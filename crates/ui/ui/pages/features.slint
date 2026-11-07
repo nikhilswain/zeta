@@ -1,0 +1,156 @@
+// Features: install and remove, grouped, with what is coming later.
+
+import { Button, Palette } from "std-widgets.slint";
+import { SettingCard, CardGroup, Tone, Motion } from "../controls.slint";
+
+export struct FeatureRowData {
+    id: string,
+    title: string,
+    blurb: string,
+    /// 0 installed, 1 available, 2 coming later.
+    state: int,
+    kept: bool,
+}
+
+export struct FeatureGroupData {
+    title: string,
+    rows: [FeatureRowData],
+}
+
+export global Features {
+    in-out property <int> tab;
+    in property <int> installed-count;
+    in property <[FeatureGroupData]> groups;
+    callback select-tab(int);
+    callback set-installed(string, bool);
+}
+
+component Tab inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked;
+
+    height: 36px;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.label;
+            font-size: 14px;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            color: root.selected || touch.has-hover ? Palette.foreground : Tone.secondary-text;
+        }
+    }
+    if root.selected: Rectangle {
+        y: parent.height - 3px;
+        x: (parent.width - self.width) / 2;
+        width: 16px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Palette.accent-background;
+    }
+}
+
+component StatePill inherits Rectangle {
+    in property <string> text;
+    height: 22px;
+    border-radius: 11px;
+    background: Tone.subtle-selected;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.text;
+            font-size: 12px;
+            vertical-alignment: center;
+            color: Tone.secondary-text;
+        }
+    }
+}
+
+export component FeaturesPage inherits VerticalLayout {
+    spacing: 4px;
+
+    Text {
+        text: "Install only what you use. Removing a feature stops it completely and keeps its settings for next time.";
+        wrap: word-wrap;
+        color: Tone.secondary-text;
+    }
+    Rectangle { height: 8px; }
+
+    HorizontalLayout {
+        alignment: start;
+        accessible-role: tab-list;
+        Tab {
+            label: "All";
+            selected: Features.tab == 0;
+            clicked => { Features.select-tab(0); }
+        }
+        Tab {
+            label: "Installed (" + Features.installed-count + ")";
+            selected: Features.tab == 1;
+            clicked => { Features.select-tab(1); }
+        }
+        Tab {
+            label: "Available";
+            selected: Features.tab == 2;
+            clicked => { Features.select-tab(2); }
+        }
+        Tab {
+            label: "Coming later";
+            selected: Features.tab == 3;
+            clicked => { Features.select-tab(3); }
+        }
+    }
+
+    if Features.groups.length == 0: Text {
+        text: Features.tab == 2 ? "Everything that is ready is installed." : "Nothing here yet.";
+        color: Tone.secondary-text;
+    }
+
+    for group in Features.groups: VerticalLayout {
+        spacing: 4px;
+        Rectangle { height: 16px; }
+        Text {
+            text: group.title;
+            font-size: 14px;
+            font-weight: 600;
+            color: Palette.foreground;
+        }
+        Rectangle { height: 2px; }
+        CardGroup {
+            for row in group.rows: SettingCard {
+                nested: true;
+                inset: 16px;
+                title: row.title;
+                description: row.kept ? "Removed · your settings are kept" : row.blurb;
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: end;
+                    if row.state == 0: StatePill { text: "Installed"; }
+                    if row.state == 0: Button {
+                        text: "Remove";
+                        accessible-label: "Remove " + row.title;
+                        clicked => { Features.set-installed(row.id, false); }
+                    }
+                    if row.state == 1: Button {
+                        text: "Install";
+                        primary: true;
+                        accessible-label: "Install " + row.title;
+                        clicked => { Features.set-installed(row.id, true); }
+                    }
+                    if row.state == 2: StatePill { text: "Coming later"; }
+                }
+            }
+        }
+    }
+}

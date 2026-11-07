@@ -107,6 +107,22 @@ impl UiHost {
             }
         });
 
+        let (weak, runtime, tray) = (Rc::downgrade(&ui), self.runtime.clone(), self.tray.clone());
+        ui.on_set_installed(move |feature, install| {
+            let status = {
+                let mut runtime = runtime.borrow_mut();
+                let status = runtime.set_feature_installed(feature, install);
+                runtime.sync_tray(&mut tray.borrow_mut());
+                status
+            };
+            if let FeatureStatus::Failed(reason) = &status {
+                elog!("{} failed to start: {reason}", feature.id());
+            }
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &runtime.borrow());
+            }
+        });
+
         // Changes made elsewhere (tray menu, hotkeys) show up while the window is open.
         // Subscribers run inside a runtime borrow, so the refresh waits a turn.
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
@@ -126,6 +142,7 @@ impl UiHost {
 
 fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_installed(&runtime.installed());
+    ui.set_settings_kept(&runtime.settings_kept());
     ui.set_home(&home_cards(runtime));
 }
 

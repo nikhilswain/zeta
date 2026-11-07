@@ -197,6 +197,36 @@ impl<S: Services> Runtime<S> {
         self.change_availability(feature, false);
     }
 
+    /// The Features page's Install / Remove buttons.
+    pub fn set_feature_installed(&mut self, feature: Feature, install: bool) -> FeatureStatus {
+        self.change_availability(feature, install)
+    }
+
+    /// Removed features whose settings differ from the defaults; Install brings
+    /// them back as they were.
+    pub fn settings_kept(&self) -> Vec<Feature> {
+        let s = &self.settings;
+        let defaults = Settings::default();
+        IMPLEMENTED_FEATURES
+            .iter()
+            .copied()
+            .filter(|f| !s.is_installed(*f))
+            .filter(|f| match f {
+                Feature::KeepAwake => s.keep_awake != defaults.keep_awake,
+                Feature::WindowLayout => s.window_layout != defaults.window_layout,
+                Feature::UrlCleaner => s.url_cleaner != defaults.url_cleaner,
+                Feature::ClipboardHistory => self.history_path().exists(),
+                Feature::ScrollInverter => s.scroll.invert_vertical || s.scroll.invert_horizontal,
+                Feature::ScrollHorizontal => {
+                    s.scroll.horizontal_modifier != defaults.scroll.horizontal_modifier
+                }
+                Feature::SmoothScroll => s.scroll.smooth,
+                Feature::LinearScroll => s.scroll.linear,
+                _ => false,
+            })
+            .collect()
+    }
+
     pub fn update(&mut self, edit: impl FnOnce(&mut Settings)) {
         edit(&mut self.settings);
         self.persist();
@@ -590,5 +620,33 @@ mod tests {
         );
         assert!(state.borrow().awake);
         assert!(store.load().settings.is_enabled(Feature::KeepAwake));
+    }
+
+    #[test]
+    fn remove_then_install_restores_status() {
+        let store = sandbox("features-page");
+        let mut settings = Settings::default();
+        settings.scroll.enabled = true;
+        settings.scroll.smooth = true;
+        let mut availability = zeta_core::Availability::new();
+        availability.install(Feature::SmoothScroll);
+        availability.install(Feature::KeepAwake);
+        settings.set_availability(&availability);
+        store.save(&settings).unwrap();
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(store, &state);
+
+        assert_eq!(
+            runtime.set_feature_installed(Feature::SmoothScroll, false),
+            FeatureStatus::Removed
+        );
+        assert!(runtime.settings_kept().contains(&Feature::SmoothScroll));
+        assert!(!runtime.settings_kept().contains(&Feature::KeepAwake));
+
+        assert_eq!(
+            runtime.set_feature_installed(Feature::SmoothScroll, true),
+            FeatureStatus::Running
+        );
+        assert!(!runtime.settings_kept().contains(&Feature::SmoothScroll));
     }
 }
