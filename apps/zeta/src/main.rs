@@ -27,6 +27,10 @@ macro_rules! elog {
         let _ = writeln!(std::io::stderr(), $($arg)*);
     }};
 }
+#[allow(dead_code)] // the panel tasks consume the rest of the API
+mod runtime;
+#[allow(dead_code)]
+mod status;
 
 const USAGE: &str = "\
 Zeta — Windows tray host (M0-W)
@@ -2031,7 +2035,29 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
     }
 }
 
+fn spawn_panel() {
+    match std::env::current_exe() {
+        Ok(exe) => {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            match std::process::Command::new(exe)
+                .arg("--ui")
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+            {
+                Ok(_) => out!("panel opened"),
+                Err(err) => elog!("cannot open the panel: {err}"),
+            }
+        }
+        Err(err) => elog!("cannot find our own executable: {err}"),
+    }
+}
+
 fn tray_main() -> i32 {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use zeta_ui::slint;
+
     if zeta_win::already_running() {
         elog!("another Zeta instance is already running; it holds the global hotkeys.");
         elog!("quit that one (tray menu → Quit, or Ctrl+C its console) and start again.");
@@ -2042,28 +2068,18 @@ fn tray_main() -> i32 {
     if let Some(root) = moved {
         out!("moved the old zed data folder to {}", root.display());
     }
-    let loaded = store.load();
-    let mut settings: Settings = loaded.settings;
-    for warning in &loaded.warnings {
-        elog!("settings: {warning}");
-    }
     out!("settings root: {}", store.root().display());
-    if loaded.source == LoadSource::Recovered {
-        elog!("settings were unreadable; running on defaults (file left untouched)");
-    }
 
-    let mut keep_awake = KeepAwake::new();
-    let keep_awake_installed = settings.is_installed(Feature::KeepAwake);
-    let clipboard_installed = settings.is_installed(Feature::ClipboardHistory);
-    let cleaner_installed = settings.is_installed(Feature::UrlCleaner);
-    let start_on = keep_awake_installed && settings.is_enabled(Feature::KeepAwake);
+    let initial = store.load().settings;
+    let keep_awake_installed = initial.is_installed(Feature::KeepAwake);
+    let cleaner_installed = initial.is_installed(Feature::UrlCleaner);
     let mut tray = match Tray::new_with_features(
         "Zeta - Ctrl+Alt+arrows place windows",
-        start_on,
+        keep_awake_installed && initial.is_enabled(Feature::KeepAwake),
         keep_awake_installed,
-        clipboard_installed,
+        initial.is_installed(Feature::ClipboardHistory),
         cleaner_installed,
-        cleaner_installed && settings.url_cleaner.auto_clean,
+        cleaner_installed && initial.url_cleaner.auto_clean,
     ) {
         Ok(tray) => tray,
         Err(err) => {
@@ -2071,218 +2087,54 @@ fn tray_main() -> i32 {
             return 1;
         }
     };
-    if start_on {
-        let mode = if settings.keep_awake.include_display {
-            AwakeMode::SystemAndDisplay
-        } else {
-            AwakeMode::System
-        };
-        if let Err(err) = keep_awake.acquire(mode) {
-            elog!("keep awake failed: {err}");
-        }
-    }
-
-    let mut clipboard = clipboard_installed.then(|| History::load(&clipboard_path()));
-    let mut layout = layout_service(&settings);
-    let mut hotkeys = zeta_win::hotkeys::Hotkeys::new();
-    configure_hotkeys(&mut hotkeys, &settings);
-    out!(
-        "hotkeys: {} of {} registered",
-        hotkeys.len(),
-        usize::from(settings.is_installed(Feature::WindowLayout)) * bindings::BINDINGS.len()
-            + usize::from(settings.is_installed(Feature::UrlCleaner))
-    );
-
-    let mut scroll: Option<zeta_win::ScrollHook> = None;
-    if scroll_service_requested(&settings) {
-        match zeta_win::ScrollHook::start(scroll_preferences(&settings)) {
-            Ok(hook) => {
-                out!("scroll hook: installed");
-                scroll = Some(hook);
-            }
-            Err(err) => elog!("scroll hook failed: {err}"),
-        }
-    }
+    // Slint's loop drops window-less thread messages, so chords bind to the tray window.
+    let hotkeys = zeta_win::hotkeys::Hotkeys::for_window(tray.hwnd());
+    let runtime = Rc::new(RefCell::new(runtime::Runtime::start(store, hotkeys)));
     // Settings changed in the panel reach this process within two seconds.
     tray.set_timer(2000);
-    if settings.is_installed(Feature::WindowLayout) && hotkeys.len() < bindings::BINDINGS.len() {
-        out!(
-            "  {} chord(s) are owned by another program; the rest work normally.",
-            bindings::BINDINGS.len() - hotkeys.len()
-        );
-    }
+
+    let window = match zeta_ui::SettingsWindow::new() {
+        Ok(window) => window,
+        Err(err) => {
+            elog!("slint failed: {err}");
+            return 1;
+        }
+    };
+    let tray = Rc::new(RefCell::new(tray));
+    let drain: Rc<dyn Fn()> = {
+        let (tray, runtime) = (tray.clone(), runtime.clone());
+        Rc::new(move || {
+            let events = tray.borrow_mut().take_events();
+            for event in events {
+                let quit = event == TrayEvent::Quit;
+                runtime
+                    .borrow_mut()
+                    .handle_tray(event, &mut tray.borrow_mut());
+                if quit {
+                    let _ = slint::quit_event_loop();
+                }
+            }
+        })
+    };
+    // The waker fires inside the tray's window proc; draining waits for the
+    // next loop turn so the tray is not re-entered mid-dispatch.
+    tray.borrow_mut().set_waker(Box::new(move || {
+        let drain = drain.clone();
+        slint::Timer::single_shot(Duration::ZERO, move || drain());
+    }));
+
     out!("tray ready.");
     out!("  icon:     notification area, bottom-right of the taskbar (under ^ if hidden)");
     out!("  menu:     right-click it for Keep awake / Clean clipboard link / Quit");
     out!("  test it:  focus any normal window, press Ctrl+Alt+Left, watch this console");
 
-    tray.run_with(|tray, event| match event {
-        TrayEvent::Hotkey(id) if id == CLEAN_CLIPBOARD_HOTKEY => {
-            if !settings.is_installed(Feature::UrlCleaner) {
-                return;
-            }
-            match clean_clipboard(&url_rules(&settings)) {
-                Some(removed) => out!("clipboard clean: removed {}", removed.join(", ")),
-                None => out!("clipboard clean: nothing to remove"),
-            }
-        }
-        TrayEvent::Hotkey(id) => {
-            let Some(layout) = layout.as_mut() else {
-                return;
-            };
-            let Some(action) = bindings::action_for(id) else {
-                return;
-            };
-            match layout.apply_foreground(action) {
-                Ok(Some(outcome)) => {
-                    out!("{:<18} -> {}", action.id(), fmt_rect(outcome.actual))
-                }
-                Ok(None) => out!(
-                    "{:<18} -> no eligible window (foreground must be visible, resizable, not Zeta)",
-                    action.id()
-                ),
-                Err(err) => elog!("{:<18} failed: {err}", action.id()),
-            }
-        }
-        TrayEvent::ToggleKeepAwake => {
-            if !settings.is_installed(Feature::KeepAwake) {
-                return;
-            }
-            let on = !keep_awake.is_active();
-            if on {
-                let mode = if settings.keep_awake.include_display {
-                    AwakeMode::SystemAndDisplay
-                } else {
-                    AwakeMode::System
-                };
-                if let Err(err) = keep_awake.acquire(mode) {
-                    elog!("keep awake failed: {err}");
-                }
-            } else if let Err(err) = keep_awake.release() {
-                elog!("keep awake release failed: {err}");
-            }
-            settings.set_enabled(Feature::KeepAwake, keep_awake.is_active());
-            tray.set_keep_awake(keep_awake.is_active());
-            if let Err(err) = store.save(&settings) {
-                elog!("settings save failed: {err}");
-            }
-            out!(
-                "keep awake: {}",
-                if keep_awake.is_active() { "on" } else { "off" }
-            );
-        }
-        TrayEvent::Clipboard => {
-            let cleaner_on =
-                settings.is_installed(Feature::UrlCleaner) && settings.url_cleaner.auto_clean;
-            if let Some(history) = clipboard.as_mut() {
-                let rules = url_rules(&settings);
-                if record_clipboard(history, cleaner_on, &rules).is_some() {
-                    out!("clipboard: {} entr(ies)", history.len());
-                }
-            } else if cleaner_on {
-                let _ = clean_clipboard(&url_rules(&settings));
-            }
-        }
-        TrayEvent::Tick => {
-            let fresh = store.load().settings;
-            if fresh == settings {
-                return;
-            }
-
-            let keep_awake_wanted =
-                fresh.is_installed(Feature::KeepAwake) && fresh.is_enabled(Feature::KeepAwake);
-            if keep_awake_wanted {
-                let mode = if fresh.keep_awake.include_display {
-                    AwakeMode::SystemAndDisplay
-                } else {
-                    AwakeMode::System
-                };
-                if let Err(err) = keep_awake.acquire(mode) {
-                    elog!("keep awake failed: {err}");
-                }
-            } else if let Err(err) = keep_awake.release() {
-                elog!("keep awake release failed: {err}");
-            }
-            tray.set_keep_awake(keep_awake.is_active());
-            tray.set_features(
-                fresh.is_installed(Feature::KeepAwake),
-                fresh.is_installed(Feature::ClipboardHistory),
-                fresh.is_installed(Feature::UrlCleaner),
-                fresh.is_installed(Feature::UrlCleaner) && fresh.url_cleaner.auto_clean,
-            );
-
-            match (
-                fresh.is_installed(Feature::ClipboardHistory),
-                clipboard.is_some(),
-            ) {
-                (true, false) => clipboard = Some(History::load(&clipboard_path())),
-                (false, true) => clipboard = None,
-                _ => {}
-            }
-            layout = layout_service(&fresh);
-            configure_hotkeys(&mut hotkeys, &fresh);
-
-            let preferences = scroll_preferences(&fresh);
-            match (scroll_service_requested(&fresh), scroll.is_some()) {
-                (true, false) => match zeta_win::ScrollHook::start(preferences) {
-                    Ok(hook) => {
-                        scroll = Some(hook);
-                        out!("scroll hook: installed");
-                    }
-                    Err(err) => elog!("scroll hook failed: {err}"),
-                },
-                (false, true) => {
-                    scroll = None;
-                    out!("scroll hook: removed");
-                }
-                (true, true) => {
-                    if let Some(hook) = &scroll {
-                        hook.update(preferences);
-                    }
-                    out!("scroll settings updated");
-                }
-                (false, false) => {}
-            }
-            settings = fresh;
-        }
-        TrayEvent::OpenPanel | TrayEvent::ShowSettings(_) | TrayEvent::LeftClick => {
-            if zeta_win::focus_panel() {
-                return;
-            }
-            match std::env::current_exe() {
-                Ok(exe) => {
-                    use std::os::windows::process::CommandExt;
-                    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                    match std::process::Command::new(exe)
-                        .arg("--ui")
-                        .creation_flags(CREATE_NO_WINDOW)
-                        .spawn()
-                    {
-                        Ok(_) => out!("panel opened"),
-                        Err(err) => elog!("cannot open the panel: {err}"),
-                    }
-                }
-                Err(err) => elog!("cannot find our own executable: {err}"),
-            }
-        }
-        TrayEvent::ShowClipboard => {
-            if let Some(history) = &clipboard {
-                let body = clipboard_summary(history);
-                zeta_win::show_text("Zeta — clipboard history", &body);
-            }
-        }
-        TrayEvent::CleanClipboard => {
-            if settings.is_installed(Feature::UrlCleaner) {
-                match clean_clipboard(&url_rules(&settings)) {
-                    Some(removed) => out!("clipboard clean: removed {}", removed.join(", ")),
-                    None => out!("clipboard clean: nothing to remove"),
-                }
-            }
-        }
-        TrayEvent::Quit | TrayEvent::RightClick => {}
-    });
-
-    let _ = keep_awake.release();
+    let _keep = window;
+    let result = slint::run_event_loop_until_quit();
+    runtime.borrow_mut().shutdown();
+    if let Err(err) = result {
+        elog!("event loop failed: {err}");
+        return 1;
+    }
     out!("bye");
     0
 }

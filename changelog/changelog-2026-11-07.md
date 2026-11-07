@@ -9,6 +9,7 @@
 - 13:22 — Core now carries a generated Windows support table (native/adapt/drop per feature, from tools/windows_scope.py) plus the list of implemented features; the Features page will read it.
 - 13:29 — The tray window now handles hotkeys, clipboard and timer messages in its own window proc and accepts a ShowSettings request (WM_COPYDATA), so it keeps working when Slint's event loop pumps the thread; new zeta-ui crate (Slint, fluent) and zeta --ui-probe to prove it. Left-click on the tray icon opens the panel; right-click keeps the menu.
 - 13:33 — New zeta_win::fluent: picks Mica (settings window) or Acrylic (flyout) only on Windows 11 22H2+ with transparency on and high contrast off, applies it through DWM, reads dark mode/transparency/high contrast/animation settings, finds the tray icon rectangle and keeps overlay window styles in place.
+- 13:36 — The tray host now runs inside the Slint event loop; all services (keep awake, layout, clipboard, URL cleaner, scrolling, hotkeys) live in one Runtime the settings UI will drive, with a per-feature status (On/Off/Removed/failure reason). An unreadable settings file no longer resets the running app to defaults; it keeps the last good copy.
 
 ## Verified
 

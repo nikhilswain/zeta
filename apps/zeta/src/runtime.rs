@@ -1,0 +1,594 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The services behind the tray, owned in one place so a UI can drive them.
+
+use std::path::PathBuf;
+
+use zeta_clipboard::History;
+use zeta_core::Feature;
+use zeta_settings::{IMPLEMENTED_FEATURES, LoadSource, Settings, Store};
+use zeta_win::{AwakeMode, KeepAwake, LayoutService, ScrollHook, Tray, TrayEvent};
+
+use crate::status::FeatureStatus;
+use crate::{
+    CLEAN_CLIPBOARD_HOTKEY, bindings, clean_clipboard, clipboard_summary, configure_hotkeys,
+    fmt_rect, layout_service, record_clipboard, scroll_preferences, scroll_service_requested,
+    spawn_panel, url_rules,
+};
+
+/// The operating-system side of the runtime, behind a trait so tests can fake it.
+pub trait Services {
+    fn scroll_start(&mut self, preferences: zeta_scroll::Preferences) -> Result<(), String>;
+    fn scroll_stop(&mut self);
+    fn scroll_running(&self) -> bool;
+    fn scroll_update(&mut self, preferences: zeta_scroll::Preferences);
+    fn configure_hotkeys(&mut self, settings: &Settings);
+    fn hotkey_count(&self) -> usize;
+    fn keep_awake_acquire(&mut self, mode: AwakeMode) -> Result<(), String>;
+    fn keep_awake_release(&mut self) -> Result<(), String>;
+    fn keep_awake_active(&self) -> bool;
+}
+
+pub struct RealServices {
+    keep_awake: KeepAwake,
+    scroll: Option<ScrollHook>,
+    hotkeys: zeta_win::hotkeys::Hotkeys,
+}
+
+impl RealServices {
+    pub fn new(hotkeys: zeta_win::hotkeys::Hotkeys) -> Self {
+        Self {
+            keep_awake: KeepAwake::new(),
+            scroll: None,
+            hotkeys,
+        }
+    }
+}
+
+impl Services for RealServices {
+    fn scroll_start(&mut self, preferences: zeta_scroll::Preferences) -> Result<(), String> {
+        let hook = ScrollHook::start(preferences).map_err(|err| err.to_string())?;
+        self.scroll = Some(hook);
+        Ok(())
+    }
+    fn scroll_stop(&mut self) {
+        self.scroll = None;
+    }
+    fn scroll_running(&self) -> bool {
+        self.scroll.is_some()
+    }
+    fn scroll_update(&mut self, preferences: zeta_scroll::Preferences) {
+        if let Some(hook) = &self.scroll {
+            hook.update(preferences);
+        }
+    }
+    fn configure_hotkeys(&mut self, settings: &Settings) {
+        configure_hotkeys(&mut self.hotkeys, settings);
+    }
+    fn hotkey_count(&self) -> usize {
+        self.hotkeys.len()
+    }
+    fn keep_awake_acquire(&mut self, mode: AwakeMode) -> Result<(), String> {
+        self.keep_awake.acquire(mode).map_err(|err| err.to_string())
+    }
+    fn keep_awake_release(&mut self) -> Result<(), String> {
+        self.keep_awake.release().map_err(|err| err.to_string())
+    }
+    fn keep_awake_active(&self) -> bool {
+        self.keep_awake.is_active()
+    }
+}
+
+pub struct Runtime<S: Services = RealServices> {
+    services: S,
+    store: Store,
+    settings: Settings,
+    history: Option<History>,
+    layout: Option<LayoutService>,
+    scroll_failure: Option<String>,
+    awake_failure: Option<String>,
+    corrupt_reported: bool,
+    tray_stale: bool,
+    subscribers: Vec<Box<dyn Fn()>>,
+}
+
+impl Runtime<RealServices> {
+    /// `hotkeys` must be bound to the tray window when Slint owns the loop.
+    pub fn start(store: Store, hotkeys: zeta_win::hotkeys::Hotkeys) -> Self {
+        Self::with_services(store, RealServices::new(hotkeys))
+    }
+}
+
+impl<S: Services> Runtime<S> {
+    pub fn with_services(store: Store, services: S) -> Self {
+        let loaded = store.load();
+        for warning in &loaded.warnings {
+            elog!("settings: {warning}");
+        }
+        if loaded.source == LoadSource::Recovered {
+            elog!("settings were unreadable; running on defaults (file left untouched)");
+        }
+        let mut runtime = Self {
+            services,
+            store,
+            settings: loaded.settings,
+            history: None,
+            layout: None,
+            scroll_failure: None,
+            awake_failure: None,
+            corrupt_reported: loaded.source == LoadSource::Recovered,
+            tray_stale: false,
+            subscribers: Vec::new(),
+        };
+        runtime.reconcile();
+        let layout = runtime.settings.is_installed(Feature::WindowLayout);
+        let expected = usize::from(layout) * bindings::BINDINGS.len()
+            + usize::from(runtime.settings.is_installed(Feature::UrlCleaner));
+        out!(
+            "hotkeys: {} of {} registered",
+            runtime.services.hotkey_count(),
+            expected
+        );
+        if layout && runtime.services.hotkey_count() < bindings::BINDINGS.len() {
+            out!(
+                "  {} chord(s) are owned by another program; the rest work normally.",
+                bindings::BINDINGS.len() - runtime.services.hotkey_count()
+            );
+        }
+        runtime
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn status(&self, feature: Feature) -> FeatureStatus {
+        if !IMPLEMENTED_FEATURES.contains(&feature) || !self.settings.is_installed(feature) {
+            return FeatureStatus::Removed;
+        }
+        let running = match feature {
+            Feature::KeepAwake => {
+                if let Some(reason) = &self.awake_failure {
+                    return FeatureStatus::Failed(reason.clone());
+                }
+                self.services.keep_awake_active()
+            }
+            Feature::ScrollInverter
+            | Feature::ScrollHorizontal
+            | Feature::SmoothScroll
+            | Feature::LinearScroll => {
+                if let Some(reason) = &self.scroll_failure {
+                    return FeatureStatus::Failed(reason.clone());
+                }
+                self.services.scroll_running()
+            }
+            _ => true,
+        };
+        if running {
+            FeatureStatus::Running
+        } else {
+            FeatureStatus::Off
+        }
+    }
+
+    pub fn set_enabled(&mut self, feature: Feature, on: bool) -> FeatureStatus {
+        if !self.settings.is_installed(feature) {
+            return FeatureStatus::Removed;
+        }
+        if feature == Feature::KeepAwake {
+            self.set_keep_awake(on);
+            self.settings
+                .set_enabled(feature, self.services.keep_awake_active());
+            self.persist();
+        } else {
+            self.settings.set_enabled(feature, on);
+            self.persist();
+            self.reconcile();
+        }
+        self.tray_stale = true;
+        self.notify();
+        self.status(feature)
+    }
+
+    pub fn install(&mut self, feature: Feature) -> FeatureStatus {
+        self.change_availability(feature, true)
+    }
+
+    pub fn remove(&mut self, feature: Feature) {
+        self.change_availability(feature, false);
+    }
+
+    pub fn update(&mut self, edit: impl FnOnce(&mut Settings)) {
+        edit(&mut self.settings);
+        self.persist();
+        self.reconcile();
+        self.notify();
+    }
+
+    pub fn history(&self) -> Option<&History> {
+        self.history.as_ref()
+    }
+
+    pub fn history_mut(&mut self) -> Option<&mut History> {
+        self.history.as_mut()
+    }
+
+    /// Call after editing through `history_mut`; saves and tells subscribers.
+    pub fn save_history(&mut self) {
+        if let Some(history) = &self.history
+            && let Err(err) = history.save(&self.history_path())
+        {
+            elog!("clipboard save failed: {err}");
+        }
+        self.notify();
+    }
+
+    /// `f` runs after any state change so open UI can refresh.
+    pub fn subscribe(&mut self, f: Box<dyn Fn()>) {
+        self.subscribers.push(f);
+    }
+
+    pub fn shutdown(&mut self) {
+        let _ = self.services.keep_awake_release();
+    }
+
+    pub fn handle_tray(&mut self, event: TrayEvent, tray: &mut Tray) {
+        match event {
+            TrayEvent::Hotkey(id) if id == CLEAN_CLIPBOARD_HOTKEY => self.clean_link(),
+            TrayEvent::Hotkey(id) => self.place_window(id),
+            TrayEvent::ToggleKeepAwake => {
+                if self.settings.is_installed(Feature::KeepAwake) {
+                    let on = !self.services.keep_awake_active();
+                    self.set_enabled(Feature::KeepAwake, on);
+                    out!(
+                        "keep awake: {}",
+                        if self.services.keep_awake_active() {
+                            "on"
+                        } else {
+                            "off"
+                        }
+                    );
+                }
+            }
+            TrayEvent::Clipboard => self.record_clipboard(),
+            TrayEvent::Tick => self.refresh_from_disk(),
+            TrayEvent::OpenPanel | TrayEvent::ShowSettings(_) | TrayEvent::LeftClick => {
+                if !zeta_win::focus_panel() {
+                    spawn_panel();
+                }
+            }
+            TrayEvent::ShowClipboard => {
+                if let Some(history) = &self.history {
+                    zeta_win::show_text("Zeta — clipboard history", &clipboard_summary(history));
+                }
+            }
+            TrayEvent::CleanClipboard => self.clean_link(),
+            TrayEvent::Quit | TrayEvent::RightClick => {}
+        }
+        self.sync_tray(tray);
+    }
+
+    /// Push menu state to the tray after changes made outside a tray event.
+    pub fn sync_tray(&mut self, tray: &mut Tray) {
+        if !std::mem::take(&mut self.tray_stale) {
+            return;
+        }
+        let settings = &self.settings;
+        tray.set_keep_awake(self.services.keep_awake_active());
+        tray.set_features(
+            settings.is_installed(Feature::KeepAwake),
+            settings.is_installed(Feature::ClipboardHistory),
+            settings.is_installed(Feature::UrlCleaner),
+            settings.is_installed(Feature::UrlCleaner) && settings.url_cleaner.auto_clean,
+        );
+    }
+
+    fn change_availability(&mut self, feature: Feature, install: bool) -> FeatureStatus {
+        if !IMPLEMENTED_FEATURES.contains(&feature) {
+            return FeatureStatus::Removed;
+        }
+        let (mut availability, _) = self.settings.availability();
+        if install {
+            availability.install(feature);
+        } else {
+            availability.uninstall(feature);
+        }
+        self.settings.set_availability(&availability);
+        self.persist();
+        self.reconcile();
+        self.notify();
+        self.status(feature)
+    }
+
+    fn persist(&self) {
+        if let Err(err) = self.store.save(&self.settings) {
+            elog!("settings save failed: {err}");
+        }
+    }
+
+    fn notify(&self) {
+        for subscriber in &self.subscribers {
+            subscriber();
+        }
+    }
+
+    fn history_path(&self) -> PathBuf {
+        self.store.root().join("clipboard.json")
+    }
+
+    fn set_keep_awake(&mut self, on: bool) {
+        let result = if on {
+            let mode = if self.settings.keep_awake.include_display {
+                AwakeMode::SystemAndDisplay
+            } else {
+                AwakeMode::System
+            };
+            self.services.keep_awake_acquire(mode)
+        } else {
+            self.services.keep_awake_release()
+        };
+        match result {
+            Ok(()) => self.awake_failure = None,
+            Err(err) => {
+                elog!(
+                    "keep awake {}failed: {err}",
+                    if on { "" } else { "release " }
+                );
+                self.awake_failure = Some(err);
+            }
+        }
+    }
+
+    /// Make the services match `self.settings`.
+    fn reconcile(&mut self) {
+        let wanted = self.settings.is_installed(Feature::KeepAwake)
+            && self.settings.is_enabled(Feature::KeepAwake);
+        self.set_keep_awake(wanted);
+        self.tray_stale = true;
+
+        match (
+            self.settings.is_installed(Feature::ClipboardHistory),
+            self.history.is_some(),
+        ) {
+            (true, false) => self.history = Some(History::load(&self.history_path())),
+            (false, true) => self.history = None,
+            _ => {}
+        }
+        self.layout = layout_service(&self.settings);
+        self.services.configure_hotkeys(&self.settings);
+
+        let preferences = scroll_preferences(&self.settings);
+        match (
+            scroll_service_requested(&self.settings),
+            self.services.scroll_running(),
+        ) {
+            (true, false) => match self.services.scroll_start(preferences) {
+                Ok(()) => {
+                    self.scroll_failure = None;
+                    out!("scroll hook: installed");
+                }
+                Err(err) => {
+                    elog!("scroll hook failed: {err}");
+                    self.scroll_failure = Some(err);
+                }
+            },
+            (false, true) => {
+                self.services.scroll_stop();
+                self.scroll_failure = None;
+                out!("scroll hook: removed");
+            }
+            (true, true) => {
+                self.services.scroll_update(preferences);
+                out!("scroll settings updated");
+            }
+            (false, false) => self.scroll_failure = None,
+        }
+    }
+
+    /// Picks up edits made by the CLI or the panel process. An unreadable file
+    /// keeps the last good settings.
+    fn refresh_from_disk(&mut self) {
+        let loaded = self.store.load();
+        if loaded.source == LoadSource::Recovered {
+            if !self.corrupt_reported {
+                elog!("settings are unreadable; keeping the last good copy");
+                self.corrupt_reported = true;
+            }
+            return;
+        }
+        self.corrupt_reported = false;
+        if loaded.settings == self.settings {
+            return;
+        }
+        self.settings = loaded.settings;
+        self.reconcile();
+        self.notify();
+    }
+
+    fn clean_link(&self) {
+        if !self.settings.is_installed(Feature::UrlCleaner) {
+            return;
+        }
+        match clean_clipboard(&url_rules(&self.settings)) {
+            Some(removed) => out!("clipboard clean: removed {}", removed.join(", ")),
+            None => out!("clipboard clean: nothing to remove"),
+        }
+    }
+
+    fn place_window(&mut self, id: u32) {
+        let Some(layout) = self.layout.as_mut() else {
+            return;
+        };
+        let Some(action) = bindings::action_for(id) else {
+            return;
+        };
+        match layout.apply_foreground(action) {
+            Ok(Some(outcome)) => {
+                out!("{:<18} -> {}", action.id(), fmt_rect(outcome.actual))
+            }
+            Ok(None) => out!(
+                "{:<18} -> no eligible window (foreground must be visible, resizable, not Zeta)",
+                action.id()
+            ),
+            Err(err) => elog!("{:<18} failed: {err}", action.id()),
+        }
+    }
+
+    fn record_clipboard(&mut self) {
+        let cleaner_on =
+            self.settings.is_installed(Feature::UrlCleaner) && self.settings.url_cleaner.auto_clean;
+        let rules = url_rules(&self.settings);
+        if let Some(history) = self.history.as_mut() {
+            if record_clipboard(history, cleaner_on, &rules).is_some() {
+                out!("clipboard: {} entr(ies)", history.len());
+                self.notify();
+            }
+        } else if cleaner_on {
+            let _ = clean_clipboard(&rules);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use zeta_core::Feature;
+    use zeta_settings::Store;
+    use zeta_win::{Tray, TrayEvent};
+
+    use crate::status::FeatureStatus;
+
+    #[derive(Default)]
+    struct FakeState {
+        scroll_error: Option<String>,
+        scroll_running: bool,
+        scroll_stops: u32,
+        awake: bool,
+    }
+
+    struct Fake(Rc<RefCell<FakeState>>);
+
+    impl Services for Fake {
+        fn scroll_start(&mut self, _: zeta_scroll::Preferences) -> Result<(), String> {
+            let mut state = self.0.borrow_mut();
+            match state.scroll_error.clone() {
+                Some(reason) => Err(reason),
+                None => {
+                    state.scroll_running = true;
+                    Ok(())
+                }
+            }
+        }
+        fn scroll_stop(&mut self) {
+            let mut state = self.0.borrow_mut();
+            state.scroll_running = false;
+            state.scroll_stops += 1;
+        }
+        fn scroll_running(&self) -> bool {
+            self.0.borrow().scroll_running
+        }
+        fn scroll_update(&mut self, _: zeta_scroll::Preferences) {}
+        fn configure_hotkeys(&mut self, _: &Settings) {}
+        fn hotkey_count(&self) -> usize {
+            0
+        }
+        fn keep_awake_acquire(&mut self, _: zeta_win::AwakeMode) -> Result<(), String> {
+            self.0.borrow_mut().awake = true;
+            Ok(())
+        }
+        fn keep_awake_release(&mut self) -> Result<(), String> {
+            self.0.borrow_mut().awake = false;
+            Ok(())
+        }
+        fn keep_awake_active(&self) -> bool {
+            self.0.borrow().awake
+        }
+    }
+
+    fn sandbox(name: &str) -> Store {
+        let root = std::env::temp_dir().join(format!("zeta-runtime-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        Store::at(root)
+    }
+
+    fn start(store: Store, state: &Rc<RefCell<FakeState>>) -> Runtime<Fake> {
+        Runtime::with_services(store, Fake(state.clone()))
+    }
+
+    #[test]
+    fn failed_start_reports_reason() {
+        let store = sandbox("failed");
+        let mut settings = Settings::default();
+        settings.scroll.enabled = true;
+        store.save(&settings).unwrap();
+        let state = Rc::new(RefCell::new(FakeState {
+            scroll_error: Some("hook refused".into()),
+            ..Default::default()
+        }));
+        let mut runtime = start(store, &state);
+        let expected = FeatureStatus::Failed("hook refused".into());
+        assert_eq!(runtime.install(Feature::ScrollInverter), expected);
+        assert_eq!(runtime.status(Feature::ScrollInverter), expected);
+    }
+
+    #[test]
+    fn remove_stops_and_keeps_settings() {
+        let store = sandbox("remove");
+        let mut settings = Settings::default();
+        settings.scroll.enabled = true;
+        settings.scroll.smooth = true;
+        let mut availability = zeta_core::Availability::new();
+        availability.install(Feature::SmoothScroll);
+        settings.set_availability(&availability);
+        store.save(&settings).unwrap();
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(store, &state);
+        assert!(state.borrow().scroll_running);
+
+        runtime.remove(Feature::SmoothScroll);
+        assert_eq!(
+            runtime.status(Feature::SmoothScroll),
+            FeatureStatus::Removed
+        );
+        assert!(!state.borrow().scroll_running);
+        assert!(runtime.settings().scroll.smooth);
+
+        assert_eq!(
+            runtime.install(Feature::SmoothScroll),
+            FeatureStatus::Running
+        );
+    }
+
+    #[test]
+    fn corrupt_settings_keep_last_good() {
+        let store = sandbox("corrupt");
+        let mut settings = Settings::default();
+        settings.window_layout.window_gap = 7.0;
+        store.save(&settings).unwrap();
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(store.clone(), &state);
+        std::fs::write(store.settings_path(), "{ not json").unwrap();
+
+        let mut tray = Tray::window_only().unwrap();
+        runtime.handle_tray(TrayEvent::Tick, &mut tray);
+        assert_eq!(runtime.settings().window_layout.window_gap, 7.0);
+        assert_eq!(*runtime.settings(), settings);
+    }
+
+    #[test]
+    fn keep_awake_toggle_round_trip() {
+        let store = sandbox("awake");
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(store.clone(), &state);
+        assert_eq!(runtime.status(Feature::KeepAwake), FeatureStatus::Off);
+
+        assert_eq!(
+            runtime.set_enabled(Feature::KeepAwake, true),
+            FeatureStatus::Running
+        );
+        assert!(state.borrow().awake);
+        assert!(store.load().settings.is_enabled(Feature::KeepAwake));
+    }
+}
