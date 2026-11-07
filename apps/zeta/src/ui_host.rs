@@ -7,10 +7,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use zeta_core::{Feature, IMPLEMENTED};
-use zeta_ui::nav::Page;
+use zeta_ui::home::{FeatureStatus, StatusSource, home_cards};
+use zeta_ui::nav::{Page, PageId};
 use zeta_ui::slint;
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::window::SettingsUi;
+use zeta_win::Tray;
 use zeta_win::fluent::{self, Backdrop, Material};
 
 use crate::runtime::Runtime;
@@ -24,14 +26,16 @@ struct Look {
 
 pub struct UiHost {
     runtime: Rc<RefCell<Runtime>>,
+    tray: Rc<RefCell<Tray>>,
     ui: Option<Rc<SettingsUi>>,
     look: Rc<RefCell<Option<Look>>>,
 }
 
 impl UiHost {
-    pub fn new(runtime: Rc<RefCell<Runtime>>) -> Self {
+    pub fn new(runtime: Rc<RefCell<Runtime>>, tray: Rc<RefCell<Tray>>) -> Self {
         Self {
             runtime,
+            tray,
             ui: None,
             look: Rc::default(),
         }
@@ -46,7 +50,7 @@ impl UiHost {
                 None => return,
             },
         };
-        ui.set_installed(&installed(&self.runtime.borrow()));
+        refresh(&ui, &self.runtime.borrow());
         ui.set_animations(fluent::animations_enabled());
         let page = page.and_then(Page::from_key).unwrap_or(Page::Home);
         ui.show(page);
@@ -70,7 +74,7 @@ impl UiHost {
         if !ui.window().is_visible() {
             return;
         }
-        ui.set_installed(&installed(&self.runtime.borrow()));
+        refresh(ui, &self.runtime.borrow());
         apply_look(ui, &self.look, false);
     }
 
@@ -91,16 +95,93 @@ impl UiHost {
             }
             slint::CloseRequestResponse::HideWindow
         });
+        let (weak, runtime, tray) = (Rc::downgrade(&ui), self.runtime.clone(), self.tray.clone());
+        ui.on_toggle(move |page, on| {
+            if page == PageId::KeepAwake {
+                let mut runtime = runtime.borrow_mut();
+                runtime.set_enabled(Feature::KeepAwake, on);
+                runtime.sync_tray(&mut tray.borrow_mut());
+            }
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &runtime.borrow());
+            }
+        });
+
+        // Changes made elsewhere (tray menu, hotkeys) show up while the window is open.
+        // Subscribers run inside a runtime borrow, so the refresh waits a turn.
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        self.runtime.borrow_mut().subscribe(Box::new(move || {
+            let (weak, runtime) = (weak.clone(), runtime.clone());
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                if let Some(ui) = weak.upgrade() {
+                    refresh(&ui, &runtime.borrow());
+                }
+            });
+        }));
+
         self.ui = Some(ui.clone());
         Some(ui)
     }
 }
 
-fn installed(runtime: &Runtime) -> Vec<Feature> {
-    IMPLEMENTED
-        .into_iter()
-        .filter(|f| runtime.settings().is_installed(*f))
-        .collect()
+fn refresh(ui: &SettingsUi, runtime: &Runtime) {
+    ui.set_installed(&runtime.installed());
+    ui.set_home(&home_cards(runtime));
+}
+
+impl StatusSource for Runtime {
+    fn installed(&self) -> Vec<Feature> {
+        IMPLEMENTED
+            .into_iter()
+            .filter(|f| self.settings().is_installed(*f))
+            .collect()
+    }
+
+    fn status(&self, f: Feature) -> FeatureStatus {
+        Runtime::status(self, f)
+    }
+
+    fn summary(&self, page: PageId) -> String {
+        let settings = self.settings();
+        match page {
+            PageId::KeepAwake => match Runtime::status(self, Feature::KeepAwake) {
+                FeatureStatus::Running if settings.keep_awake.include_display => {
+                    "PC and screen stay awake until you turn this off".into()
+                }
+                FeatureStatus::Running => "PC won't sleep until you turn this off".into(),
+                _ => "Your PC sleeps as usual".into(),
+            },
+            PageId::WindowLayout => {
+                format!(
+                    "{} shortcuts to place windows",
+                    crate::bindings::BINDINGS.len()
+                )
+            }
+            PageId::Clipboard => match self.history().map(|h| h.len()) {
+                Some(1) => "1 item saved".into(),
+                Some(n) => format!("{n} items saved"),
+                None => "Not recording".into(),
+            },
+            PageId::CleanUrl if settings.url_cleaner.auto_clean => {
+                "Cleans links as you copy them".into()
+            }
+            PageId::CleanUrl => "Cleans the copied link when you press the shortcut".into(),
+            PageId::Scrolling if !settings.scroll.enabled => "Off".into(),
+            PageId::Scrolling => {
+                let direction = if settings.scroll.invert_vertical {
+                    "Mouse wheel reversed"
+                } else {
+                    "Mouse wheel as usual"
+                };
+                let smooth = if settings.scroll.smooth {
+                    "smooth on"
+                } else {
+                    "smooth off"
+                };
+                format!("{direction} · {smooth}")
+            }
+        }
+    }
 }
 
 fn hwnd_of(window: &slint::Window) -> Option<zeta_win::HWND> {

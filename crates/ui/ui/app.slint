@@ -1,8 +1,9 @@
 import { Palette } from "std-widgets.slint";
 import { Shell, Nav, NavEntry, Crumb, SearchRow } from "shell.slint";
 import { Motion, Tone } from "controls.slint";
+import { HomePage, Home, HomeCardData, ReleaseData } from "pages/home.slint";
 
-export { Nav, NavEntry, Crumb, SearchRow, Motion }
+export { Nav, NavEntry, Crumb, SearchRow, Motion, Home, HomeCardData, ReleaseData }
 
 export component SettingsWindow inherits Window {
     /// False when Windows gives us no Mica (transparency off, high contrast, Windows 10).
@@ -17,7 +18,8 @@ export component SettingsWindow inherits Window {
     default-font-family: "Segoe UI Variable Text";
 
     Shell {
-        Text {
+        if Nav.current == "home": HomePage { }
+        if Nav.current != "home": Text {
             text: "This page is on its way.";
             color: Tone.secondary-text;
         }

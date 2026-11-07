@@ -8,9 +8,13 @@ use std::time::Duration;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use zeta_core::{Feature, FeatureGroup};
 
+use crate::home::{HomeCard, version_text};
 use crate::nav::{self, Page, PageId};
+use crate::notes::{NOTES, parse_notes};
 use crate::search::{self, SearchEntry, SearchHit};
-use crate::{Crumb, Motion, Nav, NavEntry, SearchRow, SettingsWindow};
+use crate::{
+    Crumb, Home, HomeCardData, Motion, Nav, NavEntry, ReleaseData, SearchRow, SettingsWindow,
+};
 
 /// How long a card stays highlighted after a search jump.
 const HIGHLIGHT: Duration = Duration::from_millis(1500);
@@ -108,6 +112,22 @@ impl SettingsUi {
             }
         });
 
+        let home = window.global::<Home>();
+        home.set_version(version_text().into());
+        let releases = parse_notes(NOTES);
+        if let Some(latest) = releases.first() {
+            home.set_latest_summary(latest.bullets.join(" · ").into());
+        }
+        home.set_releases(model(
+            releases
+                .into_iter()
+                .map(|release| ReleaseData {
+                    version: release.version.into(),
+                    bullets: model(release.bullets.into_iter().map(Into::into).collect()),
+                })
+                .collect(),
+        ));
+
         let ui = Self { window, state };
         ui.set_installed(&[]);
         ui.set_page(Page::Home);
@@ -132,6 +152,37 @@ impl SettingsUi {
         if !current.is_some_and(|page| page_visible(&page, installed)) {
             self.set_page(Page::Home);
         }
+    }
+
+    pub fn set_home(&self, cards: &[HomeCard]) {
+        let rows = cards
+            .iter()
+            .map(|card| HomeCardData {
+                key: Page::Feature(card.page).key().into(),
+                icon: page_icon(card.page).into(),
+                title: card.title.as_str().into(),
+                status: card.status.as_str().into(),
+                failed: card.failed,
+                keys: model(
+                    card.shortcut
+                        .as_deref()
+                        .map(|keys| keys.split('+').map(Into::into).collect())
+                        .unwrap_or_default(),
+                ),
+                has_switch: card.switch.is_some(),
+                on: card.switch.unwrap_or(false),
+            })
+            .collect();
+        self.window.global::<Home>().set_cards(model(rows));
+    }
+
+    /// A switch on a Home card was flipped.
+    pub fn on_toggle(&self, f: impl Fn(PageId, bool) + 'static) {
+        self.window.global::<Home>().on_toggle(move |key, on| {
+            if let Some(Page::Feature(page)) = Page::from_key(&key) {
+                f(page, on);
+            }
+        });
     }
 
     pub fn on_navigate(&self, f: impl Fn(Page) + 'static) {

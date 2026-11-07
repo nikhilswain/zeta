@@ -1,0 +1,146 @@
+// Home: version, what's new, and a card per installed feature page.
+
+import { Palette } from "std-widgets.slint";
+import { Icon, SettingCard, CardGroup, OnOffSwitch, KeyCap, Chevron, Tone, Motion } from "../controls.slint";
+import { Nav } from "../shell.slint";
+
+export struct HomeCardData {
+    key: string,
+    icon: string,
+    title: string,
+    status: string,
+    failed: bool,
+    keys: [string],
+    has-switch: bool,
+    on: bool,
+}
+
+export struct ReleaseData {
+    version: string,
+    bullets: [string],
+}
+
+export global Home {
+    in property <string> version;
+    in property <[ReleaseData]> releases;
+    /// Latest release's bullets joined for the one-line card.
+    in property <string> latest-summary;
+    in property <[HomeCardData]> cards;
+    callback toggle(string, bool);
+}
+
+component SectionTitle inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Palette.foreground;
+}
+
+export component HomePage inherits VerticalLayout {
+    property <bool> notes-open;
+    spacing: 4px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        SettingCard {
+            width: 240px;
+            icon: "\u{E946}";
+            title: Home.version;
+            description: "Installed version";
+        }
+        SettingCard {
+            horizontal-stretch: 1;
+            icon: "\u{E789}";
+            one-line: true;
+            title: Home.releases.length > 0 ? "What's new in " + Home.releases[0].version : "What's new";
+            description: Home.latest-summary;
+            clickable: true;
+            clicked => { root.notes-open = !root.notes-open; }
+            Icon {
+                text: root.notes-open ? "\u{E70E}" : "\u{E70D}";
+                font-size: 12px;
+                width: 16px;
+                color: Tone.secondary-text;
+            }
+        }
+    }
+
+    if root.notes-open: CardGroup {
+        for release in Home.releases: Rectangle {
+            background: Tone.card;
+            VerticalLayout {
+                padding: 16px;
+                padding-left: 56px;
+                spacing: 6px;
+                Text {
+                    text: release.version;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                }
+                for bullet in release.bullets: Text {
+                    text: "•  " + bullet;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    color: Tone.secondary-text;
+                }
+            }
+        }
+    }
+
+    Rectangle { height: 24px; }
+    SectionTitle { text: "Your features"; }
+    Rectangle { height: 4px; }
+
+    for card in Home.cards: SettingCard {
+        icon: card.icon;
+        title: card.title;
+        description: card.status;
+        warning: card.failed;
+        clickable: true;
+        clicked => { Nav.navigate(card.key); }
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: end;
+            for key in card.keys: KeyCap { text: key; }
+            if card.keys.length > 0: Rectangle { width: 12px; }
+            if card.has-switch: OnOffSwitch {
+                checked: card.on;
+                label: card.title;
+                toggled(on) => { Home.toggle(card.key, on); }
+            }
+            if !card.has-switch: Chevron { }
+        }
+    }
+
+    Rectangle { height: 4px; }
+    more := Rectangle {
+        height: 52px;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: more-touch.has-hover ? Palette.accent-background : Tone.divider;
+        background: more-touch.has-hover ? Tone.subtle-hover : transparent;
+        animate background, border-color { duration: Motion.fast; }
+        accessible-role: button;
+        accessible-label: "Get more features";
+        accessible-action-default => { Nav.navigate("features"); }
+        more-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Nav.navigate("features"); }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            Icon {
+                text: "\u{E710}";
+                font-size: 14px;
+                color: Palette.accent-background;
+            }
+            Text {
+                text: "Get more features";
+                font-size: 14px;
+                vertical-alignment: center;
+                color: Palette.foreground;
+            }
+        }
+    }
+}

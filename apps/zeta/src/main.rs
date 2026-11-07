@@ -2105,8 +2105,11 @@ fn tray_main(open_page: Option<&str>) -> i32 {
     // Settings changed in the panel reach this process within two seconds.
     tray.set_timer(2000);
 
-    let host = Rc::new(RefCell::new(ui_host::UiHost::new(runtime.clone())));
     let tray = Rc::new(RefCell::new(tray));
+    let host = Rc::new(RefCell::new(ui_host::UiHost::new(
+        runtime.clone(),
+        tray.clone(),
+    )));
     let drain: Rc<dyn Fn()> = {
         let (tray, runtime, host) = (tray.clone(), runtime.clone(), host.clone());
         Rc::new(move || {
