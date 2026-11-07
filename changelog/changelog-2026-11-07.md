@@ -5,7 +5,9 @@
 ## Added
 
 - 13:18 — Renamed the app to Zeta: crates zeta-*, binary zeta.exe, ZETA_DATA_DIR (ZED_DATA_DIR still read), data root %LOCALAPPDATA%\Zeta with a one-time move from the old zed folder.
+- 13:20 — Builds now put WinLibs MinGW binutils (dlltool, as) on PATH via tools/env.ps1 and every cargo xtask command, failing with a pointer to the README when missing; tools/binutils-only.ps1 recreates the folder.
 
 ## Verified
 
 - 13:18 — cargo xtask all passes (fmt, clippy -D warnings, tests, selftest, audit) after the rename.
+- 13:20 — cargo xtask all passes with the binutils PATH prefix; env.ps1 resolves dlltool from binutils-only.

@@ -22,7 +22,12 @@ if (-not (Test-Path $cargo)) {
     throw "cargo not found at $cargo. Install the per-user toolchain first (see README)."
 }
 
-$env:PATH = "$cargoBin;$env:PATH"
+$binutils = Join-Path $env:USERPROFILE 'tools\winlibs-mingw64\binutils-only'
+if (-not (Test-Path (Join-Path $binutils 'dlltool.exe'))) {
+    throw "GNU dlltool not found in $binutils. See README, Environment (WinLibs + tools\binutils-only.ps1)."
+}
+
+$env:PATH = "$binutils;$cargoBin;$env:PATH"
 $sandboxDir = Join-Path $root '.sandbox'
 New-Item -ItemType Directory -Force -Path $sandboxDir | Out-Null
 
@@ -31,7 +36,7 @@ if ($Sandbox) {
     Write-Host "state:   $sandboxDir (sandbox)"
 } else {
     Remove-Item Env:ZETA_DATA_DIR -ErrorAction SilentlyContinue
-    Write-Host "state:   $env:LOCALAPPDATA\zed (real)"
+    Write-Host "state:   $env:LOCALAPPDATA\Zeta (real)"
 }
 
 Write-Host "cargo:   $(& $cargo --version)"

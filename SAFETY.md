@@ -30,7 +30,7 @@ nothing here may do that without an explicit, informed decision.
 |---|---|
 | Data root | `ZETA_DATA_DIR` (legacy `ZED_DATA_DIR` still read) → `<repo>/.sandbox/`. `cargo xtask run/test/selftest` set this automatically; an installed build falls back to `%LOCALAPPDATA%\zed`. |
 | Unit tests | Each test creates and removes its own directory under `%TEMP%`; no test reads or writes a shared location. |
-| Toolchain | Per-user Rust in `%USERPROFILE%\.cargo` and `%USERPROFILE%\.rustup`; GNU host with its own linker, so no Visual Studio install is needed. |
+| Toolchain | Per-user Rust in `%USERPROFILE%\.cargo` and `%USERPROFILE%\.rustup`; GNU host with its own linker, so no Visual Studio install is needed. Portable WinLibs MinGW-w64 in `%USERPROFILE%\tools\winlibs-mingw64`; only its `binutils-only\` copy (dlltool, as) is put on PATH for builds. |
 | Visible UI | Creating our own window or tray icon is allowed (it is our process's UI) but any test that shows something is opt-in, short-lived and cleaned up in `Drop`. |
 | Machine-level isolation | **Not used.** Windows Sandbox, Hyper-V and WSL all require admin to enable, so they are out of scope by rule 1. Isolation is directory- and process-scoped, and verified by the audit below. |
 
@@ -73,6 +73,7 @@ Nothing from that list is implemented or executed before an answer.
 | Date | Operation | Scope | Revert | Status |
 |---|---|---|---|---|
 | 2026-11-04 | Layout placement: `SetWindowPos` (`SWP_NOACTIVATE` + `SWP_NOZORDER`) on the foreground window, plus `RegisterHotKey` for 14 `Ctrl+Alt` chords | one window per keypress; no elevation, no z-order or activation change, no registry, nothing persists after exit | every target's previous frame is journalled and `Ctrl+Alt+R` puts it back; a crash leaves the window where the user can drag it | approved ("alright let's build it") |
+| 2026-11-06 | Download and unpack portable WinLibs MinGW-w64 (msvcrt, GCC 16.2, checksum-verified) for `dlltool`/`as` | files under `%USERPROFILE%\tools\winlibs-mingw64` only; no installer, no admin, no registry, no PATH change outside build commands | delete the folder | approved ("yeah install what it needs") |
 
 Conditions attached to that approval:
 

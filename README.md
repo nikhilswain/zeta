@@ -70,9 +70,16 @@ rustup default stable-x86_64-pc-windows-gnu  # GNU host: ships its own linker
 
 `rust-toolchain.toml` pins `stable-x86_64-pc-windows-gnu`; the MSVC host is not
 used because building with it would need a machine-scope Visual Studio install.
-`windows` is pinned to 0.58 for the same reason: 0.62 links through `raw-dylib`,
-which needs `dlltool` plus an assembler from mingw-w64 binutils, and 0.58 ships
-prebuilt GNU import libraries instead.
+The UI toolkit (Slint) pulls in `windows` 0.62, which links through `raw-dylib`
+and so needs GNU `dlltool` plus an assembler. They come from a portable WinLibs
+MinGW-w64 build (msvcrt, checksum-verified) unpacked to
+`%USERPROFILE%\tools\winlibs-mingw64`; `tools\binutils-only.ps1` copies just
+`dlltool.exe`, `as.exe` and their DLLs into `binutils-only\`, and only that folder
+goes on PATH (`tools\env.ps1` and every `cargo xtask` command add it). Never put
+the full `mingw64\bin` on PATH: its gcc/ld would replace Rust's self-contained
+linker. Two shortcuts that do not work: renaming `llvm-ar` to `dlltool` (builds,
+but binaries crash at load) and the toolchain's bundled `dlltool` alone (no
+assembler). `crates/win` itself still uses `windows` 0.58.
 
 State never leaves the repo during development: every `cargo xtask` command sets
 `ZETA_DATA_DIR=<repo>/.sandbox`. An installed build uses `%LOCALAPPDATA%\zed`.

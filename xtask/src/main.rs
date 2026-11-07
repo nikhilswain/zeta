@@ -92,9 +92,42 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
+const BINUTILS_HINT: &str = r#"see README "Environment": unpack WinLibs MinGW-w64 to %USERPROFILE%\tools\winlibs-mingw64 and run tools\binutils-only.ps1"#;
+
+fn binutils_dir_in(dir: &Path) -> Result<PathBuf, String> {
+    for tool in ["dlltool.exe", "as.exe"] {
+        if !dir.join(tool).is_file() {
+            return Err(format!(
+                "{tool} not found in {} ({BINUTILS_HINT})",
+                dir.display()
+            ));
+        }
+    }
+    Ok(dir.to_path_buf())
+}
+
+/// Slint's dependencies link through raw-dylib, which needs GNU dlltool + as.
+fn binutils_dir() -> Result<PathBuf, String> {
+    let home = std::env::var_os("USERPROFILE").ok_or("USERPROFILE is not set")?;
+    binutils_dir_in(&PathBuf::from(home).join(r"tools\winlibs-mingw64\binutils-only"))
+}
+
 fn cargo(args: &[&str], envs: &[(&str, String)]) -> i32 {
+    let binutils = match binutils_dir() {
+        Ok(dir) => dir,
+        Err(err) => {
+            eprintln!("{err}");
+            return 1;
+        }
+    };
     let mut command = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    command.args(args).current_dir(workspace_root());
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut paths = vec![binutils];
+    paths.extend(std::env::split_paths(&path));
+    command
+        .args(args)
+        .current_dir(workspace_root())
+        .env("PATH", std::env::join_paths(paths).unwrap_or(path));
     for (key, value) in envs {
         command.env(key, value);
     }
@@ -263,5 +296,19 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         } else {
             out.push(path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binutils_dir_reports_missing_tools() {
+        let empty = std::env::temp_dir().join(format!("zeta-xtask-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        let err = binutils_dir_in(&empty).unwrap_err();
+        assert!(err.contains("dlltool.exe"), "{err}");
+        std::fs::remove_dir_all(&empty).unwrap();
     }
 }
