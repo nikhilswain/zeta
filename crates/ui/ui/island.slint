@@ -111,7 +111,10 @@ component ShelfTile inherits Rectangle {
         horizontal-alignment: center;
         overflow: elide;
     }
-    if touch.has-hover: Rectangle {
+    // Shown while the pointer is on the tile or on the button itself: the
+    // button covers the tile, so the tile loses its hover under it.
+    Rectangle {
+        visible: touch.has-hover || close.has-hover;
         x: parent.width - 22px;
         y: 2px;
         width: 20px;

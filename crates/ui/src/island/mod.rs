@@ -210,4 +210,67 @@ mod tests {
         island.invoke_drag_out(7);
         assert_eq!(dragged.get(), Some(7));
     }
+
+    #[test]
+    fn the_remove_button_stays_under_the_pointer_and_removes_that_file() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = IslandUi::new().expect("island");
+        let mut shape = Goo::new(goo::Pose::Open { height: 152.0 });
+        shape.snap();
+        ui.set_frame(&shape);
+        ui.set_tiles(&tiles(&[item(7, "a.txt"), item(5, "b.txt")]), |_| None);
+        let removed = Rc::new(Cell::new(0));
+        let seen = removed.clone();
+        ui.on_remove(move |id| seen.set(id));
+
+        // First tile: panel at (40, 6), shelf row at +12/+46, x button at the
+        // tile's top right corner.
+        let window = ui.window();
+        let at = |x: f32, y: f32| slint::LogicalPosition::new(x, y);
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: at(90.0, 100.0),
+        });
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: at(116.0, 64.0),
+        });
+        let button = PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: at(116.0, 64.0),
+            button,
+        });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: at(116.0, 64.0),
+            button,
+        });
+        assert_eq!(removed.get(), 7);
+    }
+
+    #[test]
+    fn clear_clears_on_a_click() {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = IslandUi::new().expect("island");
+        let mut shape = Goo::new(goo::Pose::Open { height: 152.0 });
+        shape.snap();
+        ui.set_frame(&shape);
+        ui.set_tiles(&tiles(&[item(7, "a.txt")]), |_| None);
+        let cleared = Rc::new(Cell::new(false));
+        let seen = cleared.clone();
+        ui.on_clear(move || seen.set(true));
+        let window = ui.window();
+        // The header row ends 20px inside the panel's right edge (40 + 520).
+        let at = slint::LogicalPosition::new(530.0, 33.0);
+        let button = PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerMoved { position: at });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: at,
+            button,
+        });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: at,
+            button,
+        });
+        assert!(cleared.get());
+    }
 }
