@@ -43,6 +43,11 @@ slint = { version = "1.18", default-features = false, features = [
 ] }
 slint-build = "1.18"
 
+# Dependencies (Slint's renderer above all) are optimised in debug builds
+# too: unoptimised they make the island's animation stutter.
+[profile.dev.package."*"]
+opt-level = 2
+
 # "Fast and reliable" is decided here, not in prose: one codegen unit, fat LTO,
 # stripped symbols, and no unwinding across Win32 callbacks (panic = abort).
 [profile.release]

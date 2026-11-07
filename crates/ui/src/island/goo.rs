@@ -102,13 +102,13 @@ impl Goo {
         Goo {
             pose,
             springs: [
-                Spring::new(t.w, 260.0, 20.0),
-                Spring::new(t.h, 240.0, 19.0),
-                Spring::new(t.r, 240.0, 22.0),
+                Spring::new(t.w, 380.0, 25.0),
+                Spring::new(t.h, 360.0, 24.0),
+                Spring::new(t.r, 360.0, 27.0),
                 // The drop is slower, so the goo stretches before it snaps.
-                Spring::new(t.drop_r, 170.0, 15.0),
-                Spring::new(t.drop_y, 170.0, 15.0),
-                Spring::new(t.content, 160.0, 24.0),
+                Spring::new(t.drop_r, 240.0, 18.0),
+                Spring::new(t.drop_y, 240.0, 18.0),
+                Spring::new(t.content, 260.0, 30.0),
             ],
         }
     }
@@ -214,19 +214,33 @@ impl Goo {
         let x1 = (((WIDTH / 2.0 + half) * scale).ceil() as u32).min(width);
         let y1 = ((bottom * scale).ceil() as u32).min(height);
         let pixels = buf.make_mut_slice();
+        let ink = |a: u8| Rgba8Pixel {
+            r: 0,
+            g: 0,
+            b: 0,
+            a,
+        };
+        // Every part of the shape is centred, so each row's ink is one span
+        // that only fades at its two ends: work those out, fill the middle.
         for py in 0..y1 {
             let y = (py as f32 + 0.5) / scale;
-            for px in x0..x1 {
+            let row = &mut pixels[(py * width) as usize..][..width as usize];
+            let mut alpha = |px: u32| {
                 let x = (px as f32 + 0.5) / scale;
                 let coverage = (0.5 - self.field(x, y) * scale).clamp(0.0, 1.0);
-                if coverage > 0.0 {
-                    pixels[(py * width + px) as usize] = Rgba8Pixel {
-                        r: 0,
-                        g: 0,
-                        b: 0,
-                        a: (coverage * 255.0).round() as u8,
-                    };
-                }
+                let a = (coverage * 255.0).round() as u8;
+                row[px as usize] = ink(a);
+                a
+            };
+            let Some(left) = (x0..x1).find(|&px| alpha(px) == 255) else {
+                continue;
+            };
+            let right = (left + 1..x1)
+                .rev()
+                .find(|&px| alpha(px) == 255)
+                .unwrap_or(left);
+            for px in left + 1..right {
+                row[px as usize] = ink(255);
             }
         }
         buf
@@ -282,6 +296,59 @@ mod tests {
         goo.snap();
         assert!(!goo.step(1.0 / 120.0));
         assert_eq!(goo.shape(), shape_for(Pose::Hover));
+    }
+
+    /// Every pixel on its own: what `render` must match.
+    fn reference(goo: &Goo, scale: f32, width: u32, height: u32) -> Vec<u8> {
+        let mut out = vec![0u8; (width * height) as usize];
+        for py in 0..height {
+            for px in 0..width {
+                let x = (px as f32 + 0.5) / scale;
+                let y = (py as f32 + 0.5) / scale;
+                let coverage = (0.5 - goo.field(x, y) * scale).clamp(0.0, 1.0);
+                out[(py * width + px) as usize] = (coverage * 255.0).round() as u8;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn render_matches_the_field_in_every_pose_and_mid_flight() {
+        let poses = [
+            Pose::Rest { wide: false },
+            Pose::Rest { wide: true },
+            Pose::Hover,
+            Pose::Drop,
+            Pose::Open { height: 152.0 },
+        ];
+        for scale in [1.0f32, 1.25, 1.5, 2.0] {
+            let (w, h) = (
+                (WIDTH * scale).round() as u32,
+                (HEIGHT * scale).round() as u32,
+            );
+            for from in poses {
+                for to in poses {
+                    let mut goo = Goo::new(from);
+                    goo.snap();
+                    goo.set_pose(to);
+                    for frames in [0, 3, 12] {
+                        for _ in 0..frames {
+                            goo.step(1.0 / 60.0);
+                        }
+                        let got: Vec<u8> = goo
+                            .render(scale, w, h)
+                            .as_slice()
+                            .iter()
+                            .map(|p| p.a)
+                            .collect();
+                        assert!(
+                            got == reference(&goo, scale, w, h),
+                            "{from:?} -> {to:?} at {scale} after {frames}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

@@ -120,6 +120,7 @@ pub struct Foreground {
     pub monitor: Monitor,
     pub window: RECT,
     pub class: String,
+    pub maximised: bool,
 }
 
 pub fn foreground() -> Option<Foreground> {
@@ -138,6 +139,7 @@ pub fn foreground() -> Option<Foreground> {
             monitor,
             window,
             class: String::from_utf16_lossy(&class[..len]),
+            maximised: windows::Win32::UI::WindowsAndMessaging::IsZoomed(hwnd).as_bool(),
         })
     }
 }
@@ -168,17 +170,19 @@ pub fn hdrop_bytes(paths: &[PathBuf]) -> Vec<u8> {
 
 /// Start an OLE drag of `paths` (copy only). Blocks until the drop or cancel,
 /// pumping messages meanwhile. True when something accepted the drop.
-pub fn drag_files(hwnd: HWND, paths: &[PathBuf]) -> windows::core::Result<bool> {
-    if paths.is_empty() {
-        return Ok(false);
-    }
+/// A shell data object carrying `paths` as CF_HDROP.
+fn files_data_object(paths: &[PathBuf]) -> windows::core::Result<IDataObject> {
     let bytes = hdrop_bytes(paths);
-    // SAFETY: the global block is sized for `bytes` and handed to the data
-    // object, which owns and frees it (fRelease = true).
+    // SAFETY: the global block is sized for `bytes`; on success the data
+    // object owns and frees it (fRelease = true), on failure we free it.
     unsafe {
         let data: IDataObject = SHCreateDataObject(None, None, None::<&IDataObject>)?;
         let global: HGLOBAL = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
         let target = GlobalLock(global) as *mut u8;
+        if target.is_null() {
+            let _ = windows::Win32::Foundation::GlobalFree(global);
+            return Err(windows::core::Error::from_win32());
+        }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), target, bytes.len());
         let _ = GlobalUnlock(global);
         let format = FORMATETC {
@@ -193,11 +197,58 @@ pub fn drag_files(hwnd: HWND, paths: &[PathBuf]) -> windows::core::Result<bool> 
             u: windows::Win32::System::Com::STGMEDIUM_0 { hGlobal: global },
             pUnkForRelease: std::mem::ManuallyDrop::new(None),
         };
-        data.SetData(&format, &medium, true)?;
+        if let Err(err) = data.SetData(&format, &medium, true) {
+            let _ = windows::Win32::Foundation::GlobalFree(global);
+            return Err(err);
+        }
+        Ok(data)
+    }
+}
+
+pub fn drag_files(hwnd: HWND, paths: &[PathBuf]) -> windows::core::Result<bool> {
+    if paths.is_empty() {
+        return Ok(false);
+    }
+    let data = files_data_object(paths)?;
+    // SAFETY: a modal drag from our own window with a live data object.
+    unsafe {
         // No drop source of our own: the shell's default handles the buttons.
         let effect = SHDoDragDrop(hwnd, &data, None::<&IDropSource>, DROPEFFECT_COPY)?;
         Ok(effect.0 != 0)
     }
+}
+
+/// Hand `paths` to the drop target registered on our own window, the way a
+/// drag from Explorer would. Self-check only: proves drops reach the window.
+pub fn deliver_drop(hwnd: HWND, paths: &[PathBuf]) -> windows::core::Result<()> {
+    use windows::Win32::Foundation::POINTL;
+    use windows::Win32::System::Ole::IDropTarget;
+    use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
+    use windows::Win32::UI::WindowsAndMessaging::GetPropW;
+    use windows::core::Interface;
+    let data = files_data_object(paths)?;
+    // SAFETY: OLE keeps the registered IDropTarget for a window in this prop;
+    // it is only borrowed here, on the thread that registered it.
+    unsafe {
+        let raw = GetPropW(hwnd, windows::core::w!("OleDropTargetInterface"));
+        if raw.is_invalid() {
+            return Err(windows::core::Error::new(
+                windows::Win32::Foundation::E_FAIL,
+                "the window has no drop target",
+            ));
+        }
+        let target = IDropTarget::from_raw_borrowed(&raw.0)
+            .cloned()
+            .ok_or_else(|| {
+                windows::core::Error::new(windows::Win32::Foundation::E_POINTER, "no target")
+            })?;
+        let point = POINTL::default();
+        let mut effect = DROPEFFECT_COPY;
+        target.DragEnter(&data, MK_LBUTTON, point, &mut effect)?;
+        target.DragOver(MK_LBUTTON, point, &mut effect)?;
+        target.Drop(&data, MODIFIERKEYS_FLAGS(0), point, &mut effect)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

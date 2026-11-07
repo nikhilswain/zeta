@@ -426,7 +426,12 @@ impl Inner {
             if probe && let Some(foreground) = os::foreground() {
                 let full = foreground.monitor.full;
                 let covered = hide_fullscreen
-                    && is_fullscreen(rect(foreground.window), rect(full), &foreground.class);
+                    && is_fullscreen(
+                        rect(foreground.window),
+                        rect(full),
+                        &foreground.class,
+                        foreground.maximised,
+                    );
                 if covered && !top.file_over.get() {
                     top.hide();
                 } else {
@@ -594,6 +599,21 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ),
     ];
     let failed = Rc::new(Cell::new(false));
+    let dropped = Rc::new(RefCell::new(Vec::<PathBuf>::new()));
+    {
+        let dropped = dropped.clone();
+        ui.window().on_winit_window_event(move |_, event| {
+            use zeta_ui::slint::winit_030::{EventResult, winit::event::WindowEvent};
+            if let WindowEvent::DroppedFile(path) = event {
+                dropped.borrow_mut().push(path.clone());
+            }
+            EventResult::Propagate
+        });
+    }
+    let check: Rc<dyn Fn(Rc<IslandUi>)> = {
+        let (failed, samples) = (failed.clone(), samples.clone());
+        Rc::new(move |ui| smoke_drop(&ui, &samples, &dropped, &failed))
+    };
     smoke_step(
         ui,
         Rc::new(shelf.items),
@@ -601,6 +621,7 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         steps,
         0,
         failed.clone(),
+        check,
     );
     if let Err(err) = slint::run_event_loop_until_quit() {
         elog!("island-smoke: {err}");
@@ -616,9 +637,10 @@ fn smoke_step(
     steps: Vec<(&'static str, Pose, bool)>,
     index: usize,
     failed: Rc<Cell<bool>>,
+    check: Rc<dyn Fn(Rc<IslandUi>)>,
 ) {
     let Some(&(name, pose, filled)) = steps.get(index) else {
-        let _ = slint::quit_event_loop();
+        check(ui);
         return;
     };
     let shown: &[Item] = if filled { &items } else { &[] };
@@ -640,7 +662,34 @@ fn smoke_step(
                 failed.set(true);
             }
         }
-        smoke_step(ui, items, dir, steps, index + 1, failed);
+        smoke_step(ui, items, dir, steps, index + 1, failed, check);
+    });
+}
+
+/// Drop the samples on the window's own drop target and wait for winit to
+/// report them, the path a drag from Explorer takes.
+fn smoke_drop(
+    ui: &Rc<IslandUi>,
+    samples: &[PathBuf],
+    dropped: &Rc<RefCell<Vec<PathBuf>>>,
+    failed: &Rc<Cell<bool>>,
+) {
+    if let Some(hwnd) = hwnd_of(ui.window())
+        && let Err(err) = os::deliver_drop(hwnd, samples)
+    {
+        elog!("island-smoke drop: {err}");
+        failed.set(true);
+    }
+    let (dropped, failed, want) = (dropped.clone(), failed.clone(), samples.len());
+    slint::Timer::single_shot(Duration::from_millis(300), move || {
+        let got = dropped.borrow().len();
+        if got == want {
+            out!("island-smoke: drop reached the window ({got} files)");
+        } else {
+            elog!("island-smoke drop: {got} of {want} files arrived");
+            failed.set(true);
+        }
+        let _ = slint::quit_event_loop();
     });
 }
 

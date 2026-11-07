@@ -81,9 +81,12 @@ pub fn popup_origin(cursor: (i32, i32), work: Rect, size: (i32, i32), lift: i32)
 }
 
 /// A window that covers its whole monitor and is not the desktop or taskbar.
-pub fn is_fullscreen(window: Rect, monitor: Rect, class: &str) -> bool {
+/// A maximised window never counts: with the taskbar set to auto-hide it
+/// covers the whole monitor too.
+pub fn is_fullscreen(window: Rect, monitor: Rect, class: &str, maximised: bool) -> bool {
     const SHELL: [&str; 3] = ["Progman", "WorkerW", "Shell_TrayWnd"];
-    !SHELL.contains(&class)
+    !maximised
+        && !SHELL.contains(&class)
         && window.left <= monitor.left
         && window.top <= monitor.top
         && window.right >= monitor.right
@@ -171,20 +174,42 @@ mod tests {
 
     #[test]
     fn fullscreen_means_covering_the_monitor_and_not_being_the_desktop() {
-        assert!(is_fullscreen(MON, MON, "UnrealWindow"));
+        assert!(is_fullscreen(MON, MON, "UnrealWindow", false));
         let bigger = Rect {
             left: MON.left - 8,
             top: -8,
             right: MON.right + 8,
             bottom: MON.bottom + 8,
         };
-        assert!(is_fullscreen(bigger, MON, "Chrome_WidgetWin_1"));
-        assert!(!is_fullscreen(MON, MON, "Progman"));
-        assert!(!is_fullscreen(MON, MON, "WorkerW"));
+        assert!(is_fullscreen(bigger, MON, "Chrome_WidgetWin_1", false));
+        assert!(!is_fullscreen(MON, MON, "Progman", false));
+        assert!(!is_fullscreen(MON, MON, "WorkerW", false));
         let maximised = Rect {
             bottom: MON.bottom - 48,
             ..MON
         };
-        assert!(!is_fullscreen(maximised, MON, "Notepad"));
+        assert!(!is_fullscreen(maximised, MON, "Notepad", true));
+    }
+
+    #[test]
+    fn a_maximised_window_over_an_auto_hidden_taskbar_is_not_fullscreen() {
+        let maximised = Rect {
+            left: MON.left - 7,
+            top: -7,
+            right: MON.right + 7,
+            bottom: MON.bottom + 7,
+        };
+        assert!(!is_fullscreen(
+            maximised,
+            MON,
+            "WinUIDesktopWin32WindowClass",
+            true
+        ));
+        assert!(is_fullscreen(
+            maximised,
+            MON,
+            "WinUIDesktopWin32WindowClass",
+            false
+        ));
     }
 }

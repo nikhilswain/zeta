@@ -27,6 +27,7 @@
 - 16:28 — Fixed: clicking a sidebar group (Windows, Mouse & keyboard, Clipboard & files, Energy & display) showed an empty page. Group pages now list their feature pages as cards, the same as Home (status, shortcut, switch or arrow). --ui-smoke now photographs the four group pages too.
 - 17:52 — Added: the Island and Shelf features, with an Island settings page (island on/off, hide when an app is fullscreen, shelf item count and Clear, shake-to-open switch). The shelf is saved to shelf.json and only references files, it never copies or moves them.
 - 18:00 — Added: the island. A black liquid pill at the top centre of the monitor you're using; hover to open the shelf, drag files onto it to keep them (a drop pinches off below the pill while you drag), drag them back out into any app (one or all), double-click to open, x to remove. Shaking the mouse while dragging pops the same shelf up at the pointer. It never takes focus, lets clicks through outside its shape, and hides while an app is fullscreen. zeta --island-smoke saves a picture of each pose.
+- 19:39 — Fixed: the island hid behind every maximised window when the taskbar auto-hides (it took them for fullscreen games), and its animation stuttered in debug builds; it now draws only the edges of each row and Slint's renderer is optimised in debug builds. The island smoke run now also proves a dropped file reaches the window.
 
 ## Verified
 
