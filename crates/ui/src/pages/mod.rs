@@ -1,5 +1,6 @@
 //! View models for the feature pages.
 
+pub mod clipboard;
 pub mod keep_awake;
 pub mod window_layout;
 

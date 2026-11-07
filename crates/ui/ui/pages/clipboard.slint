@@ -1,0 +1,192 @@
+// Clipboard history: search, copy again, pin and delete.
+
+import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { CardGroup, InfoBar, Icon, Tone, Motion } from "../controls.slint";
+
+export struct ClipRowData {
+    label: string,
+    time: string,
+    pinned: bool,
+    has-image: bool,
+    image: image,
+}
+
+export global Clips {
+    in property <[ClipRowData]> rows;
+    in property <int> total;
+    in property <int> pinned-count;
+    in-out property <string> query;
+    in-out property <bool> confirming;
+    callback search(string);
+    /// Row positions in `rows`.
+    callback copy(int);
+    callback pin(int, bool);
+    callback delete(int);
+    callback clear-unpinned();
+}
+
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background: touch.pressed ? Tone.subtle-selected : touch.has-hover ? Tone.subtle-hover : transparent;
+    animate background { duration: Motion.fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    Icon {
+        text: root.icon;
+        font-size: 14px;
+        color: root.active ? Palette.accent-background : Palette.foreground;
+    }
+}
+
+component ClipItem inherits Rectangle {
+    in property <ClipRowData> item;
+    callback copy;
+    callback pin(bool);
+    callback delete;
+
+    min-height: 56px;
+    background: Tone.card;
+    accessible-role: list-item;
+    accessible-label: root.item.label;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 8px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        if root.item.has-image: Rectangle {
+            width: 48px;
+            height: 36px;
+            border-radius: 4px;
+            clip: true;
+            background: Tone.subtle-selected;
+            Image {
+                source: root.item.image;
+                width: parent.width;
+                height: parent.height;
+                image-fit: contain;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.item.label;
+                font-size: 14px;
+                overflow: elide;
+                color: Palette.foreground;
+            }
+            Text {
+                text: root.item.pinned ? root.item.time + " \u{b7} Pinned" : root.item.time;
+                font-size: 12px;
+                color: Tone.secondary-text;
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 2px;
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: "\u{E8C8}";
+                    label: "Copy";
+                    clicked => { root.copy(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: root.item.pinned ? "\u{E77A}" : "\u{E718}";
+                    label: root.item.pinned ? "Unpin" : "Pin";
+                    active: root.item.pinned;
+                    clicked => { root.pin(!root.item.pinned); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: "\u{E74D}";
+                    label: "Delete";
+                    clicked => { root.delete(); }
+                }
+            }
+        }
+    }
+}
+
+export component ClipboardPage inherits VerticalLayout {
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        LineEdit {
+            placeholder-text: "Search clipboard history";
+            text <=> Clips.query;
+            horizontal-stretch: 1;
+            edited(text) => { Clips.search(text); }
+        }
+        Button {
+            text: "Clear unpinned";
+            enabled: Clips.total > Clips.pinned-count;
+            clicked => { Clips.confirming = true; }
+        }
+    }
+
+    Text {
+        text: Clips.total == 1 ? "1 item" : Clips.total + " items"
+            + (Clips.pinned-count > 0 ? " \u{b7} " + Clips.pinned-count + " pinned" : "");
+        font-size: 12px;
+        color: Tone.secondary-text;
+    }
+
+    if Clips.confirming: InfoBar {
+        warning: true;
+        message: "Clear " + (Clips.total - Clips.pinned-count) + " unpinned items? Pinned items stay. This can't be undone.";
+        HorizontalLayout {
+            spacing: 8px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            Button {
+                text: "Clear";
+                primary: true;
+                clicked => {
+                    Clips.confirming = false;
+                    Clips.clear-unpinned();
+                }
+            }
+            Button {
+                text: "Cancel";
+                clicked => { Clips.confirming = false; }
+            }
+        }
+    }
+
+    if Clips.rows.length == 0: Text {
+        text: Clips.total == 0 ? "Nothing copied yet. Copy some text or a picture and it shows up here." : "Nothing matches your search.";
+        wrap: word-wrap;
+        color: Tone.secondary-text;
+    }
+
+    if Clips.rows.length > 0: CardGroup {
+        for row[position] in Clips.rows: ClipItem {
+            item: row;
+            copy => { Clips.copy(position); }
+            pin(on) => { Clips.pin(position, on); }
+            delete => { Clips.delete(position); }
+        }
+    }
+}

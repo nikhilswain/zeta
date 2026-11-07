@@ -4,9 +4,10 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use zeta_clipboard::History;
+use zeta_clipboard::{Entry, History};
 use zeta_core::Feature;
 use zeta_settings::{IMPLEMENTED_FEATURES, LoadSource, Settings, Store};
+use zeta_ui::pages::clipboard::ClipboardAction;
 use zeta_win::{AwakeMode, KeepAwake, LayoutService, ScrollHook, Tray, TrayEvent};
 
 use crate::status::FeatureStatus;
@@ -307,6 +308,40 @@ impl<S: Services> Runtime<S> {
         self.notify();
     }
 
+    /// Pin, delete or clear from the Clipboard page. Copy needs the OS
+    /// clipboard, so the caller does it with `clipboard_entry`.
+    pub fn clipboard_action(&mut self, action: ClipboardAction) {
+        let Some(history) = self.history.as_mut() else {
+            return;
+        };
+        let changed = match action {
+            ClipboardAction::Pin(index, at, pinned) => {
+                locate(history, index, at).is_some_and(|index| history.set_pinned(index, pinned))
+            }
+            ClipboardAction::Delete(index, at) => {
+                locate(history, index, at).is_some_and(|index| history.remove(index))
+            }
+            ClipboardAction::ClearUnpinned => {
+                history.clear();
+                true
+            }
+            ClipboardAction::Copy(..) => false,
+        };
+        if changed {
+            self.save_history();
+        }
+    }
+
+    pub fn clipboard_entry(&self, index: usize, at: u64) -> Option<Entry> {
+        let history = self.history.as_ref()?;
+        history.entries.get(locate(history, index, at)?).cloned()
+    }
+
+    /// Where picture entries keep their bytes.
+    pub fn clipboard_images_dir(&self) -> PathBuf {
+        self.store.root().join("clipboard-images")
+    }
+
     /// `f` runs after any state change so open UI can refresh.
     pub fn subscribe(&mut self, f: Box<dyn Fn()>) {
         self.subscribers.push(f);
@@ -548,6 +583,14 @@ impl<S: Services> Runtime<S> {
     }
 }
 
+/// The row the page meant: `index` unless entries moved since, then by time.
+fn locate(history: &History, index: usize, at: u64) -> Option<usize> {
+    match history.entries.get(index) {
+        Some(entry) if entry.at == at => Some(index),
+        _ => history.entries.iter().position(|entry| entry.at == at),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -559,6 +602,7 @@ mod tests {
     use zeta_win::{Tray, TrayEvent};
 
     use crate::status::FeatureStatus;
+    use zeta_ui::pages::clipboard::ClipboardAction;
 
     #[derive(Default)]
     struct FakeState {
@@ -772,5 +816,43 @@ mod tests {
         }));
         let runtime = start(sandbox("hotkeys-taken"), &state);
         assert_eq!(runtime.unavailable_hotkeys(), [12]);
+    }
+
+    fn clipboard_runtime(name: &str) -> (Runtime<Fake>, Rc<RefCell<FakeState>>) {
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(sandbox(name), &state);
+        runtime.set_feature_installed(Feature::ClipboardHistory, true);
+        (runtime, state)
+    }
+
+    fn texts(runtime: &Runtime<Fake>) -> Vec<String> {
+        let history = runtime.history().expect("clipboard history is installed");
+        history.iter().map(|entry| entry.text.clone()).collect()
+    }
+
+    #[test]
+    fn pinned_survive_clear() {
+        let (mut runtime, _state) = clipboard_runtime("clip-clear");
+        let history = runtime.history_mut().unwrap();
+        history.push("keep", 1);
+        history.push("drop", 2);
+
+        runtime.clipboard_action(ClipboardAction::Pin(1, 1, true));
+        runtime.clipboard_action(ClipboardAction::ClearUnpinned);
+        assert_eq!(texts(&runtime), ["keep"]);
+        let saved = History::load(&runtime.history_path());
+        assert_eq!(saved.len(), 1, "the clear was saved");
+    }
+
+    #[test]
+    fn stale_click_finds_the_entry_by_time() {
+        let (mut runtime, _state) = clipboard_runtime("clip-stale");
+        let history = runtime.history_mut().unwrap();
+        history.push("a", 1);
+        history.push("b", 2);
+        // The page showed [b, a]; "c" arrives before the click on "a" (index 1).
+        runtime.history_mut().unwrap().push("c", 3);
+        runtime.clipboard_action(ClipboardAction::Delete(1, 1));
+        assert_eq!(texts(&runtime), ["c", "b"]);
     }
 }

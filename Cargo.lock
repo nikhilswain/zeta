@@ -5861,6 +5861,7 @@ dependencies = [
  "i-slint-backend-testing",
  "slint",
  "slint-build",
+ "zeta-clipboard",
  "zeta-core",
 ]
 

@@ -18,6 +18,7 @@
 - 14:38 — General page About no longer shows a credit row; it lists the version, licence and data folder.
 - 14:46 — Settings window Keep awake page: on/off, keep the screen on too, stay awake for (until turned off / 30 min / 1 h / 2 h / 4 h; a custom value set with zeta --set is listed as-is) and stop below a battery level (off / 10 / 20 / 30 %). Both limits now actually work: Keep awake turns itself off when its time is up or, on battery, below the chosen level (checked every 2 s); the status line shows the time left.
 - 14:51 — Settings window Window layout page: gap between windows and at screen edges (None / 8 / 16 / 32 / 64 / 128 px, custom values kept), margin maximize 0-25 %, repeat-a-side-shortcut-to-change-size switch, and the full shortcut list with any shortcut another app has already taken marked (plus a warning bar). The gap presets now live in one place shared with the old panel.
+- 14:59 — Settings window Clipboard history page: search, newest first with relative times (Just now, 5 min ago, Yesterday...), picture entries with a thumbnail and their size, and per-row Copy, Pin/Unpin and Delete. Clear unpinned asks first (the only action that does) and keeps pinned items. Clicks made just as a new copy arrives still act on the row you clicked.
 
 ## Verified
 
@@ -31,3 +32,4 @@
 - 14:35 — General page checked in the sandbox in dark and in light (appearance=light): theme, Mica and controls follow; cargo xtask all passes. Open folder was not pressed (it would open Explorer on the desktop).
 - 14:46 — Keep awake page checked in the sandbox through UI Automation: switching it on with a 30 min duration showed 'for another 30 min', the screen switch and on/off were written to settings.json; expiry and battery floor covered by runtime tests. cargo xtask all passes.
 - 14:51 — Window layout page checked in the sandbox: the size-cycling switch wrote side_repeat_cycles_thirds to settings.json; the page flagged Ctrl+Alt+M as taken, matching the hotkey log on this PC. cargo xtask all passes.
+- 14:59 — Clipboard page checked in the sandbox on a seeded test history via UI Automation: Pin, Clear unpinned with its confirmation (pinned items kept) and Delete (picture file removed too) all saved to clipboard.json; the sandbox history was restored afterwards. Copy was not pressed, to leave the real clipboard alone. cargo xtask all passes.

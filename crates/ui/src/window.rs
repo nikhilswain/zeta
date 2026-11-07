@@ -12,6 +12,7 @@ use crate::features::{FeaturesTab, RowState, feature_rows};
 use crate::home::{HomeCard, version_text};
 use crate::nav::{self, Page, PageId};
 use crate::notes::{NOTES, parse_notes};
+use crate::pages::clipboard::{ClipRow, ClipboardAction, Thumbnail, clipboard_rows};
 use crate::pages::keep_awake::{
     KeepAwakeChange, KeepAwakeView, battery_floor_at, battery_floor_options, duration_at,
     duration_options,
@@ -21,8 +22,9 @@ use crate::pages::window_layout::{
 };
 use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
-    Awake, Crumb, FeatureGroupData, FeatureRowData, Features, General, Home, HomeCardData, Motion,
-    Nav, NavEntry, ReleaseData, SearchRow, SettingsWindow, ShortcutData, WindowLayout,
+    Awake, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features, General, Home,
+    HomeCardData, Motion, Nav, NavEntry, ReleaseData, SearchRow, SettingsWindow, ShortcutData,
+    WindowLayout,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -35,6 +37,9 @@ struct State {
     tab: Option<FeaturesTab>,
     awake: KeepAwakeView,
     layout: WindowLayoutView,
+    clip_rows: Vec<ClipRow>,
+    clip_total: usize,
+    on_clip_search: Option<Rc<dyn Fn()>>,
     index: Vec<SearchEntry>,
     hits: Vec<SearchHit>,
     on_navigate: Option<Rc<dyn Fn(Page)>>,
@@ -311,6 +316,85 @@ impl SettingsUi {
         layout.on_cycles_toggled(move |on| f(WindowLayoutChange::CyclesThirds(on)));
     }
 
+    /// Rows for the Clipboard page, filtered by its search box. `thumb` loads a
+    /// picture entry's thumbnail.
+    pub fn set_clipboard(
+        &self,
+        history: Option<&zeta_clipboard::History>,
+        now: u64,
+        thumb: &dyn Fn(&zeta_clipboard::ImageMeta) -> Option<Rc<Thumbnail>>,
+    ) {
+        let clips = self.window.global::<Clips>();
+        let query = clips.get_query().to_string();
+        let (rows, total, pinned) = match history {
+            Some(history) => (
+                clipboard_rows(history, &query, now, thumb),
+                history.len(),
+                history.iter().filter(|entry| entry.pinned).count(),
+            ),
+            None => (Vec::new(), 0, 0),
+        };
+        clips.set_total(total as i32);
+        clips.set_pinned_count(pinned as i32);
+        let mut state = self.state.borrow_mut();
+        if state.clip_rows == rows && state.clip_total == total {
+            return;
+        }
+        clips.set_rows(model(rows.iter().map(clip_row_data).collect()));
+        state.clip_rows = rows;
+        state.clip_total = total;
+    }
+
+    pub fn on_clipboard(&self, f: impl Fn(ClipboardAction) + 'static) {
+        let f = Rc::new(f);
+        let clips = self.window.global::<Clips>();
+        let row = {
+            let state = self.state.clone();
+            move |position: i32| {
+                let state = state.borrow();
+                let row = state.clip_rows.get(usize::try_from(position).ok()?)?;
+                Some((row.index, row.at))
+            }
+        };
+        clips.on_copy({
+            let (f, row) = (f.clone(), row.clone());
+            move |position| {
+                if let Some((index, at)) = row(position) {
+                    f(ClipboardAction::Copy(index, at));
+                }
+            }
+        });
+        clips.on_pin({
+            let (f, row) = (f.clone(), row.clone());
+            move |position, pinned| {
+                if let Some((index, at)) = row(position) {
+                    f(ClipboardAction::Pin(index, at, pinned));
+                }
+            }
+        });
+        clips.on_delete({
+            let f = f.clone();
+            move |position| {
+                if let Some((index, at)) = row(position) {
+                    f(ClipboardAction::Delete(index, at));
+                }
+            }
+        });
+        clips.on_clear_unpinned(move || f(ClipboardAction::ClearUnpinned));
+        let state = self.state.clone();
+        clips.on_search(move |_| {
+            let hook = state.borrow().on_clip_search.clone();
+            if let Some(hook) = hook {
+                hook();
+            }
+        });
+    }
+
+    /// The search text changed; call `set_clipboard` again.
+    pub fn on_clipboard_search(&self, f: impl Fn() + 'static) {
+        self.state.borrow_mut().on_clip_search = Some(Rc::new(f));
+    }
+
     /// App theme choice: 0 follow Windows, 1 light, 2 dark.
     pub fn set_appearance(&self, choice: i32) {
         self.window.global::<General>().set_appearance(choice);
@@ -424,6 +508,27 @@ fn refresh_features(window: &SettingsWindow, state: &State) {
     });
     features.set_installed_count(state.installed.len() as i32);
     features.set_groups(model(groups));
+}
+
+fn clip_row_data(row: &ClipRow) -> ClipRowData {
+    ClipRowData {
+        label: row.label.as_str().into(),
+        time: row.time.as_str().into(),
+        pinned: row.pinned,
+        has_image: row.thumb.is_some(),
+        image: row
+            .thumb
+            .as_ref()
+            .map(|thumb| {
+                let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                    &thumb.rgba,
+                    thumb.width,
+                    thumb.height,
+                );
+                slint::Image::from_rgba8(buffer)
+            })
+            .unwrap_or_default(),
+    }
 }
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {

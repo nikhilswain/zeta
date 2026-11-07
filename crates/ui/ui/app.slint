@@ -6,8 +6,9 @@ import { FeaturesPage, Features, FeatureRowData, FeatureGroupData } from "pages/
 import { GeneralPage, General } from "pages/general.slint";
 import { KeepAwakePage, Awake } from "pages/keep-awake.slint";
 import { WindowLayoutPage, WindowLayout, ShortcutData } from "pages/window-layout.slint";
+import { ClipboardPage, Clips, ClipRowData } from "pages/clipboard.slint";
 
-export { Nav, NavEntry, Crumb, SearchRow, Motion, Home, HomeCardData, ReleaseData, Features, FeatureRowData, FeatureGroupData, General, Awake, WindowLayout, ShortcutData }
+export { Nav, NavEntry, Crumb, SearchRow, Motion, Home, HomeCardData, ReleaseData, Features, FeatureRowData, FeatureGroupData, General, Awake, WindowLayout, ShortcutData, Clips, ClipRowData }
 
 export component SettingsWindow inherits Window {
     /// False when Windows gives us no Mica (transparency off, high contrast, Windows 10).
@@ -35,7 +36,8 @@ export component SettingsWindow inherits Window {
         if Nav.current == "general": GeneralPage { }
         if Nav.current == "keep-awake": KeepAwakePage { }
         if Nav.current == "window-layout": WindowLayoutPage { }
-        if Nav.current != "home" && Nav.current != "features" && Nav.current != "general" && Nav.current != "keep-awake" && Nav.current != "window-layout": Text {
+        if Nav.current == "clipboard": ClipboardPage { }
+        if Nav.current != "home" && Nav.current != "features" && Nav.current != "general" && Nav.current != "keep-awake" && Nav.current != "window-layout" && Nav.current != "clipboard": Text {
             text: "This page is on its way.";
             color: Tone.secondary-text;
         }

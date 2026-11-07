@@ -3,6 +3,7 @@
 //! hidden (not destroyed) on close, Mica re-applied when the theme changes.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -10,6 +11,7 @@ use zeta_core::{Feature, IMPLEMENTED};
 use zeta_settings::Appearance;
 use zeta_ui::home::{FeatureStatus, StatusSource, home_cards};
 use zeta_ui::nav::{Page, PageId};
+use zeta_ui::pages::clipboard::{ClipboardAction, Thumbnail, dib_thumbnail};
 use zeta_ui::pages::keep_awake::{KeepAwakeChange, KeepAwakeView, remaining_text};
 use zeta_ui::pages::window_layout::{WindowLayoutChange, WindowLayoutView, shortcut_rows};
 use zeta_ui::slint;
@@ -192,6 +194,24 @@ impl UiHost {
             }
         });
 
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_clipboard(move |action| {
+            match action {
+                // The listener records the copy, which refreshes the page.
+                ClipboardAction::Copy(index, at) => copy_entry(&runtime.borrow(), index, at),
+                action => runtime.borrow_mut().clipboard_action(action),
+            }
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &runtime.borrow());
+            }
+        });
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_clipboard_search(move || {
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &runtime.borrow());
+            }
+        });
+
         // Changes made elsewhere (tray menu, hotkeys) show up while the window is open.
         // Subscribers run inside a runtime borrow, so the refresh waits a turn.
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
@@ -220,6 +240,62 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_home(&home_cards(runtime));
     ui.set_keep_awake(&keep_awake_view(runtime));
     ui.set_window_layout(&window_layout_view(runtime));
+    let images = runtime.clipboard_images_dir();
+    ui.set_clipboard(runtime.history(), unix_now(), &|meta| {
+        thumbnail(&images, meta.hash, &meta.file)
+    });
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0)
+}
+
+thread_local! {
+    /// Decoded once per picture; keyed by content hash.
+    static THUMBNAILS: RefCell<HashMap<u64, Option<Rc<Thumbnail>>>> = RefCell::new(HashMap::new());
+}
+
+fn thumbnail(images: &std::path::Path, hash: u64, file: &str) -> Option<Rc<Thumbnail>> {
+    THUMBNAILS.with(|cache| {
+        cache
+            .borrow_mut()
+            .entry(hash)
+            .or_insert_with(|| {
+                let bytes = std::fs::read(images.join(file)).ok()?;
+                dib_thumbnail(&bytes, 96, 72).map(Rc::new)
+            })
+            .clone()
+    })
+}
+
+/// Put a history entry back on the clipboard (text, or the picture as DIB + PNG).
+fn copy_entry(runtime: &Runtime, index: usize, at: u64) {
+    let Some(entry) = runtime.clipboard_entry(index, at) else {
+        return;
+    };
+    let result = match &entry.image {
+        Some(image) => {
+            let images = runtime.clipboard_images_dir();
+            match std::fs::read(images.join(&image.file)) {
+                Ok(dib) => {
+                    let png = image
+                        .png
+                        .as_ref()
+                        .and_then(|name| std::fs::read(images.join(name)).ok());
+                    zeta_win::clipboard::write_image(&dib, png.as_deref())
+                        .map_err(|err| err.to_string())
+                }
+                Err(err) => Err(err.to_string()),
+            }
+        }
+        None => zeta_win::clipboard::write_text(&entry.text).map_err(|err| err.to_string()),
+    };
+    if let Err(err) = result {
+        elog!("cannot copy the clipboard entry: {err}");
+    }
 }
 
 fn window_layout_view(runtime: &Runtime) -> WindowLayoutView {
