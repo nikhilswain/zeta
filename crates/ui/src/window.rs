@@ -237,6 +237,7 @@ impl SettingsUi {
             .iter()
             .map(|card| HomeCardData {
                 key: Page::Feature(card.page).key().into(),
+                group: nav::group_of(card.page).id().into(),
                 icon: page_icon(card.page).into(),
                 title: card.title.as_str().into(),
                 status: card.status.as_str().into(),
@@ -1002,6 +1003,29 @@ mod tests {
             before.2 != ui.window.global::<Awake>().get_durations(),
             "rewritten"
         );
+    }
+
+    #[test]
+    fn group_pages_list_their_feature_pages() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = SettingsUi::new().expect("window");
+        let card = |page| HomeCard {
+            page,
+            title: String::new(),
+            status: String::new(),
+            failed: false,
+            shortcut: None,
+            switch: None,
+        };
+        ui.set_home(&[card(PageId::KeepAwake), card(PageId::Scrolling)]);
+        let groups: Vec<String> = ui
+            .window
+            .global::<Home>()
+            .get_cards()
+            .iter()
+            .map(|row| row.group.to_string())
+            .collect();
+        assert_eq!(groups, ["energyDisplay", "mouseKeyboard"]);
     }
 
     #[test]

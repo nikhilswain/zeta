@@ -6,6 +6,8 @@ import { Nav } from "../shell.slint";
 
 export struct HomeCardData {
     key: string,
+    /// Sidebar group the page sits in; group pages list their own cards.
+    group: string,
     icon: string,
     title: string,
     status: string,
@@ -33,6 +35,39 @@ component SectionTitle inherits Text {
     font-size: 14px;
     font-weight: 600;
     color: Palette.foreground;
+}
+
+/// One installed feature page: summary, shortcut, and its switch or an arrow.
+component PageCard inherits SettingCard {
+    in property <HomeCardData> card;
+    icon: card.icon;
+    title: card.title;
+    description: card.status;
+    warning: card.failed;
+    clickable: true;
+    clicked => { Nav.navigate(card.key); }
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: end;
+        for key in card.keys: KeyCap { text: key; }
+        if card.keys.length > 0: Rectangle { width: 12px; }
+        if card.has-switch: OnOffSwitch {
+            checked: card.on;
+            label: card.title;
+            toggled(on) => { Home.toggle(card.key, on); }
+        }
+        if !card.has-switch: Chevron { }
+    }
+}
+
+/// A sidebar group (Mouse & keyboard, ...): its pages, as on Home.
+export component GroupPage inherits VerticalLayout {
+    in property <string> group;
+    Rectangle { height: 8px; }
+    for card in Home.cards: VerticalLayout {
+        padding-bottom: card.group == root.group ? 4px : 0;
+        if card.group == root.group: PageCard { card: card; }
+    }
 }
 
 export component HomePage inherits VerticalLayout {
@@ -91,26 +126,7 @@ export component HomePage inherits VerticalLayout {
     SectionTitle { text: "Your features"; }
     Rectangle { height: 4px; }
 
-    for card in Home.cards: SettingCard {
-        icon: card.icon;
-        title: card.title;
-        description: card.status;
-        warning: card.failed;
-        clickable: true;
-        clicked => { Nav.navigate(card.key); }
-        HorizontalLayout {
-            spacing: 4px;
-            alignment: end;
-            for key in card.keys: KeyCap { text: key; }
-            if card.keys.length > 0: Rectangle { width: 12px; }
-            if card.has-switch: OnOffSwitch {
-                checked: card.on;
-                label: card.title;
-                toggled(on) => { Home.toggle(card.key, on); }
-            }
-            if !card.has-switch: Chevron { }
-        }
-    }
+    for card in Home.cards: PageCard { card: card; }
 
     Rectangle { height: 4px; }
     more := Rectangle {

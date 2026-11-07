@@ -1,7 +1,7 @@
 import { Palette } from "std-widgets.slint";
 import { Shell, Nav, NavEntry, Crumb, SearchRow } from "shell.slint";
 import { Motion, Tone } from "controls.slint";
-import { HomePage, Home, HomeCardData, ReleaseData } from "pages/home.slint";
+import { HomePage, GroupPage, Home, HomeCardData, ReleaseData } from "pages/home.slint";
 import { FeaturesPage, Features, FeatureRowData, FeatureGroupData } from "pages/features.slint";
 import { GeneralPage, General } from "pages/general.slint";
 import { KeepAwakePage, Awake } from "pages/keep-awake.slint";
@@ -42,5 +42,10 @@ export component SettingsWindow inherits Window {
         if Nav.current == "clipboard": ClipboardPage { }
         if Nav.current == "clean-url": CleanUrlPage { }
         if Nav.current == "scrolling": ScrollingPage { }
+        // Every other key is a sidebar group (windowsDock, mouseKeyboard, ...).
+        if Nav.current != "home" && Nav.current != "features" && Nav.current != "general"
+            && Nav.current != "keep-awake" && Nav.current != "window-layout"
+            && Nav.current != "clipboard" && Nav.current != "clean-url"
+            && Nav.current != "scrolling": GroupPage { group: Nav.current; }
     }
 }
