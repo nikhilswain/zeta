@@ -1,5 +1,5 @@
 [package]
-name = "zed-clipboard"
+name = "zeta-clipboard"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

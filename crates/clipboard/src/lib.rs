@@ -2,7 +2,7 @@
 //! Clipboard history: the model and its file.
 //!
 //! Text first, platform-neutral on purpose. The Win32 side (reading the
-//! clipboard, the listener, sensitive-format filtering) lives in `zed-win`;
+//! clipboard, the listener, sensitive-format filtering) lives in `zeta-win`;
 //! everything a user could disagree about is here and tested without an OS.
 //!
 //! Rules, matching upstream where it has one:
@@ -421,7 +421,7 @@ mod tests {
     #[test]
     fn an_image_survives_a_save_and_load() {
         let directory =
-            std::env::temp_dir().join(format!("zed-image-roundtrip-{}", std::process::id()));
+            std::env::temp_dir().join(format!("zeta-image-roundtrip-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("clipboard.json");
 
@@ -448,7 +448,7 @@ mod tests {
 
     #[test]
     fn images_dedupe_and_drop_their_files() {
-        let directory = std::env::temp_dir().join(format!("zed-images-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("zeta-images-{}", std::process::id()));
         let images = directory.join("clipboard-images");
         fs::create_dir_all(&images).unwrap();
         let path = directory.join("clipboard.json");
@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn image_capacity_eviction_removes_files() {
         let directory =
-            std::env::temp_dir().join(format!("zed-images-evict-{}", std::process::id()));
+            std::env::temp_dir().join(format!("zeta-images-evict-{}", std::process::id()));
         let images = directory.join("clipboard-images");
         fs::create_dir_all(&images).unwrap();
         let path = directory.join("clipboard.json");
@@ -511,7 +511,7 @@ mod tests {
 
     #[test]
     fn save_then_load_round_trips() {
-        let directory = std::env::temp_dir().join(format!("zed-clipboard-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("zeta-clipboard-{}", std::process::id()));
         let path = directory.join("clipboard.json");
         let mut history = history_with(&["alpha", "beta"]);
         history.entries[0].pinned = true;

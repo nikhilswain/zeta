@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Repo automation in Rust. `cargo xtask <command>`.
 //!
-//! Every command that runs the app points `ZED_DATA_DIR` at the repo-local
+//! Every command that runs the app points `ZETA_DATA_DIR` at the repo-local
 //! `.sandbox/` directory, so development never writes to the user's profile.
 
 use std::path::{Path, PathBuf};
@@ -39,13 +39,13 @@ fn main() -> ExitCode {
             &[],
         ),
         Some("selftest") => {
-            sandboxed_cargo(&["run", "--quiet", "--package", "zed", "--", "--selftest"])
+            sandboxed_cargo(&["run", "--quiet", "--package", "zeta", "--", "--selftest"])
         }
         Some("tray-smoke") => sandboxed_cargo(&[
             "run",
             "--quiet",
             "--package",
-            "zed",
+            "zeta",
             "--",
             "--tray-smoke",
             "1500",
@@ -69,7 +69,7 @@ fn main() -> ExitCode {
             }),
             ("test", || sandboxed_cargo(&["test", "--workspace"])),
             ("selftest", || {
-                sandboxed_cargo(&["run", "--quiet", "--package", "zed", "--", "--selftest"])
+                sandboxed_cargo(&["run", "--quiet", "--package", "zeta", "--", "--selftest"])
             }),
             ("audit", audit),
         ]),
@@ -114,7 +114,7 @@ fn sandboxed_cargo(args: &[&str]) -> i32 {
         eprintln!("cannot create {}: {err}", sandbox.display());
         return 1;
     }
-    cargo(args, &[("ZED_DATA_DIR", sandbox.display().to_string())])
+    cargo(args, &[("ZETA_DATA_DIR", sandbox.display().to_string())])
 }
 
 fn generators() -> i32 {

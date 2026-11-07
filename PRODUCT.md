@@ -42,7 +42,7 @@ One lightweight tray host owns multiple independently installable utilities, one
 
 ## Brand Commitments
 
-The working name is Zed and is not a final release identity. The product should feel compact, capable, calm, and local-first. Its primary surface is a desktop utility popover—never a website, dashboard, or marketing card grid. The original Vorssaint application is a functional and interaction reference, not an asset library or a one-for-one visual target.
+The app is named Zeta (the working name was Zed). The product should feel compact, capable, calm, and local-first. Its primary surface is a desktop utility popover—never a website, dashboard, or marketing card grid. The original Vorssaint application is a functional and interaction reference, not an asset library or a one-for-one visual target.
 
 ## Evidence on Hand
 

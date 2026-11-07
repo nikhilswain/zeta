@@ -199,7 +199,7 @@ pub fn focus_existing() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SetForegroundWindow};
 
     // SAFETY: pure lookup by our own class name.
-    let Ok(hwnd) = (unsafe { FindWindowW(w!("ZedPanelWindow"), PCWSTR::null()) }) else {
+    let Ok(hwnd) = (unsafe { FindWindowW(w!("ZetaPanelWindow"), PCWSTR::null()) }) else {
         return false;
     };
     // SAFETY: activating our own window.
@@ -212,7 +212,7 @@ impl Panel {
         let instance = unsafe { GetModuleHandleW(None) }.map_err(Error::Win)?;
         let instance = windows::Win32::Foundation::HINSTANCE(instance.0);
 
-        let class = w!("ZedPanelWindow");
+        let class = w!("ZetaPanelWindow");
         let background = unsafe { windows::Win32::Graphics::Gdi::CreateSolidBrush(SURFACE) };
         BACKGROUND_BRUSH.set(background.0 as isize);
         let panel_brush = unsafe { CreateSolidBrush(PANEL) };
@@ -319,7 +319,7 @@ impl Panel {
 
         let heading = create(
             w!("STATIC"),
-            "ZED  /  UTILITIES",
+            "ZETA  /  UTILITIES",
             WS_CHILD.0 | WS_VISIBLE.0,
             ID_HEADING,
         )?;
@@ -497,7 +497,7 @@ impl Panel {
     fn refresh(&mut self, model: &mut impl PanelModel, reset_text: bool) {
         ACTIVE_SECTION.set(self.section);
         let heading = format!(
-            "ZED  /  {}",
+            "ZETA  /  {}",
             self.sections[self.section].0.to_ascii_uppercase()
         );
         set_text(self.heading, &heading);
@@ -631,7 +631,7 @@ impl Panel {
     }
 
     fn handle_command(&mut self, model: &mut impl PanelModel, id: i32, event: u32) {
-        if std::env::var_os("ZED_PANEL_DEBUG").is_some() {
+        if std::env::var_os("ZETA_PANEL_DEBUG").is_some() {
             eprintln!(
                 "panel: command id={id} event=0x{event:04x} section={}",
                 self.section
@@ -659,7 +659,7 @@ impl Panel {
             self.refresh(model, false);
         } else if id == ID_TEXT && event == EN_CHANGE {
             let text = get_text(self.text);
-            if std::env::var_os("ZED_PANEL_DEBUG").is_some() {
+            if std::env::var_os("ZETA_PANEL_DEBUG").is_some() {
                 eprintln!("panel: text changed to {text:?}");
             }
             model.text_changed(self.section, &text);

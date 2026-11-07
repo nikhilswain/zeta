@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::window::Window;
 use crate::{Error, Result};
-use zed_layout::Rect;
+use zeta_layout::Rect;
 
 /// Converts between top-down and bottom-left coordinates for this desktop.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -162,9 +162,12 @@ mod tests {
     #[test]
     fn work_area_matches_the_window_monitor() {
         init_process();
-        let window =
-            Window::create_own("zed monitor test", Rect::new(0.0, 0.0, 400.0, 300.0), false)
-                .expect("own window");
+        let window = Window::create_own(
+            "Zeta monitor test",
+            Rect::new(0.0, 0.0, 400.0, 300.0),
+            false,
+        )
+        .expect("own window");
         let work = work_area_for(&window).expect("work area");
         let monitors = monitors().expect("monitors");
         assert!(monitors.iter().any(|m| m.work == work));

@@ -236,59 +236,59 @@ name = "xtask"
 version = "0.1.0"
 
 [[package]]
-name = "zed"
+name = "zeta"
 version = "0.1.0"
 dependencies = [
- "zed-clipboard",
- "zed-core",
- "zed-layout",
- "zed-scroll",
- "zed-settings",
- "zed-urlcleaner",
- "zed-win",
+ "zeta-clipboard",
+ "zeta-core",
+ "zeta-layout",
+ "zeta-scroll",
+ "zeta-settings",
+ "zeta-urlcleaner",
+ "zeta-win",
 ]
 
 [[package]]
-name = "zed-clipboard"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "zed-core"
-version = "0.1.0"
-
-[[package]]
-name = "zed-layout"
-version = "0.1.0"
-
-[[package]]
-name = "zed-scroll"
-version = "0.1.0"
-
-[[package]]
-name = "zed-settings"
+name = "zeta-clipboard"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "zed-core",
- "zed-scroll",
 ]
 
 [[package]]
-name = "zed-urlcleaner"
+name = "zeta-core"
 version = "0.1.0"
 
 [[package]]
-name = "zed-win"
+name = "zeta-layout"
+version = "0.1.0"
+
+[[package]]
+name = "zeta-scroll"
+version = "0.1.0"
+
+[[package]]
+name = "zeta-settings"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "zeta-core",
+ "zeta-scroll",
+]
+
+[[package]]
+name = "zeta-urlcleaner"
+version = "0.1.0"
+
+[[package]]
+name = "zeta-win"
 version = "0.1.0"
 dependencies = [
  "windows",
- "zed-layout",
- "zed-scroll",
+ "zeta-layout",
+ "zeta-scroll",
 ]
 
 [[package]]

@@ -3,7 +3,7 @@
 //!
 //! Storage rules that exist for safety, not style:
 //!   * nothing is written to the registry or to any system directory; the
-//!     root is `%LOCALAPPDATA%\zed` unless `ZED_DATA_DIR` says
+//!     root is `%LOCALAPPDATA%\zed` unless `ZETA_DATA_DIR` says
 //!     otherwise (tests and `cargo xtask` always point it at `./.sandbox`);
 //!   * writes are atomic (temp file + rename), so a crash cannot truncate the
 //!     only copy of a user's settings;
@@ -18,7 +18,7 @@ pub use store::{LoadSource, Loaded, Store, Warning};
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use zed_core::{Availability, Feature};
+use zeta_core::{Availability, Feature};
 
 pub const SCHEMA_VERSION: u32 = 2;
 
@@ -88,7 +88,7 @@ impl Default for ScrollSettings {
             invert_horizontal: false,
             linear: false,
             smooth: false,
-            frames_per_notch: zed_scroll::DEFAULT_FRAMES_PER_NOTCH,
+            frames_per_notch: zeta_scroll::DEFAULT_FRAMES_PER_NOTCH,
             horizontal_modifier: String::new(),
             excluded: String::new(),
         }
@@ -324,14 +324,14 @@ impl Settings {
             });
         }
         self.scroll.excluded.retain(|c| !c.is_control());
-        if !(1..=zed_scroll::MAX_FRAMES).contains(&self.scroll.frames_per_notch) {
+        if !(1..=zeta_scroll::MAX_FRAMES).contains(&self.scroll.frames_per_notch) {
             self.scroll.frames_per_notch = self
                 .scroll
                 .frames_per_notch
-                .clamp(1, zed_scroll::MAX_FRAMES);
+                .clamp(1, zeta_scroll::MAX_FRAMES);
             warnings.push(Warning::ClampedField {
                 field: "scroll.frames_per_notch",
-                max: zed_scroll::MAX_FRAMES,
+                max: zeta_scroll::MAX_FRAMES,
             });
         }
 

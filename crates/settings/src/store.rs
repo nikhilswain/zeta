@@ -67,18 +67,29 @@ impl Store {
         Self { root: root.into() }
     }
 
-    /// `ZED_DATA_DIR` wins (tests and `cargo xtask`), then `%LOCALAPPDATA%\zed`.
+    /// `ZETA_DATA_DIR` wins (tests and `cargo xtask`), then the deprecated
+    /// `ZED_DATA_DIR`, then `%LOCALAPPDATA%\Zeta`.
     ///
     /// No registry and no system directory is ever used.
     pub fn resolve() -> Self {
-        if let Some(dir) = std::env::var_os("ZED_DATA_DIR") {
-            return Self::at(PathBuf::from(dir));
+        Self::resolve_reporting().0
+    }
+
+    /// Like [`Store::resolve`], also returning the new root when the legacy
+    /// `zed` folder was moved there by this call.
+    pub fn resolve_reporting() -> (Self, Option<PathBuf>) {
+        if let Some(dir) =
+            std::env::var_os("ZETA_DATA_DIR").or_else(|| std::env::var_os("ZED_DATA_DIR"))
+        {
+            return (Self::at(PathBuf::from(dir)), None);
         }
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join(".zed")))
+            .or_else(|| std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join(".zeta")))
             .unwrap_or_else(std::env::temp_dir);
-        Self::at(base.join("zed"))
+        let result = migrate_legacy_root(&base);
+        let root = root_after_migration(&base, &result);
+        (Self::at(root), result.ok().flatten())
     }
 
     pub fn root(&self) -> &Path {
@@ -158,11 +169,31 @@ impl Store {
     }
 }
 
+/// Moves `<base>\zed` to `<base>\Zeta` when only the legacy folder exists.
+/// Returns the new path when it moved.
+/// A failed move must not strand the user's data behind a fresh empty root.
+fn root_after_migration(base: &Path, result: &io::Result<Option<PathBuf>>) -> PathBuf {
+    match result {
+        Err(_) => base.join("zed"),
+        Ok(_) => base.join("Zeta"),
+    }
+}
+
+pub fn migrate_legacy_root(local_app_data: &Path) -> io::Result<Option<PathBuf>> {
+    let legacy = local_app_data.join("zed");
+    let current = local_app_data.join("Zeta");
+    if !legacy.is_dir() || current.exists() {
+        return Ok(None);
+    }
+    fs::rename(&legacy, &current)?;
+    Ok(Some(current))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
-    use zed_core::Feature;
+    use zeta_core::Feature;
 
     struct TempDir(PathBuf);
 
@@ -171,7 +202,7 @@ mod tests {
             static COUNTER: AtomicU32 = AtomicU32::new(0);
             let n = COUNTER.fetch_add(1, Ordering::Relaxed);
             let path =
-                std::env::temp_dir().join(format!("zed-test-{tag}-{}-{n}", std::process::id()));
+                std::env::temp_dir().join(format!("zeta-test-{tag}-{}-{n}", std::process::id()));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).expect("create temp dir");
             Self(path)
@@ -277,5 +308,43 @@ mod tests {
             w,
             Warning::DroppedUnknownSwitch(id) if id == "ghost"
         )));
+    }
+
+    #[test]
+    fn migrates_legacy_root_once() {
+        let dir = TempDir::new("migrate");
+        fs::create_dir_all(dir.path().join("zed")).unwrap();
+        fs::write(dir.path().join("zed").join("settings.json"), b"{}").unwrap();
+
+        let moved = migrate_legacy_root(dir.path()).expect("migrate");
+        assert_eq!(moved, Some(dir.path().join("Zeta")));
+        assert!(dir.path().join("Zeta").join("settings.json").exists());
+        assert!(!dir.path().join("zed").exists());
+    }
+
+    #[test]
+    fn migration_leaves_existing_new_root() {
+        let dir = TempDir::new("migrate-both");
+        fs::create_dir_all(dir.path().join("zed")).unwrap();
+        fs::create_dir_all(dir.path().join("Zeta")).unwrap();
+
+        assert_eq!(migrate_legacy_root(dir.path()).expect("migrate"), None);
+        assert!(dir.path().join("zed").exists());
+        assert!(dir.path().join("Zeta").exists());
+    }
+
+    #[test]
+    fn migration_noop_without_legacy() {
+        let dir = TempDir::new("migrate-none");
+        assert_eq!(migrate_legacy_root(dir.path()).expect("migrate"), None);
+        assert!(!dir.path().join("Zeta").exists());
+    }
+
+    #[test]
+    fn failed_migration_keeps_using_legacy_root() {
+        let base = Path::new("C:/base");
+        let failed = Err(io::Error::other("locked"));
+        assert_eq!(root_after_migration(base, &failed), base.join("zed"));
+        assert_eq!(root_after_migration(base, &Ok(None)), base.join("Zeta"));
     }
 }

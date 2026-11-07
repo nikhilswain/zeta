@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_HOTKEY};
 use crate::{Error, Result};
 
 /// Post a `WM_HOTKEY` for `id` to this thread, exactly as the OS would when the
-/// chord fires. Used by `zed --hotkey-pump` and by tests: it proves the message
+/// chord fires. Used by `zeta --hotkey-pump` and by tests: it proves the message
 /// path without synthesising input.
 pub fn post_hotkey(id: u32) -> Result<()> {
     // SAFETY: posts to our own thread queue.

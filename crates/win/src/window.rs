@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::Error;
 use crate::Result;
 use crate::monitors::Flip;
-use zed_layout::Rect;
+use zeta_layout::Rect;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Window {
@@ -107,7 +107,7 @@ impl Window {
         let instance = unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(None) }
             .map_err(Error::Win)?;
         let instance = windows::Win32::Foundation::HINSTANCE(instance.0);
-        let class = windows::core::w!("ZedOwnWindow");
+        let class = windows::core::w!("ZetaOwnWindow");
 
         // SAFETY: our own window uses the default handler for every message.
         unsafe extern "system" fn default_proc(
@@ -203,12 +203,12 @@ pub fn pump_once() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zed_layout::Rect;
+    use zeta_layout::Rect;
 
     #[test]
     fn own_hidden_window_round_trips_a_frame() {
         crate::monitors::init_process();
-        let window = Window::create_own("zed test", Rect::new(120.0, 150.0, 800.0, 500.0), false)
+        let window = Window::create_own("Zeta test", Rect::new(120.0, 150.0, 800.0, 500.0), false)
             .expect("own window");
         assert!(window.is_own_process());
         assert!(window.is_resizable());
@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn targets_are_never_taken_from_our_own_process() {
-        let window = Window::create_own("zed test", Rect::new(0.0, 0.0, 400.0, 300.0), false)
+        let window = Window::create_own("Zeta test", Rect::new(0.0, 0.0, 400.0, 300.0), false)
             .expect("own window");
         assert!(window.is_own_process());
         assert!(window.still_exists());

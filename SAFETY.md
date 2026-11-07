@@ -28,7 +28,7 @@ nothing here may do that without an explicit, informed decision.
 
 | Layer | How |
 |---|---|
-| Data root | `ZED_DATA_DIR` → `<repo>/.sandbox/`. `cargo xtask run/test/selftest` set this automatically; an installed build falls back to `%LOCALAPPDATA%\zed`. |
+| Data root | `ZETA_DATA_DIR` (legacy `ZED_DATA_DIR` still read) → `<repo>/.sandbox/`. `cargo xtask run/test/selftest` set this automatically; an installed build falls back to `%LOCALAPPDATA%\zed`. |
 | Unit tests | Each test creates and removes its own directory under `%TEMP%`; no test reads or writes a shared location. |
 | Toolchain | Per-user Rust in `%USERPROFILE%\.cargo` and `%USERPROFILE%\.rustup`; GNU host with its own linker, so no Visual Studio install is needed. |
 | Visible UI | Creating our own window or tray icon is allowed (it is our process's UI) but any test that shows something is opt-in, short-lived and cleaned up in `Drop`. |

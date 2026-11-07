@@ -1,5 +1,5 @@
 [package]
-name = "zed-core"
+name = "zeta-core"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

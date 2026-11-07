@@ -1,4 +1,4 @@
-# Zed — Rust port workspace
+# Zeta — Rust port workspace
 
 This folder is the working home for a **Rust equivalent of
 [`vorssaint/vorssaint-utils`](https://github.com/vorssaint/vorssaint-utils)** —
@@ -10,7 +10,7 @@ behaviour, the macOS surface area, and the safety rules**, then rebuild them in
 Rust feature by feature with tests that pin the same contracts.
 
 ```
-zed/
+zeta/
 ├─ upstream/                  read-only reference clone (GPL-3.0-or-later)
 ├─ analysis/                  the reverse-engineering dossier  ← start here
 │  ├─ 00-executive-summary.md
@@ -37,7 +37,7 @@ zed/
 ├─ crates/layout/             window-layout geometry (41 actions, pure, tested)
 ├─ crates/settings/           typed settings, sandbox-aware store, sanitizers
 ├─ crates/win/                the only Win32 crate: tray, panel, monitors, windows, hotkeys, layout
-├─ apps/zed/               `zed` binary: tray, --selftest, probes
+├─ apps/zeta/                 `zeta` binary: tray, --selftest, probes
 ├─ xtask/                     `cargo xtask fmt|check|test|clippy|selftest|audit|gen`
 ├─ .sandbox/                  development state root (gitignored)
 ├─ SAFETY.md                  hard rules: no elevation, no system writes, sandbox
@@ -75,7 +75,7 @@ which needs `dlltool` plus an assembler from mingw-w64 binutils, and 0.58 ships
 prebuilt GNU import libraries instead.
 
 State never leaves the repo during development: every `cargo xtask` command sets
-`ZED_DATA_DIR=<repo>/.sandbox`. An installed build uses `%LOCALAPPDATA%\zed`.
+`ZETA_DATA_DIR=<repo>/.sandbox`. An installed build uses `%LOCALAPPDATA%\zed`.
 See [SAFETY.md](SAFETY.md) for the hard rules and the approval protocol.
 
 ## Commands
@@ -85,12 +85,12 @@ cargo xtask all          # fmt check, clippy -D warnings, tests, selftest, audit
 cargo xtask test         # workspace tests in the sandbox
 cargo xtask selftest     # catalog + settings + screen + execution-state probes
 cargo xtask tray-smoke   # create the tray for ~1.5s and remove it (visible)
-zed --ui [0|1|2|3]        # panel: clipboard, clean URL, layout, scrolling
-zed --layout-smoke        # place our own window through every action (visible)
-zed --hotkeys             # print the layout shortcut table
-zed --features            # list the implemented modules and install state
-zed --feature-remove ID   # stop/uninstall one module; settings are preserved
-zed --feature-install ID  # reinstall it and restore its saved settings
+zeta --ui [0|1|2|3]        # panel: clipboard, clean URL, layout, scrolling
+zeta --layout-smoke        # place our own window through every action (visible)
+zeta --hotkeys             # print the layout shortcut table
+zeta --features            # list the implemented modules and install state
+zeta --feature-remove ID   # stop/uninstall one module; settings are preserved
+zeta --feature-install ID  # reinstall it and restore its saved settings
 cargo xtask audit        # fail on elevation / system-directory references
 cargo xtask gen          # regenerate the feature enum and Windows scope listing
 ```

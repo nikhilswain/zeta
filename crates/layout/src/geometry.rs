@@ -822,7 +822,7 @@ mod tests {
     }
 
     #[test]
-    fn anchored_pins_an_oversized_window_to_the_leading_edge() {
+    fn anchored_pins_an_oversizeta_window_to_the_leading_edge() {
         assert_eq!(
             anchored(
                 L::LeftHalf,

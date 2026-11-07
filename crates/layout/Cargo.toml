@@ -1,5 +1,5 @@
 [package]
-name = "zed-layout"
+name = "zeta-layout"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

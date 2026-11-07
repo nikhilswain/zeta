@@ -30,7 +30,7 @@ past it. Eight catalog features now have concrete runtimes:
 
 Availability schema 2 is the runtime owner: uninstalling a feature hides its
 tray action, unregisters its hotkey/listener/hook and preserves its settings;
-reinstalling restores those settings. `zed --features`, `--feature-install ID`
+reinstalling restores those settings. `zeta --features`, `--feature-install ID`
 and `--feature-remove ID` expose the contract until the visual feature hub is
 built.
 

@@ -1,5 +1,5 @@
 [package]
-name = "zed-win"
+name = "zeta-win"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -7,8 +7,8 @@ rust-version.workspace = true
 description = "Thin, audited Win32 surface (tray, execution state, metrics)"
 
 [dependencies]
-zed-scroll.workspace = true
-zed-layout.workspace = true
+zeta-scroll.workspace = true
+zeta-layout.workspace = true
 windows = { workspace = true, features = [
     "Wdk_System_SystemServices",
     "Win32_Foundation",

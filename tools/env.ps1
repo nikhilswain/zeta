@@ -27,10 +27,10 @@ $sandboxDir = Join-Path $root '.sandbox'
 New-Item -ItemType Directory -Force -Path $sandboxDir | Out-Null
 
 if ($Sandbox) {
-    $env:ZED_DATA_DIR = $sandboxDir
+    $env:ZETA_DATA_DIR = $sandboxDir
     Write-Host "state:   $sandboxDir (sandbox)"
 } else {
-    Remove-Item Env:ZED_DATA_DIR -ErrorAction SilentlyContinue
+    Remove-Item Env:ZETA_DATA_DIR -ErrorAction SilentlyContinue
     Write-Host "state:   $env:LOCALAPPDATA\zed (real)"
 }
 

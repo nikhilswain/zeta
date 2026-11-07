@@ -291,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn transfer_clamps_oversized_windows() {
+    fn transfer_clamps_oversizeta_windows() {
         let source = r(0.0, 40.0, 1440.0, 860.0);
         let next = r(1440.0, 80.0, 1920.0, 1000.0);
         assert_eq!(

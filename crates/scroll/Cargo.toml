@@ -1,5 +1,5 @@
 [package]
-name = "zed-scroll"
+name = "zeta-scroll"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

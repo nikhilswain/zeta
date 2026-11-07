@@ -4,15 +4,15 @@
 
 use std::time::Duration;
 
-use zed_clipboard::History;
-use zed_core::{Feature, FeatureGroup, catalog};
-use zed_layout::{LayoutAction, Rect};
-use zed_settings::{IMPLEMENTED_FEATURES, LoadSource, Settings, Store};
-use zed_win::{AwakeMode, KeepAwake, LayoutService, Tray, TrayEvent, Window, screen_info};
+use zeta_clipboard::History;
+use zeta_core::{Feature, FeatureGroup, catalog};
+use zeta_layout::{LayoutAction, Rect};
+use zeta_settings::{IMPLEMENTED_FEATURES, LoadSource, Settings, Store};
+use zeta_win::{AwakeMode, KeepAwake, LayoutService, Tray, TrayEvent, Window, screen_info};
 
 mod bindings;
 
-// Output that survives a closed pipe: `zed --rules | head` must not panic.
+// Output that survives a closed pipe: `zeta --rules | head` must not panic.
 macro_rules! out {
     ($($arg:tt)*) => {{
         use std::io::Write as _;
@@ -27,46 +27,46 @@ macro_rules! elog {
 }
 
 const USAGE: &str = "\
-zed — Windows tray host (M0-W)
+Zeta — Windows tray host (M0-W)
 
 USAGE:
-    zed                       run the tray (message loop)
-    zed --selftest            print environment, catalog, settings and probe state
-    zed --keep-awake [SECS]   acquire/release an execution-state request (default 5)
-    zed --tray-smoke [MS]     create the tray, pump for MS, report events (default 1500)
-    zed --layout-smoke [MS]   place our own window through every action and verify
-    zed --hotkeys             print the layout shortcuts and exit
-    zed --hotkey-pump [ID]    post hotkey ID to our own queue and show what the pump saw
-    zed --clipboard [N]      show the newest N clipboard entries (default 10)
-    zed --clipboard-clear    drop every unpinned entry
-    zed --clipboard-smoke    copy a marker ourselves and prove the listener saw it
-    zed --scroll-probe [SECS]   log every wheel event the hook sees, then exit
-    zed --clean URL [--strip a,b]   strip tracking parameters from a link
-    zed --ui [0|1|2|3]     panel: clipboard, clean URL, layout, scrolling
-    zed --rules              list the cleaning rules (built-in and yours)
-    zed --rules-add TOKEN    add a name globally, or host|name for one site
-    zed --rules-disable TOKEN   switch a built-in name (or |utm_*) off
-    zed --rules-enable TOKEN    switch a disabled name back on
-    zed --rules-reset        drop every rule you added or changed
-    zed --clean-clipboard    clean the link currently on the clipboard, in place
-    zed --scroll-probe [SECS]   log every wheel event the hook sees, then exit
-    zed --clean URL [--strip a,b]   strip tracking parameters from a link
-    zed --ui [0|1|2|3]     panel: clipboard, clean URL, layout, scrolling
-    zed --rules              list the cleaning rules (built-in and yours)
-    zed --rules-add TOKEN    add a name globally, or host|name for one site
-    zed --rules-disable TOKEN   switch a built-in name (or |utm_*) off
-    zed --rules-enable TOKEN    switch a disabled name back on
-    zed --rules-reset        drop every rule you added or changed
-    zed --clean-clipboard    clean the link currently on the clipboard, in place
-    zed --settings            print the window-layout options in use
-    zed --features            list Windows features and their install state
-    zed --feature-install ID  install an implemented feature
-    zed --feature-remove ID   uninstall a feature without deleting its settings
-    zed --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle|autoClean|scroll|scrollV|scrollH|scrollLinear|scrollSmooth on/off, scrollFrames N, scrollMod key, scrollExclude list
-    zed --help
+    zeta                      run the tray (message loop)
+    zeta --selftest            print environment, catalog, settings and probe state
+    zeta --keep-awake [SECS]   acquire/release an execution-state request (default 5)
+    zeta --tray-smoke [MS]     create the tray, pump for MS, report events (default 1500)
+    zeta --layout-smoke [MS]   place our own window through every action and verify
+    zeta --hotkeys             print the layout shortcuts and exit
+    zeta --hotkey-pump [ID]    post hotkey ID to our own queue and show what the pump saw
+    zeta --clipboard [N]      show the newest N clipboard entries (default 10)
+    zeta --clipboard-clear    drop every unpinned entry
+    zeta --clipboard-smoke    copy a marker ourselves and prove the listener saw it
+    zeta --scroll-probe [SECS]   log every wheel event the hook sees, then exit
+    zeta --clean URL [--strip a,b]   strip tracking parameters from a link
+    zeta --ui [0|1|2|3]     panel: clipboard, clean URL, layout, scrolling
+    zeta --rules              list the cleaning rules (built-in and yours)
+    zeta --rules-add TOKEN    add a name globally, or host|name for one site
+    zeta --rules-disable TOKEN   switch a built-in name (or |utm_*) off
+    zeta --rules-enable TOKEN    switch a disabled name back on
+    zeta --rules-reset        drop every rule you added or changed
+    zeta --clean-clipboard    clean the link currently on the clipboard, in place
+    zeta --scroll-probe [SECS]   log every wheel event the hook sees, then exit
+    zeta --clean URL [--strip a,b]   strip tracking parameters from a link
+    zeta --ui [0|1|2|3]     panel: clipboard, clean URL, layout, scrolling
+    zeta --rules              list the cleaning rules (built-in and yours)
+    zeta --rules-add TOKEN    add a name globally, or host|name for one site
+    zeta --rules-disable TOKEN   switch a built-in name (or |utm_*) off
+    zeta --rules-enable TOKEN    switch a disabled name back on
+    zeta --rules-reset        drop every rule you added or changed
+    zeta --clean-clipboard    clean the link currently on the clipboard, in place
+    zeta --settings            print the window-layout options in use
+    zeta --features            list Windows features and their install state
+    zeta --feature-install ID  install an implemented feature
+    zeta --feature-remove ID   uninstall a feature without deleting its settings
+    zeta --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle|autoClean|scroll|scrollV|scrollH|scrollLinear|scrollSmooth on/off, scrollFrames N, scrollMod key, scrollExclude list
+    zeta --help
 
 STATE:
-    everything is written under %LOCALAPPDATA%\\zed, or under ZED_DATA_DIR when set
+    everything is written under %LOCALAPPDATA%\\Zeta, or under ZETA_DATA_DIR when set
 ";
 
 fn main() {
@@ -75,7 +75,7 @@ fn main() {
 
 fn run() -> i32 {
     // Per-monitor DPI before any window exists; otherwise coordinates drift.
-    zed_win::init_process();
+    zeta_win::init_process();
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -130,7 +130,7 @@ fn run() -> i32 {
 
 fn selftest() -> i32 {
     let mut failures = 0;
-    out!("zed {}", env!("CARGO_PKG_VERSION"));
+    out!("zeta {}", env!("CARGO_PKG_VERSION"));
     out!(
         "target: {}-{} ({})",
         std::env::consts::ARCH,
@@ -144,12 +144,12 @@ fn selftest() -> i32 {
 
     out!(
         "features: {} in {} groups",
-        zed_core::COUNT,
+        zeta_core::COUNT,
         FeatureGroup::ALL.len()
     );
     out!(
         "windows build: {}",
-        zed_win::windows_build_number()
+        zeta_win::windows_build_number()
             .map(|build| build.to_string())
             .unwrap_or_else(|| "unknown".into())
     );
@@ -196,7 +196,7 @@ fn selftest() -> i32 {
         }
     }
 
-    match zed_win::touchpad_scroll_direction() {
+    match zeta_win::touchpad_scroll_direction() {
         Some(0) => out!("touchpad direction: standard"),
         Some(1) => out!("touchpad direction: reversed"),
         Some(value) => out!("touchpad direction: unknown value {value}"),
@@ -270,7 +270,7 @@ fn tray_smoke(millis: Option<&String>) -> i32 {
         None => 1500,
     };
 
-    let mut tray = match Tray::new("zed — smoke test", false) {
+    let mut tray = match Tray::new("Zeta — smoke test", false) {
         Ok(tray) => tray,
         Err(err) => {
             elog!("tray creation failed: {err}");
@@ -302,7 +302,7 @@ fn scroll_probe(seconds: Option<&String>) -> i32 {
     let settings = Store::resolve().load().settings;
     let preferences = scroll_preferences(&settings);
     out!("preferences: {preferences:?}");
-    let hook = match zed_win::ScrollHook::start(preferences) {
+    let hook = match zeta_win::ScrollHook::start(preferences) {
         Ok(hook) => hook,
         Err(err) => {
             elog!("cannot install the hook: {err}");
@@ -334,13 +334,13 @@ fn scroll_probe(seconds: Option<&String>) -> i32 {
 }
 
 fn open_touchpad_settings() -> String {
-    match zed_win::open_settings("ms-settings:devices-touchpad") {
+    match zeta_win::open_settings("ms-settings:devices-touchpad") {
         Ok(()) => "opened Windows touchpad settings".to_string(),
         Err(err) => format!("cannot open settings: {err}"),
     }
 }
 
-fn scroll_preferences(settings: &Settings) -> zed_scroll::Preferences {
+fn scroll_preferences(settings: &Settings) -> zeta_scroll::Preferences {
     let scroll = &settings.scroll;
     let horizontal_modifier = match scroll
         .horizontal_modifier
@@ -348,19 +348,19 @@ fn scroll_preferences(settings: &Settings) -> zed_scroll::Preferences {
         .to_ascii_lowercase()
         .as_str()
     {
-        "ctrl" => Some(zed_scroll::ModifierKey::Ctrl),
-        "alt" => Some(zed_scroll::ModifierKey::Alt),
-        "shift" => Some(zed_scroll::ModifierKey::Shift),
-        "win" => Some(zed_scroll::ModifierKey::Win),
+        "ctrl" => Some(zeta_scroll::ModifierKey::Ctrl),
+        "alt" => Some(zeta_scroll::ModifierKey::Alt),
+        "shift" => Some(zeta_scroll::ModifierKey::Shift),
+        "win" => Some(zeta_scroll::ModifierKey::Win),
         _ => None,
     };
-    zed_scroll::Preferences {
+    zeta_scroll::Preferences {
         invert_vertical: settings.is_installed(Feature::ScrollInverter) && scroll.invert_vertical,
         invert_horizontal: settings.is_installed(Feature::ScrollInverter)
             && scroll.invert_horizontal,
         linear: settings.is_installed(Feature::LinearScroll) && scroll.linear,
         smooth: settings.is_installed(Feature::SmoothScroll) && scroll.smooth,
-        frames_per_notch: scroll.frames_per_notch.clamp(1, zed_scroll::MAX_FRAMES),
+        frames_per_notch: scroll.frames_per_notch.clamp(1, zeta_scroll::MAX_FRAMES),
         horizontal_modifier: settings
             .is_installed(Feature::ScrollHorizontal)
             .then_some(horizontal_modifier)
@@ -390,9 +390,9 @@ fn scroll_service_requested(settings: &Settings) -> bool {
     settings.scroll.enabled && scroll_service_installed(settings)
 }
 
-fn url_rules(settings: &Settings) -> zed_urlcleaner::Rules {
+fn url_rules(settings: &Settings) -> zeta_urlcleaner::Rules {
     let cleaner = &settings.url_cleaner;
-    zed_urlcleaner::Rules::from_settings(
+    zeta_urlcleaner::Rules::from_settings(
         &cleaner.global_params,
         &cleaner.site_params,
         &cleaner.disabled_params,
@@ -400,13 +400,13 @@ fn url_rules(settings: &Settings) -> zed_urlcleaner::Rules {
 }
 
 fn clean_url(
-    rules: &zed_urlcleaner::Rules,
+    rules: &zeta_urlcleaner::Rules,
     url: Option<&String>,
     strip: Option<&String>,
     strip_flag: Option<&String>,
 ) -> i32 {
     let Some(url) = url else {
-        elog!("usage: zed --clean <url> [--strip a,b]");
+        elog!("usage: zeta --clean <url> [--strip a,b]");
         return 2;
     };
     if strip_flag.is_some_and(|flag| flag != "--strip") {
@@ -416,12 +416,12 @@ fn clean_url(
     let mut rules = rules.clone();
     if let Some(names) = strip {
         for name in names.split(',') {
-            if let Some(name) = zed_urlcleaner::parameter_name(name) {
-                rules.add(zed_urlcleaner::ALL_SITES, &name);
+            if let Some(name) = zeta_urlcleaner::parameter_name(name) {
+                rules.add(zeta_urlcleaner::ALL_SITES, &name);
             }
         }
     }
-    match zed_urlcleaner::clean_with(url, &rules) {
+    match zeta_urlcleaner::clean_with(url, &rules) {
         None => {
             elog!("not an http(s) link");
             2
@@ -440,7 +440,7 @@ fn clean_url(
 
 /// Store the picture on the clipboard beside the history file.
 fn record_image(history: &mut History) -> Option<String> {
-    let image = zed_win::clipboard::read_image()?;
+    let image = zeta_win::clipboard::read_image()?;
     let hash = History::content_hash(&image.dib);
     let directory = clipboard_path().parent()?.join("clipboard-images");
     std::fs::create_dir_all(&directory).ok()?;
@@ -454,7 +454,7 @@ fn record_image(history: &mut History) -> Option<String> {
             .map(|_| name)
     });
 
-    let meta = zed_clipboard::ImageMeta {
+    let meta = zeta_clipboard::ImageMeta {
         file,
         png,
         width: image.width,
@@ -473,13 +473,13 @@ fn record_image(history: &mut History) -> Option<String> {
 
 /// Clean whatever link is on the clipboard, in place. Returns the removed names
 /// when it changed, `None` when there was nothing to do.
-fn clean_clipboard(rules: &zed_urlcleaner::Rules) -> Option<Vec<String>> {
-    let text = zed_win::clipboard::read_text()?;
-    let cleaned = zed_urlcleaner::clean_with(&text, rules)?;
+fn clean_clipboard(rules: &zeta_urlcleaner::Rules) -> Option<Vec<String>> {
+    let text = zeta_win::clipboard::read_text()?;
+    let cleaned = zeta_urlcleaner::clean_with(&text, rules)?;
     if cleaned.removed.is_empty() {
         return None;
     }
-    zed_win::clipboard::write_text(&cleaned.url).ok()?;
+    zeta_win::clipboard::write_text(&cleaned.url).ok()?;
     Some(cleaned.removed)
 }
 
@@ -522,7 +522,7 @@ fn rules_edit(token: Option<&String>, action: RuleAction) -> i32 {
 
     if !matches!(action, RuleAction::Reset) {
         let Some(token) = token else {
-            elog!("usage: zed --rules-add|--rules-disable|--rules-enable <name | host|name>");
+            elog!("usage: zeta --rules-add|--rules-disable|--rules-enable <name | host|name>");
             return 2;
         };
         let Some((site, name)) = parse_rule_token(token) else {
@@ -540,7 +540,7 @@ fn rules_edit(token: Option<&String>, action: RuleAction) -> i32 {
             return 0;
         }
     } else {
-        rules = zed_urlcleaner::Rules::default();
+        rules = zeta_urlcleaner::Rules::default();
     }
 
     let (global, sites, disabled) = rules.to_settings();
@@ -562,18 +562,18 @@ fn rules_edit(token: Option<&String>, action: RuleAction) -> i32 {
 fn parse_rule_token(token: &str) -> Option<(String, String)> {
     match token.split_once('|') {
         Some((host, name)) => {
-            let name = zed_urlcleaner::parameter_name(name)?;
+            let name = zeta_urlcleaner::parameter_name(name)?;
             // An empty host (`|utm_*`) means "everywhere".
             let site = if host.trim().is_empty() {
-                zed_urlcleaner::ALL_SITES.to_string()
+                zeta_urlcleaner::ALL_SITES.to_string()
             } else {
-                zed_urlcleaner::site_key(host)?
+                zeta_urlcleaner::site_key(host)?
             };
             Some((site, name))
         }
         None => Some((
-            zed_urlcleaner::ALL_SITES.to_string(),
-            zed_urlcleaner::parameter_name(token)?,
+            zeta_urlcleaner::ALL_SITES.to_string(),
+            zeta_urlcleaner::parameter_name(token)?,
         )),
     }
 }
@@ -597,18 +597,18 @@ fn clipboard_path() -> std::path::PathBuf {
 fn record_clipboard(
     history: &mut History,
     auto_clean: bool,
-    rules: &zed_urlcleaner::Rules,
+    rules: &zeta_urlcleaner::Rules,
 ) -> Option<String> {
-    let Some(text) = zed_win::clipboard::read_text() else {
+    let Some(text) = zeta_win::clipboard::read_text() else {
         return record_image(history);
     };
     let mut text = text;
 
     if auto_clean
-        && let Some(cleaned) = zed_urlcleaner::clean_with(&text, rules)
+        && let Some(cleaned) = zeta_urlcleaner::clean_with(&text, rules)
         && !cleaned.removed.is_empty()
     {
-        match zed_win::clipboard::write_text(&cleaned.url) {
+        match zeta_win::clipboard::write_text(&cleaned.url) {
             Ok(()) => {
                 out!("cleaned: removed {}", cleaned.removed.join(", "));
                 text = cleaned.url;
@@ -631,7 +631,7 @@ struct PanelUi {
     settings: Settings,
     history: History,
     history_path: std::path::PathBuf,
-    rules: zed_urlcleaner::Rules,
+    rules: zeta_urlcleaner::Rules,
     /// Clean URL rules, in display order.
     link_rows: Vec<LinkRow>,
     clipboard_query: String,
@@ -639,7 +639,7 @@ struct PanelUi {
     /// Indices into `history` that the current filter shows, newest first.
     clipboard_rows: Vec<usize>,
     /// The link currently on the clipboard, split for the Clean URL picker.
-    link: Option<zed_urlcleaner::LinkParts>,
+    link: Option<zeta_urlcleaner::LinkParts>,
     start_section: usize,
 }
 
@@ -668,7 +668,7 @@ const ROW_SMOOTH: usize = 4;
 const ROW_H_MODIFIER: usize = 5;
 const ROW_FRAMES: usize = 6;
 const ROW_EXCLUDED: usize = 7;
-const ROW_ZED_RUNNING: usize = 8;
+const ROW_ZETA_RUNNING: usize = 8;
 const ROW_TOUCHPAD: usize = 9;
 const ROW_TOUCHPAD_LINK: usize = 10;
 const SCROLL_ROWS: usize = 11;
@@ -700,8 +700,8 @@ impl PanelUi {
     }
 
     fn reload_link(&mut self) {
-        self.link = zed_win::clipboard::read_text()
-            .and_then(|text| zed_urlcleaner::LinkParts::parse(&text));
+        self.link = zeta_win::clipboard::read_text()
+            .and_then(|text| zeta_urlcleaner::LinkParts::parse(&text));
     }
 
     fn rebuild_clipboard(&mut self) {
@@ -737,9 +737,9 @@ impl PanelUi {
     }
 }
 
-impl zed_win::PanelModel for PanelUi {
+impl zeta_win::PanelModel for PanelUi {
     fn title(&self) -> String {
-        "zed".to_string()
+        "Zeta".to_string()
     }
 
     fn sections(&self) -> Vec<&'static str> {
@@ -814,8 +814,11 @@ impl zed_win::PanelModel for PanelUi {
                         parts.host
                     )),
                     Some(parts) => rows.extend(parts.params.iter().map(|param| {
-                        let stripped =
-                            zed_urlcleaner::is_tracking_with(&param.name, &parts.host, &self.rules);
+                        let stripped = zeta_urlcleaner::is_tracking_with(
+                            &param.name,
+                            &parts.host,
+                            &self.rules,
+                        );
                         format!(
                             "{} = {}\tCurrent link · {}",
                             param.name,
@@ -936,7 +939,7 @@ impl zed_win::PanelModel for PanelUi {
                     ),
                     format!(
                         "Background service · {}\tApplies saved scrolling settings",
-                        if zed_win::tray_running() {
+                        if zeta_win::tray_running() {
                             "Running"
                         } else {
                             "Stopped"
@@ -944,7 +947,7 @@ impl zed_win::PanelModel for PanelUi {
                     ),
                     format!(
                         "Windows touchpad · {}\tSystem touchpad scroll direction",
-                        match zed_win::touchpad_scroll_direction() {
+                        match zeta_win::touchpad_scroll_direction() {
                             Some(0) => "Standard",
                             Some(1) => "Reversed",
                             Some(_) => "Custom value",
@@ -964,7 +967,7 @@ impl zed_win::PanelModel for PanelUi {
             0 => vec!["Copy", "Pin", "Delete", "Clear"],
             1 => vec!["Clean link", "Always strip", "Add rule"],
             2 => vec!["Reset"],
-            _ => vec!["Exclude", "Start zed", "Reset"],
+            _ => vec!["Exclude", "Start Zeta", "Reset"],
         }
     }
 
@@ -1020,7 +1023,7 @@ impl zed_win::PanelModel for PanelUi {
                 }
             }
             3 if button == 0 => !self.scroll_exclusion.trim().is_empty(),
-            3 if button == 1 => !zed_win::tray_running(),
+            3 if button == 1 => !zeta_win::tray_running(),
             _ => true,
         }
     }
@@ -1053,7 +1056,7 @@ impl zed_win::PanelModel for PanelUi {
         {
             let name = param.name.clone();
             let stripped = parts.without(index - 1);
-            return match zed_win::clipboard::write_text(&stripped) {
+            return match zeta_win::clipboard::write_text(&stripped) {
                 Ok(()) => {
                     self.reload_link();
                     format!("stripped {name} from the link")
@@ -1109,12 +1112,12 @@ impl zed_win::PanelModel for PanelUi {
                             .png
                             .as_ref()
                             .and_then(|name| std::fs::read(directory.join(name)).ok());
-                        match zed_win::clipboard::write_image(&dib, png.as_deref()) {
+                        match zeta_win::clipboard::write_image(&dib, png.as_deref()) {
                             Ok(()) => "copied the picture".to_string(),
                             Err(err) => format!("cannot copy: {err}"),
                         }
                     }
-                    None => match zed_win::clipboard::write_text(&entry.text) {
+                    None => match zeta_win::clipboard::write_text(&entry.text) {
                         Ok(()) => "copied".to_string(),
                         Err(err) => format!("cannot copy: {err}"),
                     },
@@ -1150,16 +1153,16 @@ impl zed_win::PanelModel for PanelUi {
                 format!("{} kept", self.history.len())
             }
             1 if button == 0 => {
-                let Some(text) = zed_win::clipboard::read_text() else {
+                let Some(text) = zeta_win::clipboard::read_text() else {
                     return "the clipboard holds no text".to_string();
                 };
-                let Some(cleaned) = zed_urlcleaner::clean_with(&text, &self.rules) else {
+                let Some(cleaned) = zeta_urlcleaner::clean_with(&text, &self.rules) else {
                     return "the clipboard does not hold a valid link".to_string();
                 };
                 if cleaned.removed.is_empty() {
                     return "the link is already clean".to_string();
                 }
-                match zed_win::clipboard::write_text(&cleaned.url) {
+                match zeta_win::clipboard::write_text(&cleaned.url) {
                     Ok(()) => {
                         self.reload_link();
                         format!("removed {}", cleaned.removed.join(", "))
@@ -1302,8 +1305,8 @@ impl zed_win::PanelModel for PanelUi {
                 format!("excluded {name}")
             }
             3 if button == 1 => {
-                if zed_win::tray_running() {
-                    return "zed is already running".to_string();
+                if zeta_win::tray_running() {
+                    return "Zeta is already running".to_string();
                 }
                 match std::env::current_exe() {
                     Ok(exe) => {
@@ -1313,8 +1316,10 @@ impl zed_win::PanelModel for PanelUi {
                             .creation_flags(CREATE_NO_WINDOW)
                             .spawn()
                         {
-                            Ok(_) => "zed started; the hook follows the saved settings".to_string(),
-                            Err(err) => format!("cannot start zed: {err}"),
+                            Ok(_) => {
+                                "Zeta started; the hook follows the saved settings".to_string()
+                            }
+                            Err(err) => format!("cannot start Zeta: {err}"),
                         }
                     }
                     Err(err) => format!("cannot find our executable: {err}"),
@@ -1364,11 +1369,11 @@ impl zed_win::PanelModel for PanelUi {
                             }
                     }
                     ROW_TOUCHPAD => {
-                        let Some(current) = zed_win::touchpad_scroll_direction() else {
+                        let Some(current) = zeta_win::touchpad_scroll_direction() else {
                             return "Windows has no touchpad setting to change".to_string();
                         };
                         let next = if current == 0 { 1 } else { 0 };
-                        return match zed_win::set_touchpad_scroll_direction(next) {
+                        return match zeta_win::set_touchpad_scroll_direction(next) {
                             Ok(()) => format!(
                                 "touchpad: {} (was {})",
                                 if next == 1 { "reversed" } else { "standard" },
@@ -1378,11 +1383,11 @@ impl zed_win::PanelModel for PanelUi {
                         };
                     }
                     ROW_TOUCHPAD_LINK => return open_touchpad_settings(),
-                    ROW_ZED_RUNNING => {
-                        return if zed_win::tray_running() {
-                            "zed is running; its hook follows these settings".to_string()
+                    ROW_ZETA_RUNNING => {
+                        return if zeta_win::tray_running() {
+                            "Zeta is running; its hook follows these settings".to_string()
                         } else {
-                            "press Start zed".to_string()
+                            "press Start Zeta".to_string()
                         };
                     }
                     ROW_EXCLUDED => {
@@ -1393,8 +1398,8 @@ impl zed_win::PanelModel for PanelUi {
                 if let Err(err) = self.store.save(&self.settings) {
                     return format!("cannot save: {err}");
                 }
-                if index <= ROW_FRAMES && !zed_win::tray_running() {
-                    "saved - press Start zed to apply".to_string()
+                if index <= ROW_FRAMES && !zeta_win::tray_running() {
+                    "saved - press Start Zeta to apply".to_string()
                 } else {
                     "saved".to_string()
                 }
@@ -1429,7 +1434,7 @@ fn ui_main(section: Option<&String>) -> i32 {
         .and_then(|raw| raw.parse::<usize>().ok())
         .unwrap_or(0)
         .min(PANEL_SECTIONS.len() - 1);
-    match zed_win::run_panel(&mut panel) {
+    match zeta_win::run_panel(&mut panel) {
         Ok(()) => 0,
         Err(err) => {
             elog!("panel failed: {err}");
@@ -1460,7 +1465,7 @@ fn clipboard_summary(history: &History) -> String {
     if history.len() > 12 {
         body.push_str(&format!("\n... and {} more", history.len() - 12));
     }
-    body.push_str("\n\nFull list: zed --clipboard");
+    body.push_str("\n\nFull list: zeta --clipboard");
     body
 }
 
@@ -1513,7 +1518,7 @@ fn clipboard_smoke(wait_ms: Option<&String>) -> i32 {
         .and_then(|raw| raw.parse::<u64>().ok())
         .unwrap_or(600);
 
-    let mut tray = match Tray::new("zed - clipboard smoke", false) {
+    let mut tray = match Tray::new("Zeta - clipboard smoke", false) {
         Ok(tray) => tray,
         Err(err) => {
             elog!("tray creation failed: {err}");
@@ -1521,8 +1526,8 @@ fn clipboard_smoke(wait_ms: Option<&String>) -> i32 {
         }
     };
 
-    let marker = format!("zed clipboard smoke {}", std::process::id());
-    if let Err(err) = zed_win::clipboard::write_text(&marker) {
+    let marker = format!("Zeta clipboard smoke {}", std::process::id());
+    if let Err(err) = zeta_win::clipboard::write_text(&marker) {
         elog!("cannot write the clipboard: {err}");
         return 1;
     }
@@ -1538,17 +1543,17 @@ fn clipboard_smoke(wait_ms: Option<&String>) -> i32 {
     // Second half: a link with trackers must arrive clean when auto-clean is on.
     let tracked = "https://www.youtube.com/watch?v=abc&si=share&utm_source=test";
     let expected = "https://www.youtube.com/watch?v=abc";
-    let auto_cleaned = zed_win::clipboard::write_text(tracked).is_ok()
+    let auto_cleaned = zeta_win::clipboard::write_text(tracked).is_ok()
         && tray
             .run_for(Duration::from_millis(200))
             .iter()
             .any(|event| matches!(event, TrayEvent::Clipboard))
-        && record_clipboard(&mut history, true, &zed_urlcleaner::Rules::default()).as_deref()
+        && record_clipboard(&mut history, true, &zeta_urlcleaner::Rules::default()).as_deref()
             == Some(expected)
-        && zed_win::clipboard::read_text().as_deref() == Some(expected);
+        && zeta_win::clipboard::read_text().as_deref() == Some(expected);
 
     // Third: a picture is captured and stored beside the history.
-    let image_ok = zed_win::clipboard::write_image(&smoke_dib(), None).is_ok()
+    let image_ok = zeta_win::clipboard::write_image(&smoke_dib(), None).is_ok()
         && tray
             .run_for(Duration::from_millis(200))
             .iter()
@@ -1590,9 +1595,9 @@ fn smoke_dib() -> Vec<u8> {
     dib
 }
 
-fn layout_options(settings: &Settings) -> zed_layout::Options {
+fn layout_options(settings: &Settings) -> zeta_layout::Options {
     let layout = &settings.window_layout;
-    zed_layout::Options {
+    zeta_layout::Options {
         window_gap: layout.window_gap,
         screen_gap: layout.screen_gap,
         margin_percent: layout.margin_percent,
@@ -1656,7 +1661,7 @@ fn feature_list() -> i32 {
 fn feature_edit(id: Option<&String>, install: bool) -> i32 {
     let Some(id) = id else {
         elog!(
-            "usage: zed {} ID",
+            "usage: zeta {} ID",
             if install {
                 "--feature-install"
             } else {
@@ -1701,7 +1706,7 @@ fn feature_edit(id: Option<&String>, install: bool) -> i32 {
 
 fn set_setting(key: Option<&String>, value: Option<&String>) -> i32 {
     let (Some(key), Some(value)) = (key, value) else {
-        elog!("usage: zed --set windowGap|screenGap|marginPercent|sideCycle|autoClean <value>");
+        elog!("usage: zeta --set windowGap|screenGap|marginPercent|sideCycle|autoClean <value>");
         return 2;
     };
 
@@ -1761,7 +1766,7 @@ fn set_setting(key: Option<&String>, value: Option<&String>) -> i32 {
         "scrollFrames" => value
             .parse::<u32>()
             .map(|frames| {
-                settings.scroll.frames_per_notch = frames.clamp(1, zed_scroll::MAX_FRAMES)
+                settings.scroll.frames_per_notch = frames.clamp(1, zeta_scroll::MAX_FRAMES)
             })
             .map_err(|_| "scrollFrames takes a number"),
         "scrollMod" => match value.as_str() {
@@ -1838,7 +1843,7 @@ fn hotkey_pump(id: Option<&String>) -> i32 {
         None => 1,
     };
 
-    let mut tray = match Tray::new("zed — hotkey pump", false) {
+    let mut tray = match Tray::new("Zeta — hotkey pump", false) {
         Ok(tray) => tray,
         Err(err) => {
             elog!("tray creation failed: {err}");
@@ -1846,7 +1851,7 @@ fn hotkey_pump(id: Option<&String>) -> i32 {
         }
     };
 
-    if let Err(err) = zed_win::hotkeys::post_hotkey(id) {
+    if let Err(err) = zeta_win::hotkeys::post_hotkey(id) {
         elog!("cannot post the hotkey message: {err}");
         return 1;
     }
@@ -1895,7 +1900,7 @@ fn layout_smoke(pause_ms: Option<&String>) -> i32 {
         .unwrap_or(120);
 
     let start = Rect::new(120.0, 150.0, 800.0, 500.0);
-    let window = match Window::create_own("zed layout smoke", start, true) {
+    let window = match Window::create_own("Zeta layout smoke", start, true) {
         Ok(window) => window,
         Err(err) => {
             elog!("cannot create the test window: {err}");
@@ -1966,7 +1971,7 @@ fn layout_smoke(pause_ms: Option<&String>) -> i32 {
             fmt_rect(outcome.actual),
             if exact { "ok" } else { "MISMATCH" }
         );
-        zed_win::pump_once();
+        zeta_win::pump_once();
         std::thread::sleep(Duration::from_millis(pause));
     }
 
@@ -2003,7 +2008,7 @@ fn layout_service(settings: &Settings) -> Option<LayoutService> {
     Some(layout)
 }
 
-fn configure_hotkeys(hotkeys: &mut zed_win::hotkeys::Hotkeys, settings: &Settings) {
+fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settings) {
     hotkeys.unregister_all();
     if settings.is_installed(Feature::WindowLayout) {
         for binding in bindings::BINDINGS {
@@ -2015,8 +2020,8 @@ fn configure_hotkeys(hotkeys: &mut zed_win::hotkeys::Hotkeys, settings: &Setting
     if settings.is_installed(Feature::UrlCleaner)
         && let Err(err) = hotkeys.register(
             CLEAN_CLIPBOARD_HOTKEY,
-            zed_win::hotkeys::CTRL | zed_win::hotkeys::ALT,
-            zed_win::hotkeys::KEY_L,
+            zeta_win::hotkeys::CTRL | zeta_win::hotkeys::ALT,
+            zeta_win::hotkeys::KEY_L,
         )
     {
         elog!("hotkey Ctrl+Alt+L unavailable: {err}");
@@ -2024,13 +2029,16 @@ fn configure_hotkeys(hotkeys: &mut zed_win::hotkeys::Hotkeys, settings: &Setting
 }
 
 fn tray_main() -> i32 {
-    if zed_win::already_running() {
-        elog!("another zed instance is already running; it holds the global hotkeys.");
+    if zeta_win::already_running() {
+        elog!("another Zeta instance is already running; it holds the global hotkeys.");
         elog!("quit that one (tray menu → Quit, or Ctrl+C its console) and start again.");
         return 3;
     }
 
-    let store = Store::resolve();
+    let (store, moved) = Store::resolve_reporting();
+    if let Some(root) = moved {
+        out!("moved the old zed data folder to {}", root.display());
+    }
     let loaded = store.load();
     let mut settings: Settings = loaded.settings;
     for warning in &loaded.warnings {
@@ -2047,7 +2055,7 @@ fn tray_main() -> i32 {
     let cleaner_installed = settings.is_installed(Feature::UrlCleaner);
     let start_on = keep_awake_installed && settings.is_enabled(Feature::KeepAwake);
     let mut tray = match Tray::new_with_features(
-        "zed - Ctrl+Alt+arrows place windows",
+        "Zeta - Ctrl+Alt+arrows place windows",
         start_on,
         keep_awake_installed,
         clipboard_installed,
@@ -2073,7 +2081,7 @@ fn tray_main() -> i32 {
 
     let mut clipboard = clipboard_installed.then(|| History::load(&clipboard_path()));
     let mut layout = layout_service(&settings);
-    let mut hotkeys = zed_win::hotkeys::Hotkeys::new();
+    let mut hotkeys = zeta_win::hotkeys::Hotkeys::new();
     configure_hotkeys(&mut hotkeys, &settings);
     out!(
         "hotkeys: {} of {} registered",
@@ -2082,9 +2090,9 @@ fn tray_main() -> i32 {
             + usize::from(settings.is_installed(Feature::UrlCleaner))
     );
 
-    let mut scroll: Option<zed_win::ScrollHook> = None;
+    let mut scroll: Option<zeta_win::ScrollHook> = None;
     if scroll_service_requested(&settings) {
-        match zed_win::ScrollHook::start(scroll_preferences(&settings)) {
+        match zeta_win::ScrollHook::start(scroll_preferences(&settings)) {
             Ok(hook) => {
                 out!("scroll hook: installed");
                 scroll = Some(hook);
@@ -2127,7 +2135,7 @@ fn tray_main() -> i32 {
                     out!("{:<18} -> {}", action.id(), fmt_rect(outcome.actual))
                 }
                 Ok(None) => out!(
-                    "{:<18} -> no eligible window (foreground must be visible, resizable, not zed)",
+                    "{:<18} -> no eligible window (foreground must be visible, resizable, not Zeta)",
                     action.id()
                 ),
                 Err(err) => elog!("{:<18} failed: {err}", action.id()),
@@ -2213,7 +2221,7 @@ fn tray_main() -> i32 {
 
             let preferences = scroll_preferences(&fresh);
             match (scroll_service_requested(&fresh), scroll.is_some()) {
-                (true, false) => match zed_win::ScrollHook::start(preferences) {
+                (true, false) => match zeta_win::ScrollHook::start(preferences) {
                     Ok(hook) => {
                         scroll = Some(hook);
                         out!("scroll hook: installed");
@@ -2235,7 +2243,7 @@ fn tray_main() -> i32 {
             settings = fresh;
         }
         TrayEvent::OpenPanel => {
-            if zed_win::focus_panel() {
+            if zeta_win::focus_panel() {
                 return;
             }
             match std::env::current_exe() {
@@ -2257,7 +2265,7 @@ fn tray_main() -> i32 {
         TrayEvent::ShowClipboard => {
             if let Some(history) = &clipboard {
                 let body = clipboard_summary(history);
-                zed_win::show_text("zed — clipboard history", &body);
+                zeta_win::show_text("Zeta — clipboard history", &body);
             }
         }
         TrayEvent::CleanClipboard => {
@@ -2278,13 +2286,13 @@ fn tray_main() -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use zed_core::Availability;
+    use zeta_core::Availability;
 
     /// The Change handler addresses rows by constant; if a row moves, the wrong
     /// control is pressed. This pins label to index.
     #[test]
     fn layout_rows_match_their_constants() {
-        use zed_win::PanelModel as _;
+        use zeta_win::PanelModel as _;
         let panel = PanelUi::load();
         let rows = panel.rows(2);
         assert_eq!(rows.len(), LAYOUT_ROWS);
@@ -2305,7 +2313,7 @@ mod tests {
 
     #[test]
     fn scrolling_rows_match_their_constants() {
-        use zed_win::PanelModel as _;
+        use zeta_win::PanelModel as _;
         let panel = PanelUi::load();
         let rows = panel.rows(3);
         assert_eq!(rows.len(), SCROLL_ROWS);
@@ -2318,7 +2326,7 @@ mod tests {
             (ROW_H_MODIFIER, "Horizontal modifier"),
             (ROW_FRAMES, "Animation frames"),
             (ROW_EXCLUDED, "Excluded apps"),
-            (ROW_ZED_RUNNING, "Background service"),
+            (ROW_ZETA_RUNNING, "Background service"),
             (ROW_TOUCHPAD, "Windows touchpad"),
             (ROW_TOUCHPAD_LINK, "Open touchpad settings"),
         ];
@@ -2333,7 +2341,7 @@ mod tests {
     fn rule_tokens_accept_a_name_or_a_host() {
         assert_eq!(
             parse_rule_token("utm"),
-            Some((zed_urlcleaner::ALL_SITES.to_string(), "utm".to_string()))
+            Some((zeta_urlcleaner::ALL_SITES.to_string(), "utm".to_string()))
         );
         assert_eq!(
             parse_rule_token("YouTube.com|v"),
@@ -2404,7 +2412,7 @@ mod tests {
         let text = clipboard_summary(&history);
         assert!(text.contains("1. second"));
         assert!(text.contains("* 2. first"));
-        assert!(text.contains("zed --clipboard"));
+        assert!(text.contains("zeta --clipboard"));
         assert_eq!(
             clipboard_summary(&History::default()),
             "Nothing copied yet."

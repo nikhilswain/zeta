@@ -96,7 +96,7 @@ impl Tray {
         let instance = unsafe { GetModuleHandleW(None) }.map_err(Error::Win)?;
         let hinstance = windows::Win32::Foundation::HINSTANCE(instance.0);
 
-        let class_name = w!("ZedTrayWindow");
+        let class_name = w!("ZetaTrayWindow");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(wndproc),
             hInstance: hinstance,
@@ -125,7 +125,7 @@ impl Tray {
             CreateWindowExW(
                 Default::default(),
                 class_name,
-                w!("zed"),
+                w!("Zeta"),
                 WS_OVERLAPPED,
                 0,
                 0,
@@ -305,7 +305,7 @@ impl Drop for Tray {
             }
             let _ = DestroyWindow(self.hwnd);
             let _ = windows::Win32::UI::WindowsAndMessaging::UnregisterClassW(
-                w!("ZedTrayWindow"),
+                w!("ZetaTrayWindow"),
                 self.instance,
             );
         }

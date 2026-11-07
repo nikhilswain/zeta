@@ -271,14 +271,14 @@ mod tests {
     #[test]
     fn text_round_trips_through_the_clipboard() {
         let _guard = exclusive();
-        write_when_free("zed clipboard test");
-        assert_eq!(read_when_ready(), "zed clipboard test");
+        write_when_free("Zeta clipboard test");
+        assert_eq!(read_when_ready(), "Zeta clipboard test");
     }
 
     #[test]
     fn unicode_survives_the_round_trip() {
         let _guard = exclusive();
-        let sample = "zed — ünïcode ✓ 日本語";
+        let sample = "Zeta — ünïcode ✓ 日本語";
         write_when_free(sample);
         assert_eq!(read_when_ready(), sample);
     }

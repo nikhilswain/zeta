@@ -1,0 +1,20 @@
+[package]
+name = "zeta"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Tray binary: selftest probes and the keep-awake switch"
+
+[[bin]]
+name = "zeta"
+path = "src/main.rs"
+
+[dependencies]
+zeta-clipboard.workspace = true
+zeta-core.workspace = true
+zeta-layout.workspace = true
+zeta-scroll.workspace = true
+zeta-settings.workspace = true
+zeta-urlcleaner.workspace = true
+zeta-win.workspace = true

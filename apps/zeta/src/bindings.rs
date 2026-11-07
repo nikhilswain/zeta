@@ -2,8 +2,8 @@
 //! Default layout shortcuts. Ids are stable because they are also the ids the
 //! message pump receives in `WM_HOTKEY`.
 
-use zed_layout::LayoutAction;
-use zed_win::hotkeys::{
+use zeta_layout::LayoutAction;
+use zeta_win::hotkeys::{
     ALT, CTRL, KEY_C, KEY_DOWN, KEY_ENTER, KEY_I, KEY_J, KEY_K, KEY_LEFT, KEY_M, KEY_R, KEY_RIGHT,
     KEY_U, KEY_UP, SHIFT,
 };

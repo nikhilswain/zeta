@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use zed_layout::{
+use zeta_layout::{
     LayoutAction, Options, Rect, adjacent_display_index, anchored, display_crossing,
     effective_action, neighbour_index, rect, rect_for_display,
 };
@@ -219,7 +219,7 @@ mod tests {
 
     fn own_window(frame: Rect) -> Window {
         monitors::init_process();
-        Window::create_own("zed layout test", frame, false).expect("own window")
+        Window::create_own("Zeta layout test", frame, false).expect("own window")
     }
 
     #[test]
@@ -358,7 +358,7 @@ mod tests {
         assert!(!eligible(hidden));
 
         let visible = Window::create_own(
-            "zed layout guard",
+            "Zeta layout guard",
             Rect::new(10.0, 10.0, 400.0, 300.0),
             true,
         )

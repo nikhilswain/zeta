@@ -263,7 +263,7 @@ pub fn tray_running() -> bool {
             // SYNCHRONIZE; the named constant is not exported in this feature set.
             windows::Win32::System::Threading::SYNCHRONIZATION_ACCESS_RIGHTS(0x0010_0000),
             false,
-            windows::core::w!("Local\\zed-single-instance"),
+            windows::core::w!("Local\\zeta-single-instance"),
         )
     }) else {
         return false;
@@ -276,7 +276,7 @@ pub fn tray_running() -> bool {
 /// True when another copy of this app already owns the per-user mutex. A second
 /// instance would fight the first one for the same global hotkeys.
 pub fn already_running() -> bool {
-    already_running_named(windows::core::w!("Local\\zed-single-instance"))
+    already_running_named(windows::core::w!("Local\\zeta-single-instance"))
 }
 
 fn already_running_named(name: windows::core::PCWSTR) -> bool {
@@ -337,7 +337,7 @@ mod tests {
     #[test]
     fn a_second_instance_sees_the_first_one() {
         // A unique name so the test cannot collide with a running app.
-        let name = windows::core::w!("Local\\zed-instance-test");
+        let name = windows::core::w!("Local\\zeta-instance-test");
         assert!(!already_running_named(name), "first owner");
         assert!(
             already_running_named(name),

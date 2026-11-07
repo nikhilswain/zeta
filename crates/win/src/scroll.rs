@@ -3,7 +3,7 @@
 //!
 //! Approved scope: observe wheel messages, rewrite the distance in place, and —
 //! for smoothing and for the axis change a hook cannot do in place — inject
-//! frames that carry [`ZED_TAG`]. The rules that keep that safe:
+//! frames that carry [`ZETA_TAG`]. The rules that keep that safe:
 //!
 //! * our own frames are tagged and skipped, so the hook cannot feed itself;
 //! * an event is swallowed only after a frame was emitted successfully;
@@ -29,14 +29,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     TranslateMessage, UnhookWindowsHookEx, WH_MOUSE_LL, WM_MOUSEHWHEEL, WM_MOUSEWHEEL, WM_QUIT,
     WM_TIMER,
 };
-use zed_scroll::{Action, Modifiers, Preferences, WheelEvent, decide, frame_deltas};
+use zeta_scroll::{Action, Modifiers, Preferences, WheelEvent, decide, frame_deltas};
 
 use crate::{Error, Result};
 
 /// Marks events this app synthesised, so the hook never processes them twice.
 /// Deliberately 32-bit: `dwExtraInfo` reaches a low-level hook truncated to its
 /// low half, so a wider tag would never compare equal.
-const ZED_TAG: usize = 0x5A45_4453; // "ZEDS"
+const ZETA_TAG: usize = 0x5A45_5441; // "ZETA"
 
 const TIMER_ID: usize = 1;
 /// One frame every 16 ms; eight frames is a ~130 ms glide per notch.
@@ -76,7 +76,7 @@ static SHARED: LazyLock<Arc<Shared>> = LazyLock::new(|| {
         enabled: AtomicBool::new(false),
         apps: Mutex::new(HashMap::new()),
         emission: Mutex::new(Emission::default()),
-        debug: AtomicBool::new(std::env::var_os("ZED_SCROLL_DEBUG").is_some()),
+        debug: AtomicBool::new(std::env::var_os("ZETA_SCROLL_DEBUG").is_some()),
         events: AtomicU64::new(0),
     })
 });
@@ -97,7 +97,7 @@ impl ScrollHook {
 
         let (ready, wait) = mpsc::channel();
         let thread = std::thread::Builder::new()
-            .name("zed-scroll".into())
+            .name("zeta-scroll".into())
             .spawn(move || run_hook(ready))
             .map_err(|_| Error::Unavailable("scroll thread"))?;
 
@@ -301,7 +301,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
     // SAFETY: for WM_MOUSEWHEEL the system hands us a live MSLLHOOKSTRUCT.
     let info = unsafe { &mut *(lparam.0 as *mut MSLLHOOKSTRUCT) };
     let delta = ((info.mouseData >> 16) & 0xFFFF) as i16 as i32;
-    let own_event = info.dwExtraInfo == ZED_TAG;
+    let own_event = info.dwExtraInfo == ZETA_TAG;
     shared.events.fetch_add(1, Ordering::Relaxed);
     let app = foreground_app(shared);
 
@@ -396,7 +396,7 @@ fn emit(frame: &Frame) -> bool {
                     MOUSEEVENTF_WHEEL
                 },
                 time: 0,
-                dwExtraInfo: ZED_TAG,
+                dwExtraInfo: ZETA_TAG,
             },
         },
     };

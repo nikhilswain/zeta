@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
-    "apps/zed",
+    "apps/zeta",
     "crates/clipboard",
     "crates/core",
     "crates/layout",
@@ -19,13 +19,13 @@ license = "GPL-3.0-or-later"
 rust-version = "1.88"
 
 [workspace.dependencies]
-zed-clipboard = { path = "crates/clipboard" }
-zed-core = { path = "crates/core" }
-zed-layout = { path = "crates/layout" }
-zed-scroll = { path = "crates/scroll" }
-zed-settings = { path = "crates/settings" }
-zed-urlcleaner = { path = "crates/urlcleaner" }
-zed-win = { path = "crates/win" }
+zeta-clipboard = { path = "crates/clipboard" }
+zeta-core = { path = "crates/core" }
+zeta-layout = { path = "crates/layout" }
+zeta-scroll = { path = "crates/scroll" }
+zeta-settings = { path = "crates/settings" }
+zeta-urlcleaner = { path = "crates/urlcleaner" }
+zeta-win = { path = "crates/win" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 windows = "0.58"
