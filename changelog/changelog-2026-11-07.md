@@ -6,6 +6,7 @@
 
 - 13:18 — Renamed the app to Zeta: crates zeta-*, binary zeta.exe, ZETA_DATA_DIR (ZED_DATA_DIR still read), data root %LOCALAPPDATA%\Zeta with a one-time move from the old zed folder.
 - 13:20 — Builds now put WinLibs MinGW binutils (dlltool, as) on PATH via tools/env.ps1 and every cargo xtask command, failing with a pointer to the README when missing; tools/binutils-only.ps1 recreates the folder.
+- 13:22 — Core now carries a generated Windows support table (native/adapt/drop per feature, from tools/windows_scope.py) plus the list of implemented features; the Features page will read it.
 
 ## Verified
 

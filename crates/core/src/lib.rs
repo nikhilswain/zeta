@@ -12,11 +12,29 @@ mod availability;
 mod feature;
 mod group;
 mod permission;
+mod windows_generated;
 
 pub use availability::{Availability, Preset};
 pub use feature::{COUNT, Feature};
 pub use group::FeatureGroup;
 pub use permission::Permission;
+pub use windows_generated::{WindowsSupport, windows_support};
+
+/// The features that have a working Windows implementation today.
+pub const IMPLEMENTED: [Feature; 8] = [
+    Feature::KeepAwake,
+    Feature::WindowLayout,
+    Feature::ClipboardHistory,
+    Feature::UrlCleaner,
+    Feature::ScrollInverter,
+    Feature::ScrollHorizontal,
+    Feature::SmoothScroll,
+    Feature::LinearScroll,
+];
+
+pub fn is_implemented(feature: Feature) -> bool {
+    IMPLEMENTED.contains(&feature)
+}
 
 /// Everything the catalog knows about one feature, joined for display code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,4 +50,43 @@ pub fn catalog() -> impl Iterator<Item = FeatureInfo> {
         id: feature.id(),
         group: feature.group(),
     })
+}
+
+#[cfg(test)]
+mod windows_support_tests {
+    use super::*;
+
+    fn count(kind: WindowsSupport) -> usize {
+        Feature::ALL
+            .into_iter()
+            .filter(|f| windows_support(*f) == kind)
+            .count()
+    }
+
+    #[test]
+    fn drop_count_is_12() {
+        assert_eq!(count(WindowsSupport::Drop), 12);
+    }
+
+    #[test]
+    fn native_plus_adapt_is_67() {
+        assert_eq!(
+            count(WindowsSupport::Native) + count(WindowsSupport::Adapt),
+            67
+        );
+    }
+
+    #[test]
+    fn implemented_are_portable() {
+        for f in IMPLEMENTED {
+            assert_ne!(windows_support(f), WindowsSupport::Drop, "{f:?}");
+            assert!(is_implemented(f));
+        }
+    }
+
+    #[test]
+    fn dock_preview_is_drop() {
+        assert_eq!(windows_support(Feature::DockPreview), WindowsSupport::Drop);
+        assert!(!is_implemented(Feature::DockPreview));
+    }
 }
