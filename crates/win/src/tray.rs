@@ -35,7 +35,7 @@ const CALLBACK_MESSAGE: u32 = WM_APP + 1;
 
 /// `WM_CLIPBOARDUPDATE`; not in this feature set on windows 0.58.
 const WM_CLIPBOARDUPDATE: u32 = 0x031D;
-const TRAY_UID: u32 = 1;
+pub(crate) const TRAY_UID: u32 = 1;
 
 const MENU_TOGGLE: usize = 1;
 const MENU_CLEAN: usize = 2;

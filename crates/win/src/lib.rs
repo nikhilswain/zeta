@@ -9,6 +9,7 @@
 
 pub mod clipboard;
 mod execution_state;
+pub mod fluent;
 pub mod hotkeys;
 mod layout;
 mod monitors;

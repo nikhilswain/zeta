@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Windows 11 look: Mica/Acrylic backdrops, theme and accessibility reads,
+//! tray-relative placement, and overlay window styles.
+//!
+//! Scope notes (safety): every call targets our own windows or reads
+//! per-user (HKCU) settings. Nothing is written outside our process.
+
+use windows::Win32::Foundation::{BOOL, HWND, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DWMWINDOWATTRIBUTE, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+};
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+use windows::Win32::UI::Controls::MARGINS;
+use windows::Win32::UI::Shell::{NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, IsIconic, SPI_GETCLIENTAREAANIMATION,
+    SPI_GETHIGHCONTRAST, SPI_GETWORKAREA, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, SystemParametersInfoW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST,
+};
+use windows::core::{PCWSTR, w};
+
+use crate::{Error, Result, Tray};
+
+/// First build with `DWMWA_SYSTEMBACKDROP_TYPE` (Windows 11 22H2).
+const BACKDROP_MIN_BUILD: u32 = 22621;
+const DWMWA_USE_IMMERSIVE_DARK_MODE: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(20);
+const DWMWA_SYSTEMBACKDROP_TYPE: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(38);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backdrop {
+    Mica,
+    Acrylic,
+    Opaque,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Material {
+    /// The settings window.
+    Window,
+    /// Transient surfaces: the tray flyout.
+    Flyout,
+}
+
+pub fn backdrop_for(
+    material: Material,
+    build: Option<u32>,
+    transparency: bool,
+    high_contrast: bool,
+) -> Backdrop {
+    let capable = build.is_some_and(|b| b >= BACKDROP_MIN_BUILD);
+    if !capable || !transparency || high_contrast {
+        return Backdrop::Opaque;
+    }
+    match material {
+        Material::Window => Backdrop::Mica,
+        Material::Flyout => Backdrop::Acrylic,
+    }
+}
+
+/// The window must paint a transparent background for Mica/Acrylic to show.
+pub fn apply_backdrop(hwnd: HWND, backdrop: Backdrop, dark: bool) -> Result<()> {
+    let (kind, extend): (u32, i32) = match backdrop {
+        Backdrop::Mica => (2, -1),
+        Backdrop::Acrylic => (3, -1),
+        Backdrop::Opaque => (1, 0),
+    };
+    let dark = BOOL::from(dark);
+    let margins = MARGINS {
+        cxLeftWidth: extend,
+        cxRightWidth: extend,
+        cyTopHeight: extend,
+        cyBottomHeight: extend,
+    };
+    // SAFETY: attribute values are live locals of the documented sizes; the
+    // window is ours.
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&raw const dark).cast(),
+            size_of::<BOOL>() as u32,
+        )
+        .map_err(Error::Win)?;
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            (&raw const kind).cast(),
+            size_of::<u32>() as u32,
+        )
+        .map_err(Error::Win)?;
+        DwmExtendFrameIntoClientArea(hwnd, &margins).map_err(Error::Win)?;
+    }
+    Ok(())
+}
+
+fn personalize_dword(name: PCWSTR) -> Option<u32> {
+    let mut value: u32 = 0;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: the buffer and its size describe the same u32; read only.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            name,
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut value).cast()),
+            Some(&raw mut size),
+        )
+    };
+    (status.0 == 0).then_some(value)
+}
+
+pub fn system_dark() -> bool {
+    personalize_dword(w!("AppsUseLightTheme")) == Some(0)
+}
+
+/// Settings > Personalization > Colors > Transparency effects. Absent means on.
+pub fn transparency_enabled() -> bool {
+    personalize_dword(w!("EnableTransparency")) != Some(0)
+}
+
+pub fn high_contrast() -> bool {
+    let mut info = HIGHCONTRASTW {
+        cbSize: size_of::<HIGHCONTRASTW>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `info` is sized as SPI_GETHIGHCONTRAST expects.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            info.cbSize,
+            Some((&raw mut info).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    ok.is_ok() && info.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+
+/// Settings > Accessibility > Visual effects > Animation effects.
+pub fn animations_enabled() -> bool {
+    let mut on = BOOL(1);
+    // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut on).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    ok.is_err() || on.as_bool()
+}
+
+/// Screen rectangle of our notification icon, for anchoring the flyout.
+pub fn tray_icon_rect(tray: &Tray) -> Option<RECT> {
+    let id = NOTIFYICONIDENTIFIER {
+        cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
+        hWnd: tray.hwnd(),
+        uID: crate::tray::TRAY_UID,
+        ..Default::default()
+    };
+    // SAFETY: `id` is fully initialized; the call only reads it.
+    unsafe { Shell_NotifyIconGetRect(&id) }.ok()
+}
+
+/// Bottom-right corner of the primary work area (above the taskbar).
+pub fn work_area_bottom_right() -> (i32, i32) {
+    let mut area = RECT::default();
+    // SAFETY: SPI_GETWORKAREA writes one RECT.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some((&raw mut area).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    if ok.is_err() {
+        return (0, 0);
+    }
+    (area.right, area.bottom)
+}
+
+const OVERLAY_EX: u32 = WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0;
+
+/// No taskbar or Alt+Tab entry, never takes focus, always on top. Styles are
+/// set directly: winit's own style calls would rewrite GWL_EXSTYLE.
+pub fn make_overlay(hwnd: HWND) {
+    guard_overlay(hwnd);
+}
+
+/// Re-assert the overlay styles after winit rewrote them, and undo a Show
+/// Desktop minimize. A hidden window stays hidden: hiding is the owner's call.
+/// Returns true when anything changed.
+pub fn guard_overlay(hwnd: HWND) -> bool {
+    // SAFETY: style reads and writes on our own window.
+    unsafe {
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let want = (ex | OVERLAY_EX) & !WS_EX_APPWINDOW.0;
+        let mut changed = want != ex;
+        if changed {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want as isize);
+        }
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            changed = true;
+        }
+        if changed {
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+        changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backdrop_for_win11_window_is_mica() {
+        assert_eq!(
+            backdrop_for(Material::Window, Some(22631), true, false),
+            Backdrop::Mica
+        );
+    }
+
+    #[test]
+    fn backdrop_for_flyout_is_acrylic() {
+        assert_eq!(
+            backdrop_for(Material::Flyout, Some(26200), true, false),
+            Backdrop::Acrylic
+        );
+    }
+
+    #[test]
+    fn backdrop_for_transparency_off_is_opaque() {
+        assert_eq!(
+            backdrop_for(Material::Window, Some(22631), false, false),
+            Backdrop::Opaque
+        );
+    }
+
+    #[test]
+    fn backdrop_for_high_contrast_is_opaque() {
+        assert_eq!(
+            backdrop_for(Material::Flyout, Some(22631), true, true),
+            Backdrop::Opaque
+        );
+    }
+
+    #[test]
+    fn backdrop_for_win10_is_opaque() {
+        assert_eq!(
+            backdrop_for(Material::Window, Some(19045), true, false),
+            Backdrop::Opaque
+        );
+    }
+
+    #[test]
+    fn backdrop_for_unknown_build_is_opaque() {
+        assert_eq!(
+            backdrop_for(Material::Window, None, true, false),
+            Backdrop::Opaque
+        );
+    }
+}
