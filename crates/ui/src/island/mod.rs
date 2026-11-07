@@ -3,6 +3,7 @@
 
 pub mod goo;
 pub mod motion;
+pub mod presence;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
