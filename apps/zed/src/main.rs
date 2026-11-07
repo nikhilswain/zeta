@@ -7,7 +7,7 @@ use std::time::Duration;
 use zed_clipboard::History;
 use zed_core::{Feature, FeatureGroup, catalog};
 use zed_layout::{LayoutAction, Rect};
-use zed_settings::{LoadSource, Settings, Store};
+use zed_settings::{IMPLEMENTED_FEATURES, LoadSource, Settings, Store};
 use zed_win::{AwakeMode, KeepAwake, LayoutService, Tray, TrayEvent, Window, screen_info};
 
 mod bindings;
@@ -42,7 +42,7 @@ USAGE:
     zed --clipboard-smoke    copy a marker ourselves and prove the listener saw it
     zed --scroll-probe [SECS]   log every wheel event the hook sees, then exit
     zed --clean URL [--strip a,b]   strip tracking parameters from a link
-    zed --ui [0|1|2|3]     panel: clipboard, links, this link, layout
+    zed --ui [0|1|2|3]     panel: clipboard, clean URL, layout, scrolling
     zed --rules              list the cleaning rules (built-in and yours)
     zed --rules-add TOKEN    add a name globally, or host|name for one site
     zed --rules-disable TOKEN   switch a built-in name (or |utm_*) off
@@ -51,7 +51,7 @@ USAGE:
     zed --clean-clipboard    clean the link currently on the clipboard, in place
     zed --scroll-probe [SECS]   log every wheel event the hook sees, then exit
     zed --clean URL [--strip a,b]   strip tracking parameters from a link
-    zed --ui [0|1|2|3]     panel: clipboard, links, this link, layout
+    zed --ui [0|1|2|3]     panel: clipboard, clean URL, layout, scrolling
     zed --rules              list the cleaning rules (built-in and yours)
     zed --rules-add TOKEN    add a name globally, or host|name for one site
     zed --rules-disable TOKEN   switch a built-in name (or |utm_*) off
@@ -59,6 +59,9 @@ USAGE:
     zed --rules-reset        drop every rule you added or changed
     zed --clean-clipboard    clean the link currently on the clipboard, in place
     zed --settings            print the window-layout options in use
+    zed --features            list Windows features and their install state
+    zed --feature-install ID  install an implemented feature
+    zed --feature-remove ID   uninstall a feature without deleting its settings
     zed --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle|autoClean|scroll|scrollV|scrollH|scrollLinear|scrollSmooth on/off, scrollFrames N, scrollMod key, scrollExclude list
     zed --help
 
@@ -110,6 +113,9 @@ fn run() -> i32 {
             }
         }
         Some("--settings") => show_settings(),
+        Some("--features") => feature_list(),
+        Some("--feature-install") => feature_edit(args.get(1), true),
+        Some("--feature-remove") => feature_edit(args.get(1), false),
         Some("--set") => set_setting(args.get(1), args.get(2)),
         Some("--help" | "-h") => {
             out!("{USAGE}");
@@ -140,6 +146,12 @@ fn selftest() -> i32 {
         "features: {} in {} groups",
         zed_core::COUNT,
         FeatureGroup::ALL.len()
+    );
+    out!(
+        "windows build: {}",
+        zed_win::windows_build_number()
+            .map(|build| build.to_string())
+            .unwrap_or_else(|| "unknown".into())
     );
     for group in FeatureGroup::ALL {
         let count = catalog().filter(|info| info.group == group).count();
@@ -182,6 +194,13 @@ fn selftest() -> i32 {
             failures += 1;
             elog!("execution state: FAILED ({err})");
         }
+    }
+
+    match zed_win::touchpad_scroll_direction() {
+        Some(0) => out!("touchpad direction: standard"),
+        Some(1) => out!("touchpad direction: reversed"),
+        Some(value) => out!("touchpad direction: unknown value {value}"),
+        None => out!("precision touchpad: not detected"),
     }
 
     out!(
@@ -336,12 +355,16 @@ fn scroll_preferences(settings: &Settings) -> zed_scroll::Preferences {
         _ => None,
     };
     zed_scroll::Preferences {
-        invert_vertical: scroll.invert_vertical,
-        invert_horizontal: scroll.invert_horizontal,
-        linear: scroll.linear,
-        smooth: scroll.smooth,
+        invert_vertical: settings.is_installed(Feature::ScrollInverter) && scroll.invert_vertical,
+        invert_horizontal: settings.is_installed(Feature::ScrollInverter)
+            && scroll.invert_horizontal,
+        linear: settings.is_installed(Feature::LinearScroll) && scroll.linear,
+        smooth: settings.is_installed(Feature::SmoothScroll) && scroll.smooth,
         frames_per_notch: scroll.frames_per_notch.clamp(1, zed_scroll::MAX_FRAMES),
-        horizontal_modifier,
+        horizontal_modifier: settings
+            .is_installed(Feature::ScrollHorizontal)
+            .then_some(horizontal_modifier)
+            .flatten(),
         excluded: scroll
             .excluded
             .split(',')
@@ -350,6 +373,21 @@ fn scroll_preferences(settings: &Settings) -> zed_scroll::Preferences {
             .map(str::to_string)
             .collect(),
     }
+}
+
+fn scroll_service_installed(settings: &Settings) -> bool {
+    [
+        Feature::ScrollInverter,
+        Feature::ScrollHorizontal,
+        Feature::SmoothScroll,
+        Feature::LinearScroll,
+    ]
+    .into_iter()
+    .any(|feature| settings.is_installed(feature))
+}
+
+fn scroll_service_requested(settings: &Settings) -> bool {
+    settings.scroll.enabled && scroll_service_installed(settings)
 }
 
 fn url_rules(settings: &Settings) -> zed_urlcleaner::Rules {
@@ -594,12 +632,13 @@ struct PanelUi {
     history: History,
     history_path: std::path::PathBuf,
     rules: zed_urlcleaner::Rules,
-    /// Rows of the Links section, in display order.
+    /// Clean URL rules, in display order.
     link_rows: Vec<LinkRow>,
     clipboard_query: String,
+    scroll_exclusion: String,
     /// Indices into `history` that the current filter shows, newest first.
     clipboard_rows: Vec<usize>,
-    /// The link currently on the clipboard, split for the per-link picker.
+    /// The link currently on the clipboard, split for the Clean URL picker.
     link: Option<zed_urlcleaner::LinkParts>,
     start_section: usize,
 }
@@ -611,27 +650,28 @@ struct LinkRow {
     enabled: bool,
 }
 
-const PANEL_SECTIONS: [&str; 4] = ["Clipboard", "Links", "This link", "Layout"];
+const PANEL_SECTIONS: [&str; 4] = ["Clipboard", "Clean URL", "Layout", "Scrolling"];
 
-// Layout rows, in display order. Named so the Change handler cannot drift from
-// the list; `rows(3)` asserts the count in debug builds.
+// Window Layout rows, in display order.
 const ROW_WINDOW_GAP: usize = 0;
 const ROW_SCREEN_GAP: usize = 1;
 const ROW_MARGIN: usize = 2;
 const ROW_SIDE_CYCLE: usize = 3;
-const ROW_AUTO_CLEAN: usize = 4;
-const ROW_SCROLL_HOOK: usize = 5;
-const ROW_INVERT_V: usize = 6;
-const ROW_INVERT_H: usize = 7;
-const ROW_LINEAR: usize = 8;
-const ROW_SMOOTH: usize = 9;
-const ROW_H_MODIFIER: usize = 10;
-const ROW_FRAMES: usize = 11;
-const ROW_EXCLUDED: usize = 12;
-const ROW_ZED_RUNNING: usize = 13;
-const ROW_TOUCHPAD: usize = 14;
-const ROW_TOUCHPAD_LINK: usize = 15;
-const LAYOUT_ROWS: usize = 16;
+const LAYOUT_ROWS: usize = 4;
+
+// Scrolling rows, in display order.
+const ROW_SCROLL_HOOK: usize = 0;
+const ROW_INVERT_V: usize = 1;
+const ROW_INVERT_H: usize = 2;
+const ROW_LINEAR: usize = 3;
+const ROW_SMOOTH: usize = 4;
+const ROW_H_MODIFIER: usize = 5;
+const ROW_FRAMES: usize = 6;
+const ROW_EXCLUDED: usize = 7;
+const ROW_ZED_RUNNING: usize = 8;
+const ROW_TOUCHPAD: usize = 9;
+const ROW_TOUCHPAD_LINK: usize = 10;
+const SCROLL_ROWS: usize = 11;
 const GAP_PRESETS: [f64; 6] = [0.0, 8.0, 16.0, 32.0, 64.0, 128.0];
 
 impl PanelUi {
@@ -649,6 +689,7 @@ impl PanelUi {
             rules,
             link_rows: Vec::new(),
             clipboard_query: String::new(),
+            scroll_exclusion: String::new(),
             clipboard_rows: Vec::new(),
             link: None,
             start_section: 0,
@@ -709,172 +750,210 @@ impl zed_win::PanelModel for PanelUi {
         self.start_section
     }
 
+    fn initial_position(&self) -> Option<(i32, i32)> {
+        self.settings.panel.x.zip(self.settings.panel.y)
+    }
+
+    fn window_moved(&mut self, x: i32, y: i32) {
+        self.settings.panel.x = Some(x);
+        self.settings.panel.y = Some(y);
+        if let Err(err) = self.store.save(&self.settings) {
+            elog!("cannot save panel position: {err}");
+        }
+    }
+
     fn rows(&self, section: usize) -> Vec<String> {
         match section {
-            0 => self
-                .clipboard_rows
-                .iter()
-                .take(200)
-                .enumerate()
-                .filter_map(|(row, index)| {
-                    self.history.iter().nth(*index).map(|entry| {
-                        format!(
-                            "{}{}. {}",
-                            if entry.pinned { "* " } else { "" },
-                            row + 1,
-                            entry.label(90)
-                        )
+            0 => {
+                let rows: Vec<_> = self
+                    .clipboard_rows
+                    .iter()
+                    .take(200)
+                    .enumerate()
+                    .filter_map(|(row, index)| {
+                        self.history.iter().nth(*index).map(|entry| {
+                            format!(
+                                "{}{}\tClipboard item {}{}",
+                                if entry.pinned { "Pinned · " } else { "" },
+                                entry.label(90),
+                                row + 1,
+                                if entry.image.is_some() {
+                                    " · Image"
+                                } else {
+                                    ""
+                                }
+                            )
+                        })
                     })
-                })
-                .collect(),
-            1 => self
-                .link_rows
-                .iter()
-                .map(|row| {
+                    .collect();
+                if rows.is_empty() {
+                    vec![
+                        "Clipboard history is empty\tCopied text and images will appear here"
+                            .to_string(),
+                    ]
+                } else {
+                    rows
+                }
+            }
+            1 => {
+                let mut rows = vec![format!(
+                    "Automatic cleaning · {}\tClean tracking parameters as links reach the clipboard",
+                    if self.settings.url_cleaner.auto_clean {
+                        "On"
+                    } else {
+                        "Off"
+                    }
+                )];
+                match &self.link {
+                    None => rows.push(
+                        "No link on the clipboard\tCopy a link to inspect and clean it here"
+                            .to_string(),
+                    ),
+                    Some(parts) if parts.params.is_empty() => rows.push(format!(
+                        "{}\tCurrent link has no query parameters",
+                        parts.host
+                    )),
+                    Some(parts) => rows.extend(parts.params.iter().map(|param| {
+                        let stripped =
+                            zed_urlcleaner::is_tracking_with(&param.name, &parts.host, &self.rules);
+                        format!(
+                            "{} = {}\tCurrent link · {}",
+                            param.name,
+                            param.value(),
+                            if stripped { "will be stripped" } else { "kept" }
+                        )
+                    })),
+                }
+                rows.extend(self.link_rows.iter().map(|row| {
                     let site = if row.site.is_empty() {
-                        "everywhere"
+                        "Everywhere"
                     } else {
                         row.site.as_str()
                     };
                     format!(
-                        "{} {:<16} {}{}",
-                        if row.enabled { "+" } else { "-" },
-                        site,
+                        "{} · {}\t{} rule · {}",
                         row.name,
-                        if row.built_in { "" } else { "  (yours)" }
+                        if row.enabled { "On" } else { "Off" },
+                        if row.built_in { "Built-in" } else { "Your" },
+                        site
                     )
-                })
-                .collect(),
-            2 => match &self.link {
-                None => vec!["the clipboard holds no link".to_string()],
-                Some(parts) => {
-                    if parts.params.is_empty() {
-                        return vec![format!("{} (no parameters)", parts.host)];
-                    }
-                    parts
-                        .params
-                        .iter()
-                        .map(|param| {
-                            let stripped = zed_urlcleaner::is_tracking_with(
-                                &param.name,
-                                &parts.host,
-                                &self.rules,
-                            );
-                            format!(
-                                "{} {:<20} {:<24} {}",
-                                if stripped { "-" } else { "+" },
-                                param.name,
-                                param.value(),
-                                if stripped { "will be stripped" } else { "kept" }
-                            )
-                        })
-                        .collect()
-                }
-            },
-            _ => {
+                }));
+                rows
+            }
+            2 => {
                 let layout = &self.settings.window_layout;
                 let rows = vec![
-                    format!("window gap      {:.0} px", layout.window_gap),
-                    format!("screen gap      {:.0} px", layout.screen_gap),
-                    format!("margin          {:.0} %", layout.margin_percent),
                     format!(
-                        "side cycle      {}",
+                        "Window gap · {:.0} px\tSpace between arranged windows",
+                        layout.window_gap
+                    ),
+                    format!(
+                        "Screen gap · {:.0} px\tSpace between windows and the work area",
+                        layout.screen_gap
+                    ),
+                    format!(
+                        "Margin · {:.0}%\tInset applied inside each layout zone",
+                        layout.margin_percent
+                    ),
+                    format!(
+                        "Side cycle · {}\tRepeat the shortcut to cycle halves and thirds",
                         if layout.side_repeat_cycles_thirds {
-                            "on"
+                            "On"
                         } else {
-                            "off"
+                            "Off"
                         }
                     ),
+                ];
+                debug_assert_eq!(rows.len(), LAYOUT_ROWS, "layout rows drifted");
+                rows
+            }
+            _ => {
+                let rows = vec![
                     format!(
-                        "auto clean      {}",
-                        if self.settings.url_cleaner.auto_clean {
-                            "on"
-                        } else {
-                            "off"
-                        }
-                    ),
-                    format!(
-                        "scroll hook     {}",
+                        "Scroll inversion · {}\tLow-level mouse wheel remapping",
                         if self.settings.scroll.enabled {
-                            "on"
+                            "On"
                         } else {
-                            "off"
+                            "Off"
                         }
                     ),
                     format!(
-                        "  invert v      {}",
+                        "Vertical direction · {}\tReverse vertical wheel movement",
                         if self.settings.scroll.invert_vertical {
-                            "on"
+                            "Reversed"
                         } else {
-                            "off"
+                            "Standard"
                         }
                     ),
                     format!(
-                        "  invert h      {}",
+                        "Horizontal direction · {}\tReverse horizontal wheel movement",
                         if self.settings.scroll.invert_horizontal {
-                            "on"
+                            "Reversed"
                         } else {
-                            "off"
+                            "Standard"
                         }
                     ),
                     format!(
-                        "  linear        {}",
+                        "Linear scroll · {}\tNormalize wheel steps",
                         if self.settings.scroll.linear {
-                            "on"
+                            "On"
                         } else {
-                            "off"
+                            "Off"
                         }
                     ),
                     format!(
-                        "  smooth        {}{}",
+                        "Smooth scroll · {}{}\tAnimate wheel movement across frames",
                         if self.settings.scroll.smooth {
-                            "on"
+                            "On"
                         } else {
-                            "off"
+                            "Off"
                         },
                         if self.settings.scroll.smooth {
-                            format!(" ({} frames)", self.settings.scroll.frames_per_notch)
+                            format!(" · {} frames", self.settings.scroll.frames_per_notch)
                         } else {
                             String::new()
                         }
                     ),
                     format!(
-                        "  h modifier    {}",
+                        "Horizontal modifier · {}\tHold this key for horizontal scrolling",
                         if self.settings.scroll.horizontal_modifier.is_empty() {
-                            "off".to_string()
+                            "Off".to_string()
                         } else {
                             self.settings.scroll.horizontal_modifier.clone()
                         }
                     ),
-                    format!("  frames        {}", self.settings.scroll.frames_per_notch),
                     format!(
-                        "  excluded      {}",
+                        "Animation frames · {}\tFrames generated for each wheel notch",
+                        self.settings.scroll.frames_per_notch
+                    ),
+                    format!(
+                        "Excluded apps\t{}",
                         if self.settings.scroll.excluded.is_empty() {
-                            "(none)".to_string()
+                            "No exclusions".to_string()
                         } else {
                             self.settings.scroll.excluded.clone()
                         }
                     ),
                     format!(
-                        "zed running    {}",
+                        "Background service · {}\tApplies saved scrolling settings",
                         if zed_win::tray_running() {
-                            "yes"
+                            "Running"
                         } else {
-                            "no - press Start zed"
+                            "Stopped"
                         }
                     ),
                     format!(
-                        "touchpad       Windows: {}",
+                        "Windows touchpad · {}\tSystem touchpad scroll direction",
                         match zed_win::touchpad_scroll_direction() {
-                            Some(0) => "standard",
-                            Some(1) => "reversed",
-                            Some(_) => "other value",
-                            None => "not found",
+                            Some(0) => "Standard",
+                            Some(1) => "Reversed",
+                            Some(_) => "Custom value",
+                            None => "Unavailable",
                         }
                     ),
-                    "open touchpad settings".to_string(),
+                    "Open touchpad settings\tOpen the Windows settings page".to_string(),
                 ];
-                debug_assert_eq!(rows.len(), LAYOUT_ROWS, "layout rows drifted");
+                debug_assert_eq!(rows.len(), SCROLL_ROWS, "scroll rows drifted");
                 rows
             }
         }
@@ -883,9 +962,9 @@ impl zed_win::PanelModel for PanelUi {
     fn buttons(&self, section: usize) -> Vec<&'static str> {
         match section {
             0 => vec!["Copy", "Pin", "Delete", "Clear"],
-            1 => vec!["Add", "Toggle"],
-            2 => vec!["Strip", "Always strip"],
-            _ => vec!["Change", "Exclude", "Start zed", "Reset"],
+            1 => vec!["Clean link", "Always strip", "Add rule"],
+            2 => vec!["Reset"],
+            _ => vec!["Exclude", "Start zed", "Reset"],
         }
     }
 
@@ -894,17 +973,110 @@ impl zed_win::PanelModel for PanelUi {
     }
 
     fn section_changed(&mut self, section: usize) {
-        if section == 2 {
+        if section == 1 {
             self.reload_link();
         }
     }
 
     fn text_hint(&self, section: usize) -> &'static str {
         match section {
-            0 => "search",
-            1 => "name, or site|name",
+            0 => "Search clipboard history",
+            1 => "Rule name, or site|name",
             3 => "app.exe to exclude",
             _ => "",
+        }
+    }
+
+    fn text_label(&self, section: usize) -> &'static str {
+        match section {
+            0 => "SEARCH CLIPBOARD HISTORY  ·  TYPE TO FILTER",
+            1 => "ADD A CLEANING RULE  ·  NAME OR SITE|NAME",
+            3 => "EXCLUDE AN APPLICATION  ·  EXAMPLE: APP.EXE",
+            _ => "INPUT",
+        }
+    }
+
+    fn button_enabled(&self, section: usize, button: usize, selected: Option<usize>) -> bool {
+        match section {
+            0 if button < 3 => self.selected_entry(selected).is_some(),
+            0 => !self.history.is_empty(),
+            1 if button == 0 => self.link.is_some(),
+            1 if button == 1 => self.link.as_ref().is_some_and(|parts| {
+                selected
+                    .and_then(|row| row.checked_sub(1))
+                    .is_some_and(|index| index < parts.params.len())
+            }),
+            1 if button == 3 => {
+                if selected == Some(0) {
+                    true
+                } else {
+                    let current_rows = self
+                        .link
+                        .as_ref()
+                        .map_or(1, |parts| parts.params.len().max(1));
+                    selected
+                        .and_then(|row| row.checked_sub(1 + current_rows))
+                        .is_some_and(|index| index < self.link_rows.len())
+                }
+            }
+            3 if button == 0 => !self.scroll_exclusion.trim().is_empty(),
+            3 if button == 1 => !zed_win::tray_running(),
+            _ => true,
+        }
+    }
+
+    fn row_activated(&mut self, section: usize, index: usize, text: &str) -> String {
+        if section == 2 || section == 3 {
+            return self.activate(section, usize::MAX, Some(index), text);
+        }
+        if section != 1 {
+            return self.activate(section, 0, Some(index), text);
+        }
+        if index == 0 {
+            self.settings.url_cleaner.auto_clean = !self.settings.url_cleaner.auto_clean;
+            if let Err(err) = self.store.save(&self.settings) {
+                return format!("cannot save: {err}");
+            }
+            return format!(
+                "automatic cleaning: {}",
+                if self.settings.url_cleaner.auto_clean {
+                    "on"
+                } else {
+                    "off"
+                }
+            );
+        }
+        if let Some(parts) = &self.link
+            && let Some(param) = index
+                .checked_sub(1)
+                .and_then(|param_index| parts.params.get(param_index))
+        {
+            let name = param.name.clone();
+            let stripped = parts.without(index - 1);
+            return match zed_win::clipboard::write_text(&stripped) {
+                Ok(()) => {
+                    self.reload_link();
+                    format!("stripped {name} from the link")
+                }
+                Err(err) => format!("cannot rewrite the clipboard: {err}"),
+            };
+        }
+        self.activate(section, 3, Some(index), text)
+    }
+
+    fn direct_activate(&self, section: usize, index: usize) -> bool {
+        match section {
+            1 if index == 0 => true,
+            1 => {
+                let current_rows = self
+                    .link
+                    .as_ref()
+                    .map_or(1, |parts| parts.params.len().max(1));
+                index > current_rows
+            }
+            2 => index < LAYOUT_ROWS,
+            3 => index <= ROW_FRAMES || index == ROW_TOUCHPAD,
+            _ => false,
         }
     }
 
@@ -978,43 +1150,32 @@ impl zed_win::PanelModel for PanelUi {
                 format!("{} kept", self.history.len())
             }
             1 if button == 0 => {
-                let Some((site, name)) = parse_rule_token(text) else {
-                    return "want `name` or `site|name`".to_string();
+                let Some(text) = zed_win::clipboard::read_text() else {
+                    return "the clipboard holds no text".to_string();
                 };
-                self.rules.add(&site, &name);
-                self.rebuild_links();
-                self.save_settings();
-                format!("added {name}")
-            }
-            2 if button == 0 => {
-                let Some(parts) = &self.link else {
-                    return "the clipboard holds no link".to_string();
+                let Some(cleaned) = zed_urlcleaner::clean_with(&text, &self.rules) else {
+                    return "the clipboard does not hold a valid link".to_string();
                 };
-                let Some(index) = selected else {
-                    return "select a parameter first".to_string();
-                };
-                let Some(param) = parts.params.get(index) else {
-                    return "select a parameter first".to_string();
-                };
-                let name = param.name.clone();
-                let stripped = parts.without(index);
-                match zed_win::clipboard::write_text(&stripped) {
+                if cleaned.removed.is_empty() {
+                    return "the link is already clean".to_string();
+                }
+                match zed_win::clipboard::write_text(&cleaned.url) {
                     Ok(()) => {
                         self.reload_link();
-                        format!("stripped {name} from the link")
+                        format!("removed {}", cleaned.removed.join(", "))
                     }
                     Err(err) => format!("cannot rewrite the clipboard: {err}"),
                 }
             }
-            2 => {
+            1 if button == 1 => {
                 let Some(parts) = &self.link else {
-                    return "the clipboard holds no link".to_string();
+                    return "copy a link first".to_string();
                 };
-                let Some(index) = selected else {
-                    return "select a parameter first".to_string();
+                let Some(param_index) = selected.and_then(|row| row.checked_sub(1)) else {
+                    return "select a current-link parameter first".to_string();
                 };
-                let Some(param) = parts.params.get(index) else {
-                    return "select a parameter first".to_string();
+                let Some(param) = parts.params.get(param_index) else {
+                    return "select a current-link parameter first".to_string();
                 };
                 let (host, name) = (parts.host.clone(), param.name.clone());
                 self.rules.add(&host, &name);
@@ -1023,9 +1184,40 @@ impl zed_win::PanelModel for PanelUi {
                 self.reload_link();
                 format!("will strip {name} on {host}")
             }
+            1 if button == 2 => {
+                let Some((site, name)) = parse_rule_token(text) else {
+                    return "enter `name` or `site|name`".to_string();
+                };
+                self.rules.add(&site, &name);
+                self.rebuild_links();
+                self.save_settings();
+                format!("added {name}")
+            }
             1 => {
-                let Some(row) = selected.and_then(|index| self.link_rows.get(index)) else {
-                    return "select a rule first".to_string();
+                if selected == Some(0) {
+                    self.settings.url_cleaner.auto_clean = !self.settings.url_cleaner.auto_clean;
+                    if let Err(err) = self.store.save(&self.settings) {
+                        return format!("cannot save: {err}");
+                    }
+                    return format!(
+                        "automatic cleaning: {}",
+                        if self.settings.url_cleaner.auto_clean {
+                            "on"
+                        } else {
+                            "off"
+                        }
+                    );
+                }
+                let current_rows = self
+                    .link
+                    .as_ref()
+                    .map_or(1, |parts| parts.params.len().max(1));
+                let Some(rule_index) = selected.and_then(|row| row.checked_sub(1 + current_rows))
+                else {
+                    return "select a saved rule first".to_string();
+                };
+                let Some(row) = self.link_rows.get(rule_index) else {
+                    return "select a saved rule first".to_string();
                 };
                 let (site, name, built_in, enabled) = (
                     row.site.clone(),
@@ -1049,7 +1241,40 @@ impl zed_win::PanelModel for PanelUi {
                 self.save_settings();
                 format!("{name}: {}", if enabled { "off" } else { "on" })
             }
-            _ if button == 1 => {
+            2 if button == 0 => {
+                self.settings.window_layout = Default::default();
+                if let Err(err) = self.store.save(&self.settings) {
+                    return format!("cannot save: {err}");
+                }
+                "layout reset to defaults".to_string()
+            }
+            2 => {
+                let Some(index) = selected else {
+                    return "select a layout setting first".to_string();
+                };
+                let mut layout = self.settings.window_layout.clone();
+                match index {
+                    ROW_WINDOW_GAP => layout.window_gap = next_gap(layout.window_gap),
+                    ROW_SCREEN_GAP => layout.screen_gap = next_gap(layout.screen_gap),
+                    ROW_MARGIN => {
+                        layout.margin_percent = if layout.margin_percent >= 20.0 {
+                            0.0
+                        } else {
+                            layout.margin_percent + 5.0
+                        }
+                    }
+                    ROW_SIDE_CYCLE => {
+                        layout.side_repeat_cycles_thirds = !layout.side_repeat_cycles_thirds
+                    }
+                    _ => return "no action for this row".to_string(),
+                }
+                self.settings.window_layout = layout;
+                if let Err(err) = self.store.save(&self.settings) {
+                    return format!("cannot save: {err}");
+                }
+                "saved".to_string()
+            }
+            3 if button == 0 => {
                 let name = text.trim();
                 if name.is_empty() {
                     return "type an app name first".to_string();
@@ -1076,7 +1301,7 @@ impl zed_win::PanelModel for PanelUi {
                 }
                 format!("excluded {name}")
             }
-            _ if button == 2 => {
+            3 if button == 1 => {
                 if zed_win::tray_running() {
                     return "zed is already running".to_string();
                 }
@@ -1095,35 +1320,18 @@ impl zed_win::PanelModel for PanelUi {
                     Err(err) => format!("cannot find our executable: {err}"),
                 }
             }
-            _ if button == 3 => {
-                self.settings.window_layout = Default::default();
-                self.settings.url_cleaner.auto_clean = true;
+            3 if button == 2 => {
+                self.settings.scroll = Default::default();
                 if let Err(err) = self.store.save(&self.settings) {
                     return format!("cannot save: {err}");
                 }
-                "reset to defaults".to_string()
+                "scrolling reset to defaults".to_string()
             }
-            _ => {
+            3 => {
                 let Some(index) = selected else {
                     return "select a row first".to_string();
                 };
-                let mut layout = self.settings.window_layout.clone();
                 match index {
-                    ROW_WINDOW_GAP => layout.window_gap = next_gap(layout.window_gap),
-                    ROW_SCREEN_GAP => layout.screen_gap = next_gap(layout.screen_gap),
-                    ROW_MARGIN => {
-                        layout.margin_percent = if layout.margin_percent >= 20.0 {
-                            0.0
-                        } else {
-                            layout.margin_percent + 5.0
-                        }
-                    }
-                    ROW_SIDE_CYCLE => {
-                        layout.side_repeat_cycles_thirds = !layout.side_repeat_cycles_thirds
-                    }
-                    ROW_AUTO_CLEAN => {
-                        self.settings.url_cleaner.auto_clean = !self.settings.url_cleaner.auto_clean
-                    }
                     ROW_SCROLL_HOOK => self.settings.scroll.enabled = !self.settings.scroll.enabled,
                     ROW_INVERT_V => {
                         self.settings.scroll.invert_vertical = !self.settings.scroll.invert_vertical
@@ -1182,16 +1390,16 @@ impl zed_win::PanelModel for PanelUi {
                     }
                     _ => return "no action for this row".to_string(),
                 }
-                self.settings.window_layout = layout;
                 if let Err(err) = self.store.save(&self.settings) {
                     return format!("cannot save: {err}");
                 }
-                if (5..=11).contains(&index) && !zed_win::tray_running() {
+                if index <= ROW_FRAMES && !zed_win::tray_running() {
                     "saved - press Start zed to apply".to_string()
                 } else {
                     "saved".to_string()
                 }
             }
+            _ => "unknown panel section".to_string(),
         }
     }
 
@@ -1201,6 +1409,8 @@ impl zed_win::PanelModel for PanelUi {
         if section == 0 {
             self.clipboard_query = text.to_string();
             self.rebuild_clipboard();
+        } else if section == 3 {
+            self.scroll_exclusion = text.to_string();
         }
     }
 }
@@ -1424,6 +1634,68 @@ fn show_settings() -> i32 {
         }
     );
     out!("  excluded     {:?}", scroll.excluded);
+    0
+}
+
+fn feature_list() -> i32 {
+    let settings = Store::resolve().load().settings;
+    for feature in IMPLEMENTED_FEATURES {
+        out!(
+            "{:<20} {}",
+            feature.id(),
+            if settings.is_installed(feature) {
+                "installed"
+            } else {
+                "not installed"
+            }
+        );
+    }
+    0
+}
+
+fn feature_edit(id: Option<&String>, install: bool) -> i32 {
+    let Some(id) = id else {
+        elog!(
+            "usage: zed {} ID",
+            if install {
+                "--feature-install"
+            } else {
+                "--feature-remove"
+            }
+        );
+        return 2;
+    };
+    let Some(feature) = Feature::from_id(id) else {
+        elog!("unknown feature id: {id}");
+        return 2;
+    };
+    if !IMPLEMENTED_FEATURES.contains(&feature) {
+        elog!("{id} has no Windows runtime in this build");
+        return 2;
+    }
+
+    let store = Store::resolve();
+    let mut settings = store.load().settings;
+    let (mut availability, _) = settings.availability();
+    let changed = if install {
+        availability.install(feature)
+    } else {
+        availability.uninstall(feature)
+    };
+    settings.set_availability(&availability);
+    if let Err(err) = store.save(&settings) {
+        elog!("cannot save settings: {err}");
+        return 1;
+    }
+    out!(
+        "{id}: {}{}",
+        if install {
+            "installed"
+        } else {
+            "not installed"
+        },
+        if changed { "" } else { " (unchanged)" }
+    );
     0
 }
 
@@ -1722,6 +1994,35 @@ fn layout_smoke(pause_ms: Option<&String>) -> i32 {
     }
 }
 
+fn layout_service(settings: &Settings) -> Option<LayoutService> {
+    if !settings.is_installed(Feature::WindowLayout) {
+        return None;
+    }
+    let mut layout = LayoutService::with_options(layout_options(settings));
+    layout.set_side_repeat_cycles_thirds(settings.window_layout.side_repeat_cycles_thirds);
+    Some(layout)
+}
+
+fn configure_hotkeys(hotkeys: &mut zed_win::hotkeys::Hotkeys, settings: &Settings) {
+    hotkeys.unregister_all();
+    if settings.is_installed(Feature::WindowLayout) {
+        for binding in bindings::BINDINGS {
+            if let Err(err) = hotkeys.register(binding.id, binding.modifiers, binding.key) {
+                elog!("hotkey {} unavailable: {err}", binding.name);
+            }
+        }
+    }
+    if settings.is_installed(Feature::UrlCleaner)
+        && let Err(err) = hotkeys.register(
+            CLEAN_CLIPBOARD_HOTKEY,
+            zed_win::hotkeys::CTRL | zed_win::hotkeys::ALT,
+            zed_win::hotkeys::KEY_L,
+        )
+    {
+        elog!("hotkey Ctrl+Alt+L unavailable: {err}");
+    }
+}
+
 fn tray_main() -> i32 {
     if zed_win::already_running() {
         elog!("another zed instance is already running; it holds the global hotkeys.");
@@ -1741,8 +2042,18 @@ fn tray_main() -> i32 {
     }
 
     let mut keep_awake = KeepAwake::new();
-    let start_on = settings.is_enabled(Feature::KeepAwake);
-    let mut tray = match Tray::new("zed - Ctrl+Alt+arrows place windows", start_on) {
+    let keep_awake_installed = settings.is_installed(Feature::KeepAwake);
+    let clipboard_installed = settings.is_installed(Feature::ClipboardHistory);
+    let cleaner_installed = settings.is_installed(Feature::UrlCleaner);
+    let start_on = keep_awake_installed && settings.is_enabled(Feature::KeepAwake);
+    let mut tray = match Tray::new_with_features(
+        "zed - Ctrl+Alt+arrows place windows",
+        start_on,
+        keep_awake_installed,
+        clipboard_installed,
+        cleaner_installed,
+        cleaner_installed && settings.url_cleaner.auto_clean,
+    ) {
         Ok(tray) => tray,
         Err(err) => {
             elog!("tray creation failed: {err}");
@@ -1760,30 +2071,19 @@ fn tray_main() -> i32 {
         }
     }
 
-    let mut clipboard = History::load(&clipboard_path());
-    let mut layout = LayoutService::with_options(layout_options(&settings));
-    layout.set_side_repeat_cycles_thirds(settings.window_layout.side_repeat_cycles_thirds);
+    let mut clipboard = clipboard_installed.then(|| History::load(&clipboard_path()));
+    let mut layout = layout_service(&settings);
     let mut hotkeys = zed_win::hotkeys::Hotkeys::new();
-    for binding in bindings::BINDINGS {
-        if let Err(err) = hotkeys.register(binding.id, binding.modifiers, binding.key) {
-            elog!("hotkey {} unavailable: {err}", binding.name);
-        }
-    }
-    if let Err(err) = hotkeys.register(
-        CLEAN_CLIPBOARD_HOTKEY,
-        zed_win::hotkeys::CTRL | zed_win::hotkeys::ALT,
-        zed_win::hotkeys::KEY_L,
-    ) {
-        elog!("hotkey Ctrl+Alt+L unavailable: {err}");
-    }
+    configure_hotkeys(&mut hotkeys, &settings);
     out!(
         "hotkeys: {} of {} registered",
         hotkeys.len(),
-        bindings::BINDINGS.len() + 1
+        usize::from(settings.is_installed(Feature::WindowLayout)) * bindings::BINDINGS.len()
+            + usize::from(settings.is_installed(Feature::UrlCleaner))
     );
 
     let mut scroll: Option<zed_win::ScrollHook> = None;
-    if settings.scroll.enabled {
+    if scroll_service_requested(&settings) {
         match zed_win::ScrollHook::start(scroll_preferences(&settings)) {
             Ok(hook) => {
                 out!("scroll hook: installed");
@@ -1794,7 +2094,7 @@ fn tray_main() -> i32 {
     }
     // Settings changed in the panel reach this process within two seconds.
     tray.set_timer(2000);
-    if hotkeys.len() < bindings::BINDINGS.len() {
+    if settings.is_installed(Feature::WindowLayout) && hotkeys.len() < bindings::BINDINGS.len() {
         out!(
             "  {} chord(s) are owned by another program; the rest work normally.",
             bindings::BINDINGS.len() - hotkeys.len()
@@ -1805,14 +2105,20 @@ fn tray_main() -> i32 {
     out!("  menu:     right-click it for Keep awake / Clean clipboard link / Quit");
     out!("  test it:  focus any normal window, press Ctrl+Alt+Left, watch this console");
 
-    tray.run_with(|event| match event {
+    tray.run_with(|tray, event| match event {
         TrayEvent::Hotkey(id) if id == CLEAN_CLIPBOARD_HOTKEY => {
+            if !settings.is_installed(Feature::UrlCleaner) {
+                return;
+            }
             match clean_clipboard(&url_rules(&settings)) {
                 Some(removed) => out!("clipboard clean: removed {}", removed.join(", ")),
                 None => out!("clipboard clean: nothing to remove"),
             }
         }
         TrayEvent::Hotkey(id) => {
+            let Some(layout) = layout.as_mut() else {
+                return;
+            };
             let Some(action) = bindings::action_for(id) else {
                 return;
             };
@@ -1828,6 +2134,9 @@ fn tray_main() -> i32 {
             }
         }
         TrayEvent::ToggleKeepAwake => {
+            if !settings.is_installed(Feature::KeepAwake) {
+                return;
+            }
             let on = !keep_awake.is_active();
             if on {
                 let mode = if settings.keep_awake.include_display {
@@ -1842,6 +2151,7 @@ fn tray_main() -> i32 {
                 elog!("keep awake release failed: {err}");
             }
             settings.set_enabled(Feature::KeepAwake, keep_awake.is_active());
+            tray.set_keep_awake(keep_awake.is_active());
             if let Err(err) = store.save(&settings) {
                 elog!("settings save failed: {err}");
             }
@@ -1851,9 +2161,15 @@ fn tray_main() -> i32 {
             );
         }
         TrayEvent::Clipboard => {
-            let rules = url_rules(&settings);
-            if record_clipboard(&mut clipboard, settings.url_cleaner.auto_clean, &rules).is_some() {
-                out!("clipboard: {} entr(ies)", clipboard.len());
+            let cleaner_on =
+                settings.is_installed(Feature::UrlCleaner) && settings.url_cleaner.auto_clean;
+            if let Some(history) = clipboard.as_mut() {
+                let rules = url_rules(&settings);
+                if record_clipboard(history, cleaner_on, &rules).is_some() {
+                    out!("clipboard: {} entr(ies)", history.len());
+                }
+            } else if cleaner_on {
+                let _ = clean_clipboard(&url_rules(&settings));
             }
         }
         TrayEvent::Tick => {
@@ -1861,9 +2177,42 @@ fn tray_main() -> i32 {
             if fresh == settings {
                 return;
             }
-            settings = fresh;
-            let preferences = scroll_preferences(&settings);
-            match (settings.scroll.enabled, scroll.is_some()) {
+
+            let keep_awake_wanted =
+                fresh.is_installed(Feature::KeepAwake) && fresh.is_enabled(Feature::KeepAwake);
+            if keep_awake_wanted {
+                let mode = if fresh.keep_awake.include_display {
+                    AwakeMode::SystemAndDisplay
+                } else {
+                    AwakeMode::System
+                };
+                if let Err(err) = keep_awake.acquire(mode) {
+                    elog!("keep awake failed: {err}");
+                }
+            } else if let Err(err) = keep_awake.release() {
+                elog!("keep awake release failed: {err}");
+            }
+            tray.set_keep_awake(keep_awake.is_active());
+            tray.set_features(
+                fresh.is_installed(Feature::KeepAwake),
+                fresh.is_installed(Feature::ClipboardHistory),
+                fresh.is_installed(Feature::UrlCleaner),
+                fresh.is_installed(Feature::UrlCleaner) && fresh.url_cleaner.auto_clean,
+            );
+
+            match (
+                fresh.is_installed(Feature::ClipboardHistory),
+                clipboard.is_some(),
+            ) {
+                (true, false) => clipboard = Some(History::load(&clipboard_path())),
+                (false, true) => clipboard = None,
+                _ => {}
+            }
+            layout = layout_service(&fresh);
+            configure_hotkeys(&mut hotkeys, &fresh);
+
+            let preferences = scroll_preferences(&fresh);
+            match (scroll_service_requested(&fresh), scroll.is_some()) {
                 (true, false) => match zed_win::ScrollHook::start(preferences) {
                     Ok(hook) => {
                         scroll = Some(hook);
@@ -1883,6 +2232,7 @@ fn tray_main() -> i32 {
                 }
                 (false, false) => {}
             }
+            settings = fresh;
         }
         TrayEvent::OpenPanel => {
             if zed_win::focus_panel() {
@@ -1905,13 +2255,19 @@ fn tray_main() -> i32 {
             }
         }
         TrayEvent::ShowClipboard => {
-            let body = clipboard_summary(&clipboard);
-            zed_win::show_text("zed — clipboard history", &body);
+            if let Some(history) = &clipboard {
+                let body = clipboard_summary(history);
+                zed_win::show_text("zed — clipboard history", &body);
+            }
         }
-        TrayEvent::CleanClipboard => match clean_clipboard(&url_rules(&settings)) {
-            Some(removed) => out!("clipboard clean: removed {}", removed.join(", ")),
-            None => out!("clipboard clean: nothing to remove"),
-        },
+        TrayEvent::CleanClipboard => {
+            if settings.is_installed(Feature::UrlCleaner) {
+                match clean_clipboard(&url_rules(&settings)) {
+                    Some(removed) => out!("clipboard clean: removed {}", removed.join(", ")),
+                    None => out!("clipboard clean: nothing to remove"),
+                }
+            }
+        }
         TrayEvent::Quit => {}
     });
 
@@ -1922,31 +2278,21 @@ fn tray_main() -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use zed_core::Availability;
+
     /// The Change handler addresses rows by constant; if a row moves, the wrong
     /// control is pressed. This pins label to index.
     #[test]
     fn layout_rows_match_their_constants() {
         use zed_win::PanelModel as _;
         let panel = PanelUi::load();
-        let rows = panel.rows(3);
+        let rows = panel.rows(2);
         assert_eq!(rows.len(), LAYOUT_ROWS);
         let expected = [
-            (ROW_WINDOW_GAP, "window gap"),
-            (ROW_SCREEN_GAP, "screen gap"),
-            (ROW_MARGIN, "margin"),
-            (ROW_SIDE_CYCLE, "side cycle"),
-            (ROW_AUTO_CLEAN, "auto clean"),
-            (ROW_SCROLL_HOOK, "scroll hook"),
-            (ROW_INVERT_V, "  invert v"),
-            (ROW_INVERT_H, "  invert h"),
-            (ROW_LINEAR, "  linear"),
-            (ROW_SMOOTH, "  smooth"),
-            (ROW_H_MODIFIER, "  h modifier"),
-            (ROW_FRAMES, "  frames"),
-            (ROW_EXCLUDED, "  excluded"),
-            (ROW_ZED_RUNNING, "zed running"),
-            (ROW_TOUCHPAD, "touchpad"),
-            (ROW_TOUCHPAD_LINK, "open touchpad settings"),
+            (ROW_WINDOW_GAP, "Window gap"),
+            (ROW_SCREEN_GAP, "Screen gap"),
+            (ROW_MARGIN, "Margin"),
+            (ROW_SIDE_CYCLE, "Side cycle"),
         ];
         for (index, label) in expected {
             assert!(
@@ -1954,6 +2300,30 @@ mod tests {
                 "row {index} is {:?}, expected it to start with {label:?}",
                 rows[index]
             );
+        }
+    }
+
+    #[test]
+    fn scrolling_rows_match_their_constants() {
+        use zed_win::PanelModel as _;
+        let panel = PanelUi::load();
+        let rows = panel.rows(3);
+        assert_eq!(rows.len(), SCROLL_ROWS);
+        let expected = [
+            (ROW_SCROLL_HOOK, "Scroll inversion"),
+            (ROW_INVERT_V, "Vertical direction"),
+            (ROW_INVERT_H, "Horizontal direction"),
+            (ROW_LINEAR, "Linear scroll"),
+            (ROW_SMOOTH, "Smooth scroll"),
+            (ROW_H_MODIFIER, "Horizontal modifier"),
+            (ROW_FRAMES, "Animation frames"),
+            (ROW_EXCLUDED, "Excluded apps"),
+            (ROW_ZED_RUNNING, "Background service"),
+            (ROW_TOUCHPAD, "Windows touchpad"),
+            (ROW_TOUCHPAD_LINK, "Open touchpad settings"),
+        ];
+        for (index, label) in expected {
+            assert!(rows[index].starts_with(label));
         }
     }
 
@@ -1983,6 +2353,46 @@ mod tests {
         assert_eq!(next_gap(8.0), 16.0);
         assert_eq!(next_gap(128.0), 0.0);
         assert_eq!(next_gap(7.0), 8.0);
+    }
+
+    #[test]
+    fn uninstalled_scroll_features_cannot_change_events() {
+        let mut settings = Settings::default();
+        settings.scroll.enabled = true;
+        settings.scroll.invert_vertical = true;
+        settings.scroll.invert_horizontal = true;
+        settings.scroll.linear = true;
+        settings.scroll.smooth = true;
+        settings.scroll.horizontal_modifier = "ctrl".into();
+        settings.set_availability(&Availability::new());
+
+        let preferences = scroll_preferences(&settings);
+        assert!(!scroll_service_requested(&settings));
+        assert!(!preferences.invert_vertical);
+        assert!(!preferences.invert_horizontal);
+        assert!(!preferences.linear);
+        assert!(!preferences.smooth);
+        assert_eq!(preferences.horizontal_modifier, None);
+    }
+
+    #[test]
+    fn each_installed_scroll_feature_owns_only_its_preference() {
+        let mut settings = Settings::default();
+        settings.scroll.enabled = true;
+        settings.scroll.invert_vertical = true;
+        settings.scroll.linear = true;
+        settings.scroll.smooth = true;
+        settings.scroll.horizontal_modifier = "shift".into();
+        let mut availability = Availability::new();
+        availability.install(Feature::SmoothScroll);
+        settings.set_availability(&availability);
+
+        let preferences = scroll_preferences(&settings);
+        assert!(scroll_service_requested(&settings));
+        assert!(preferences.smooth);
+        assert!(!preferences.invert_vertical);
+        assert!(!preferences.linear);
+        assert_eq!(preferences.horizontal_modifier, None);
     }
 
     #[test]

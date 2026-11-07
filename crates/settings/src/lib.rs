@@ -20,7 +20,21 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use zed_core::{Availability, Feature};
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
+
+/// Features that have a real Windows runtime in this build. This is also the
+/// clean-install set: catalog entries without an implementation must never
+/// appear installed merely because they belong to an upstream preset.
+pub const IMPLEMENTED_FEATURES: [Feature; 8] = [
+    Feature::KeepAwake,
+    Feature::WindowLayout,
+    Feature::ClipboardHistory,
+    Feature::UrlCleaner,
+    Feature::ScrollInverter,
+    Feature::ScrollHorizontal,
+    Feature::SmoothScroll,
+    Feature::LinearScroll,
+];
 
 /// The whole persisted state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -35,6 +49,16 @@ pub struct Settings {
     pub window_layout: WindowLayoutSettings,
     pub url_cleaner: UrlCleanerSettings,
     pub scroll: ScrollSettings,
+    pub panel: PanelSettings,
+}
+
+/// Placement of the floating utility panel. Coordinates are optional so a
+/// clean install lets Windows choose a sensible first location.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PanelSettings {
+    pub x: Option<i32>,
+    pub y: Option<i32>,
 }
 
 /// The wheel hook's switches. Off by default: it observes every wheel event in
@@ -137,9 +161,13 @@ pub struct KeepAwakeSettings {
 
 impl Default for Settings {
     fn default() -> Self {
+        let mut availability = Availability::new();
+        for feature in IMPLEMENTED_FEATURES {
+            availability.install(feature);
+        }
         Self {
             schema_version: SCHEMA_VERSION,
-            availability: Availability::clean_install()
+            availability: availability
                 .to_ids()
                 .into_iter()
                 .map(str::to_string)
@@ -149,6 +177,7 @@ impl Default for Settings {
             window_layout: WindowLayoutSettings::default(),
             url_cleaner: UrlCleanerSettings::default(),
             scroll: ScrollSettings::default(),
+            panel: PanelSettings::default(),
         }
     }
 }
@@ -176,6 +205,12 @@ impl Settings {
             .collect();
     }
 
+    pub fn is_installed(&self, feature: Feature) -> bool {
+        self.availability
+            .iter()
+            .any(|installed| installed == feature.id())
+    }
+
     pub fn is_enabled(&self, feature: Feature) -> bool {
         self.enabled.get(feature.id()).copied().unwrap_or(false)
     }
@@ -189,13 +224,26 @@ impl Settings {
     pub fn sanitize(&mut self) -> Vec<Warning> {
         let mut warnings = Vec::new();
 
-        if self.schema_version > SCHEMA_VERSION {
+        let loaded_schema = self.schema_version;
+        if loaded_schema > SCHEMA_VERSION {
             warnings.push(Warning::NewerSchema {
-                found: self.schema_version,
+                found: loaded_schema,
                 supported: SCHEMA_VERSION,
             });
         }
-        self.schema_version = self.schema_version.min(SCHEMA_VERSION);
+
+        // Schema 1 persisted an upstream preset but did not use availability
+        // to gate any Windows service. Installing every implemented runtime
+        // preserves that behaviour while making future uninstall operations
+        // authoritative.
+        if loaded_schema < 2 {
+            for feature in IMPLEMENTED_FEATURES {
+                if !self.is_installed(feature) {
+                    self.availability.push(feature.id().to_string());
+                }
+            }
+        }
+        self.schema_version = SCHEMA_VERSION;
 
         let before = self.availability.len();
         self.availability
@@ -306,11 +354,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_start_from_the_essential_preset() {
+    fn defaults_install_only_features_with_a_windows_runtime() {
         let settings = Settings::default();
         let (availability, unknown) = settings.availability();
         assert!(unknown.is_empty());
-        assert!(availability.is_installed(Feature::KeepAwake));
+        assert_eq!(availability.len(), IMPLEMENTED_FEATURES.len());
+        for feature in IMPLEMENTED_FEATURES {
+            assert!(availability.is_installed(feature));
+            assert!(settings.is_installed(feature));
+        }
+        assert!(!availability.is_installed(Feature::Mixer));
         assert_eq!(settings.schema_version, SCHEMA_VERSION);
         assert!(settings.keep_awake.include_display);
     }
@@ -384,6 +437,22 @@ mod tests {
         let warnings = settings.sanitize();
         assert!(matches!(warnings[0], Warning::NewerSchema { .. }));
         assert_eq!(settings.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn schema_one_migration_preserves_the_services_that_used_to_run() {
+        let mut settings = Settings {
+            schema_version: 1,
+            availability: vec![Feature::KeepAwake.id().into()],
+            ..Settings::default()
+        };
+
+        settings.sanitize();
+
+        assert_eq!(settings.schema_version, SCHEMA_VERSION);
+        for feature in IMPLEMENTED_FEATURES {
+            assert!(settings.is_installed(feature));
+        }
     }
 
     #[test]

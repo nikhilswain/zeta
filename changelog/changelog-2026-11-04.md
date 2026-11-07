@@ -63,6 +63,9 @@
 - 20:29 — Panel touchpad row now flips the Windows setting instead of only linking to it: reads HKCU PrecisionTouchpad ScrollDirection, writes the opposite, and reports 'reversed (was standard)'.
 - 20:29 — zed_win::set_touchpad_scroll_direction writes the same DWORD the Settings app writes; the row reads the value first so it always flips from the real state.
 - 20:36 — Layout rows are pinned by a test that asserts each index still holds its label, so a reordered row fails instead of doing the wrong thing.
+- 21:07 — Touchpad direction now uses Windows 11 24H2 `SPI_GET/SETTOUCHPADPARAMETERS` with live presence detection and read-back verification; pre-24H2 keeps the per-user fallback and treats a missing value as the standard default.
+- 21:07 — Availability schema 2 installs only the eight implemented Windows modules and migrates schema 1 without changing which services used to run. `--features`, `--feature-install` and `--feature-remove` expose install state.
+- 21:07 — Tray entries, clipboard listening/history, URL cleaner hotkey, layout service/hotkeys, keep-awake and all four scroll capabilities now start and stop from feature availability; settings survive uninstall.
 
 ## Changed
 
@@ -91,6 +94,8 @@
 - 19:38 — Fixed: linear scrolling turned precision-touchpad deltas (1-60) into a full 120 notch; it now only normalises real notches, so touchpads pass through untouched.
 - 19:55 — Fixed: tools/env.ps1 forced ZED_DATA_DIR at the repo sandbox, so normal runs read test fixtures (where the hook was left disabled) instead of %LOCALAPPDATA%\zed. Real state is now the default; -Sandbox is opt-in.
 - 20:36 — Fixed: the Change handler was mapped one row behind the list, so selecting touchpad opened Settings and only the 'zed running' row flipped the setting. Rows are now addressed by named constants.
+- 21:07 — Fixed: transformed wheel input no longer relies on mutating `MSLLHOOKSTRUCT` in place. The original is suppressed only after a tagged replacement is queued; failure passes the original through.
+- 21:07 — Fixed: horizontal conversion now requires the configured modifier by itself, so Ctrl+Shift+wheel and other application shortcuts remain untouched.
 
 ## Decided
 
@@ -106,6 +111,7 @@
 - 17:13 — The frame journal restores the pre-placement frame; a repeated side key crosses displays (or cycles sizes when enabled), matching upstream's repeat rules.
 - 18:18 — egui/eframe was rejected: winit pulls parking_lot_core with raw-dylib, which needs mingw binutils this toolchain does not have.
 - 20:04 — Determined from the user's own probe run: precision touchpad scrolling produced zero wheel events, so WH_MOUSE_LL cannot see or invert it. The wheel hook covers physical wheels only; touchpad direction stays a Windows setting.
+- 21:07 — Own Win32 controls remain the diagnostic UI while feature contracts settle; the polished feature hub/settings redesign comes after hardware validation and lifecycle stabilization.
 
 ## Verified
 
@@ -160,6 +166,14 @@
 - 20:15 — Verified: the row reads 'Windows: standard' on this machine, matching the unchecked Windows setting.
 - 20:29 — Verified: registry 0x0 -> 0x1 through the panel, label flipped to 'Windows: reversed', status reported the previous value; second press restored 0x0.
 - 20:36 — Verified from the live panel: row 14 (touchpad) flips 0x0 -> 0x1 with status 'reversed (was standard)', row 13 (zed running) now reports instead of flipping, and a second press restored 0x0.
+- 21:07 — Targeted settings, scroll, Windows and app suites pass (59 tests); clippy with `-D warnings` passes. Isolated CLI smoke listed all eight modules and removed/reinstalled `smoothScroll` successfully.
+- 21:09 — `cargo xtask all` passes in an isolated target: fmt, clippy `-D warnings`, 129 workspace tests, selftest and safety audit (48 files, 0 forbidden references).
+- 21:16 — The version-gated API probe reports Windows build 26200 and an active Precision Touchpad with standard direction; this supersedes the earlier PnP-based “no device” inference.
+- 21:17 — Final `cargo xtask all`: fmt, strict clippy, 130 tests, selftest and audit all pass after adding the Windows-build gate and live touchpad probe.
+
+- 22:45 — Replaced the generic Win32 panel with an original-inspired desktop utility surface: dark floating shell, icon tool strip, two-line feature cards, owner-drawn actions, keyboard focus states, and a remembered on-screen position.
+- 22:45 — Removed the ambiguous Links/This link split. Clean URL now owns automatic cleaning, manual clipboard cleaning, current-link parameters, and per-site rules; Window Layout and Scrolling have separate pages.
+- 22:45 — Native review captures cover Clipboard, Clean URL, Layout, and Scrolling at the shipped Windows panel size; the full workspace suite, strict clippy, self-test, and safety audit pass.
 
 ## Open
 
@@ -172,3 +186,5 @@
 - 17:46 — Clipboard capture is text-only for now; images, search, pins in the UI and paste-back are not built yet.
 - 17:47 — URL cleaning is manual for now (hotkey or CLI); automatic cleaning on copy is a separate opt-in decision.
 - 18:52 — Smooth scrolling and vertical-to-horizontal conversion are not built: both need synthetic input with the ZED_TAG, which is the next step if wanted.
+- 21:07 — Touchpad API behavior still needs a two-direction check on real Precision Touchpad hardware; this machine reports no touchpad device.
+- 21:16 — Correction: the supported API does report a Precision Touchpad on this machine. Automated read-back is covered; the remaining check is physical scrolling after the user flips each direction.

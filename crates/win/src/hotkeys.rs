@@ -82,16 +82,22 @@ impl Hotkeys {
     pub fn is_empty(&self) -> bool {
         self.registered.is_empty()
     }
-}
 
-impl Drop for Hotkeys {
-    fn drop(&mut self) {
+    /// Release every chord now, allowing feature availability to be applied
+    /// without restarting the tray host.
+    pub fn unregister_all(&mut self) {
         for id in self.registered.drain(..) {
             // SAFETY: unregistering ids this object registered.
             unsafe {
                 let _ = UnregisterHotKey(None, id as i32);
             }
         }
+    }
+}
+
+impl Drop for Hotkeys {
+    fn drop(&mut self) {
+        self.unregister_all();
     }
 }
 

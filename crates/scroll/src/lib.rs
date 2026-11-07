@@ -40,6 +40,17 @@ impl Modifiers {
             ModifierKey::Win => self.win,
         }
     }
+
+    /// True only when `key` is the sole held modifier. Horizontal conversion
+    /// must not steal shortcuts such as Ctrl+Shift+wheel from another app.
+    pub fn only(self, key: ModifierKey) -> bool {
+        self.has(key)
+            && [self.ctrl, self.alt, self.shift, self.win]
+                .into_iter()
+                .filter(|held| *held)
+                .count()
+                == 1
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -101,10 +112,9 @@ pub struct WheelEvent {
 pub enum Action {
     /// Leave the event exactly as it arrived.
     Pass,
-    /// Replace the wheel distance in place; no input is synthesised.
-    Replace { delta: i32 },
-    /// Swallow the event and inject `frames` small ones (smooth, or a change of
-    /// axis which a hook cannot do in place).
+    /// Swallow the event and inject `frames` tagged replacements. Windows does
+    /// not promise that mutating the low-level hook's input structure changes
+    /// the message eventually delivered to the target window.
     Emit {
         horizontal: bool,
         delta: i32,
@@ -124,7 +134,7 @@ pub fn decide(event: &WheelEvent, prefs: &Preferences) -> Action {
     // A held key turns the vertical wheel into horizontal scrolling.
     let wants_horizontal = prefs
         .horizontal_modifier
-        .is_some_and(|key| event.modifiers.has(key));
+        .is_some_and(|key| event.modifiers.only(key));
     let horizontal = event.horizontal || wants_horizontal;
 
     let mut delta = event.delta;
@@ -142,16 +152,6 @@ pub fn decide(event: &WheelEvent, prefs: &Preferences) -> Action {
         delta = delta.signum() * NOTCH;
     }
 
-    // A hook can rewrite a distance but not a message type, so a change of axis
-    // has to be swallowed and re-sent.
-    if horizontal != event.horizontal {
-        return Action::Emit {
-            horizontal,
-            delta,
-            frames: 1,
-        };
-    }
-
     if prefs.smooth && delta.abs() >= NOTCH {
         return Action::Emit {
             horizontal,
@@ -160,10 +160,14 @@ pub fn decide(event: &WheelEvent, prefs: &Preferences) -> Action {
         };
     }
 
-    if delta == event.delta {
+    if horizontal == event.horizontal && delta == event.delta {
         Action::Pass
     } else {
-        Action::Replace { delta }
+        Action::Emit {
+            horizontal,
+            delta,
+            frames: 1,
+        }
     }
 }
 
@@ -221,7 +225,11 @@ mod tests {
         };
         assert_eq!(
             decide(&event(-120, false), &prefs),
-            Action::Replace { delta: 120 }
+            Action::Emit {
+                horizontal: false,
+                delta: 120,
+                frames: 1
+            }
         );
         assert_eq!(decide(&event(-120, true), &prefs), Action::Pass);
 
@@ -231,7 +239,11 @@ mod tests {
         };
         assert_eq!(
             decide(&event(120, true), &prefs),
-            Action::Replace { delta: -120 }
+            Action::Emit {
+                horizontal: true,
+                delta: -120,
+                frames: 1
+            }
         );
         assert_eq!(decide(&event(120, false), &prefs), Action::Pass);
     }
@@ -244,11 +256,19 @@ mod tests {
         };
         assert_eq!(
             decide(&event(360, false), &prefs),
-            Action::Replace { delta: 120 }
+            Action::Emit {
+                horizontal: false,
+                delta: 120,
+                frames: 1
+            }
         );
         assert_eq!(
             decide(&event(-480, false), &prefs),
-            Action::Replace { delta: -120 }
+            Action::Emit {
+                horizontal: false,
+                delta: -120,
+                frames: 1
+            }
         );
         // Already one notch: nothing to change.
         assert_eq!(decide(&event(120, false), &prefs), Action::Pass);
@@ -267,7 +287,11 @@ mod tests {
         // A notched wheel is normalised.
         assert_eq!(
             decide(&event(240, false), &prefs),
-            Action::Replace { delta: NOTCH }
+            Action::Emit {
+                horizontal: false,
+                delta: NOTCH,
+                frames: 1
+            }
         );
     }
 
@@ -280,7 +304,11 @@ mod tests {
         };
         assert_eq!(
             decide(&event(240, false), &prefs),
-            Action::Replace { delta: -120 }
+            Action::Emit {
+                horizontal: false,
+                delta: -120,
+                frames: 1
+            }
         );
     }
 
@@ -297,7 +325,11 @@ mod tests {
         // Input synthesised by another tool is not ours to skip.
         assert_eq!(
             decide(&event(120, false), &prefs),
-            Action::Replace { delta: -120 }
+            Action::Emit {
+                horizontal: false,
+                delta: -120,
+                frames: 1
+            }
         );
     }
 
@@ -358,6 +390,22 @@ mod tests {
     }
 
     #[test]
+    fn horizontal_conversion_requires_the_modifier_by_itself() {
+        let prefs = Preferences {
+            horizontal_modifier: Some(ModifierKey::Ctrl),
+            ..Preferences::default()
+        };
+        let mut event = event(120, false);
+        event.modifiers.ctrl = true;
+        event.modifiers.shift = true;
+        assert_eq!(decide(&event, &prefs), Action::Pass);
+
+        event.modifiers.shift = false;
+        assert!(event.modifiers.only(ModifierKey::Ctrl));
+        assert!(!event.modifiers.only(ModifierKey::Shift));
+    }
+
+    #[test]
     fn frames_sum_to_the_delta_and_stay_bounded() {
         for delta in [120, -120, 240, -480, 60, -1] {
             for frames in [1u32, 3, 8, 30] {
@@ -396,6 +444,13 @@ mod tests {
 
         let mut notepad = event(-120, false);
         notepad.app = "notepad.exe".into();
-        assert_eq!(decide(&notepad, &prefs), Action::Replace { delta: 120 });
+        assert_eq!(
+            decide(&notepad, &prefs),
+            Action::Emit {
+                horizontal: false,
+                delta: 120,
+                frames: 1
+            }
+        );
     }
 }

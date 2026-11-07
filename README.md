@@ -85,16 +85,20 @@ cargo xtask all          # fmt check, clippy -D warnings, tests, selftest, audit
 cargo xtask test         # workspace tests in the sandbox
 cargo xtask selftest     # catalog + settings + screen + execution-state probes
 cargo xtask tray-smoke   # create the tray for ~1.5s and remove it (visible)
-zed --ui [0|1|2|3]        # panel: clipboard, links, this link, layout
+zed --ui [0|1|2|3]        # panel: clipboard, clean URL, layout, scrolling
 zed --layout-smoke        # place our own window through every action (visible)
 zed --hotkeys             # print the layout shortcut table
+zed --features            # list the implemented modules and install state
+zed --feature-remove ID   # stop/uninstall one module; settings are preserved
+zed --feature-install ID  # reinstall it and restore its saved settings
 cargo xtask audit        # fail on elevation / system-directory references
 cargo xtask gen          # regenerate the feature enum and Windows scope listing
 ```
 
 Note on scrolling: the wheel hook sees physical mouse wheels and injected wheel
 input. Windows delivers precision-touchpad scrolling to the target window without
-a low-level mouse event, so touchpad direction is a Windows setting, not this app's.
+a low-level mouse event, so touchpad direction uses Windows' touchpad-parameters
+API (with a pre-24H2 per-user fallback), not the mouse hook.
 
 ## What to read first
 
@@ -133,13 +137,17 @@ a low-level mouse event, so touchpad direction is a Windows setting, not this ap
 - [x] Rust crate/FFI strategy and phased plan
 - [x] Windows target research: 79/79 features classified, minimal slice defined
 - [x] Daily changelog convention (`changelog/`, `tools/changelog.py`)
-- [ ] Choose UI stack and codename (decision needed before scaffolding)
-- [ ] Install the Rust toolchain (this machine has none yet)
+- [x] Use own Win32 controls as the temporary diagnostic UI; defer the product UI stack
 - [x] Install a per-user Rust toolchain (GNU host, no admin)
 - [x] Scaffold the workspace, tray shell, settings store and 79-feature catalog
 - [x] Keep-awake feature with an RAII execution-state guard
 - [x] Safety contract + `cargo xtask audit` guard
 - [x] Window-layout geometry ported pure (41 actions, upstream oracle values)
 - [x] Layout wired to Win32: monitor flip, DPI awareness, hotkeys, journal/restore
-- [ ] First Win32 hook thread (scroll inverter) — tier 4, needs approval
+- [x] Clipboard history + URL cleaner with live listener and tray actions
+- [x] Scroll inverter/horizontal/smooth/linear on one tagged Win32 hook thread
+- [x] Touchpad direction through the supported Windows API with verified read-back
+- [x] Feature availability starts/stops all eight implemented Windows modules
+- [ ] Validate touchpad direction on real Precision Touchpad hardware
+- [ ] Replace the diagnostic panel with the polished feature hub/settings UI
 - [ ] Choose product identity (name, icon, bundle id, update feed)

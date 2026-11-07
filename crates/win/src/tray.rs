@@ -65,6 +65,9 @@ struct TrayState {
     events: VecDeque<TrayEvent>,
     quit: bool,
     keep_awake: bool,
+    keep_awake_installed: bool,
+    clipboard_history_installed: bool,
+    url_cleaner_installed: bool,
 }
 
 /// Owns the hidden window and the notification icon.
@@ -73,10 +76,23 @@ pub struct Tray {
     nid: NOTIFYICONDATAW,
     state: Box<TrayState>,
     instance: windows::Win32::Foundation::HINSTANCE,
+    listening_to_clipboard: bool,
 }
 
 impl Tray {
     pub fn new(tooltip: &str, keep_awake: bool) -> Result<Self> {
+        Self::new_with_features(tooltip, keep_awake, true, true, true, true)
+    }
+
+    /// Create the shell with only the installed feature surfaces and services.
+    pub fn new_with_features(
+        tooltip: &str,
+        keep_awake: bool,
+        keep_awake_installed: bool,
+        clipboard_history_installed: bool,
+        url_cleaner_installed: bool,
+        url_cleaner_listens: bool,
+    ) -> Result<Self> {
         let instance = unsafe { GetModuleHandleW(None) }.map_err(Error::Win)?;
         let hinstance = windows::Win32::Foundation::HINSTANCE(instance.0);
 
@@ -96,6 +112,9 @@ impl Tray {
 
         let mut state = Box::new(TrayState {
             keep_awake,
+            keep_awake_installed,
+            clipboard_history_installed,
+            url_cleaner_installed,
             ..TrayState::default()
         });
         let state_ptr = (&raw mut *state) as *const core::ffi::c_void;
@@ -147,21 +166,47 @@ impl Tray {
             return Err(Error::Unavailable("notification area"));
         }
 
-        // Clipboard history is a listener on this window; the feature is off if
-        // the OS refuses, and nothing else changes.
-        let _ = crate::clipboard::listen(hwnd);
+        let wants_clipboard = clipboard_history_installed || url_cleaner_listens;
+        let listening_to_clipboard = wants_clipboard && crate::clipboard::listen(hwnd).is_ok();
 
         Ok(Self {
             hwnd,
             nid,
             state,
             instance: hinstance,
+            listening_to_clipboard,
         })
     }
 
     /// Reflect the app's real state in the next menu that opens.
     pub fn set_keep_awake(&mut self, on: bool) {
         self.state.keep_awake = on;
+    }
+
+    /// Apply an availability change without restarting the host. Clipboard
+    /// notifications are registered only while one of their consumers exists.
+    pub fn set_features(
+        &mut self,
+        keep_awake: bool,
+        clipboard_history: bool,
+        url_cleaner: bool,
+        url_cleaner_listens: bool,
+    ) {
+        self.state.keep_awake_installed = keep_awake;
+        self.state.clipboard_history_installed = clipboard_history;
+        self.state.url_cleaner_installed = url_cleaner;
+
+        let wants_clipboard = clipboard_history || url_cleaner_listens;
+        match (wants_clipboard, self.listening_to_clipboard) {
+            (true, false) => {
+                self.listening_to_clipboard = crate::clipboard::listen(self.hwnd).is_ok();
+            }
+            (false, true) => {
+                crate::clipboard::stop_listening(self.hwnd);
+                self.listening_to_clipboard = false;
+            }
+            _ => {}
+        }
     }
 
     /// Drain pending messages without blocking. Returns the events the user
@@ -212,7 +257,7 @@ impl Tray {
 
     /// Blocking message loop. Events are delivered as they arrive, so a hotkey
     /// or a menu choice takes effect immediately; the loop ends on Quit.
-    pub fn run_with(&mut self, mut on_event: impl FnMut(TrayEvent)) {
+    pub fn run_with(&mut self, mut on_event: impl FnMut(&mut Self, TrayEvent)) {
         let mut msg = MSG::default();
         loop {
             // SAFETY: standard GetMessage pump; `msg` is a live local.
@@ -236,7 +281,7 @@ impl Tray {
 
             let events: Vec<TrayEvent> = self.state.events.drain(..).collect();
             for event in events {
-                on_event(event);
+                on_event(self, event);
             }
             if self.state.quit {
                 break;
@@ -245,7 +290,7 @@ impl Tray {
 
         let events: Vec<TrayEvent> = self.state.events.drain(..).collect();
         for event in events {
-            on_event(event);
+            on_event(self, event);
         }
     }
 }
@@ -255,7 +300,9 @@ impl Drop for Tray {
         // SAFETY: removing our own icon, then our own window and class.
         unsafe {
             let _ = Shell_NotifyIconW(NIM_DELETE, &self.nid);
-            crate::clipboard::stop_listening(self.hwnd);
+            if self.listening_to_clipboard {
+                crate::clipboard::stop_listening(self.hwnd);
+            }
             let _ = DestroyWindow(self.hwnd);
             let _ = windows::Win32::UI::WindowsAndMessaging::UnregisterClassW(
                 w!("ZedTrayWindow"),
@@ -326,13 +373,20 @@ fn show_menu(hwnd: HWND, state: &mut TrayState) {
         } else {
             MF_UNCHECKED
         };
-        if AppendMenuW(menu, MF_STRING | check, MENU_TOGGLE, w!("Keep awake")).is_ok()
-            && AppendMenuW(menu, MF_STRING, MENU_SHOW, w!("Show clipboard history")).is_ok()
-            && AppendMenuW(menu, MF_STRING, MENU_CLEAN, w!("Clean clipboard link")).is_ok()
-            && AppendMenuW(menu, MF_STRING, MENU_PANEL, w!("Open panel")).is_ok()
-            && AppendMenuW(menu, MF_SEPARATOR, 0, w!("")).is_ok()
-            && AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit")).is_ok()
-        {
+        let mut built = true;
+        if state.keep_awake_installed {
+            built &= AppendMenuW(menu, MF_STRING | check, MENU_TOGGLE, w!("Keep awake")).is_ok();
+        }
+        if state.clipboard_history_installed {
+            built &= AppendMenuW(menu, MF_STRING, MENU_SHOW, w!("Show clipboard history")).is_ok();
+        }
+        if state.url_cleaner_installed {
+            built &= AppendMenuW(menu, MF_STRING, MENU_CLEAN, w!("Clean clipboard link")).is_ok();
+        }
+        built &= AppendMenuW(menu, MF_STRING, MENU_PANEL, w!("Open panel")).is_ok();
+        built &= AppendMenuW(menu, MF_SEPARATOR, 0, w!("")).is_ok();
+        built &= AppendMenuW(menu, MF_STRING, MENU_QUIT, w!("Quit")).is_ok();
+        if built {
             // Required so the menu closes when the user clicks elsewhere.
             let _ = SetForegroundWindow(hwnd);
             let command = TrackPopupMenu(

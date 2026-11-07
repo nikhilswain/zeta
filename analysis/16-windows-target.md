@@ -12,6 +12,35 @@ this machine on 2026-11-04; every other Windows claim still needs a probe.
 Generated companion listing: [`generated/windows-scope.md`](generated/windows-scope.md)
 (produced by `python tools/windows_scope.py`, 79/79 features classified).
 
+## Current implementation checkpoint (2026-11-04)
+
+The original M0-W target below is complete and the Windows prototype has moved
+past it. Eight catalog features now have concrete runtimes:
+
+| Runtime | Current Windows contract |
+|---|---|
+| `keepAwake` | `SetThreadExecutionState`, released on disable/uninstall/drop |
+| `windowLayout` | 14 global chords, 41 pure actions, per-window restore journal |
+| `clipboardHistory` | clipboard listener, bounded persisted text/image history |
+| `urlCleaner` | automatic and explicit cleaning, host/global rules, own hotkey |
+| `scrollInverter` | one `WH_MOUSE_LL` host; transformed input is suppressed and re-injected with a private tag |
+| `scrollHorizontal` | converts only when the configured modifier is the sole held modifier |
+| `smoothScroll` | bounded, timer-paced frames whose deltas sum to the original event |
+| `linearScroll` | normalizes mouse-wheel notches but leaves sub-notch touchpad deltas alone |
+
+Availability schema 2 is the runtime owner: uninstalling a feature hides its
+tray action, unregisters its hotkey/listener/hook and preserves its settings;
+reinstalling restores those settings. `zed --features`, `--feature-install ID`
+and `--feature-remove ID` expose the contract until the visual feature hub is
+built.
+
+Precision Touchpad direction is deliberately outside the low-level mouse hook.
+Windows 11 24H2 uses `SPI_GETTOUCHPADPARAMETERS` / `SPI_SETTOUCHPADPARAMETERS`
+with read-back verification; older builds use the per-user setting and treat a
+missing value as Windows' standard-direction default. The dynamic API reports a
+Precision Touchpad on this machine; the remaining acceptance item is the user's
+physical two-direction scroll check after each flip.
+
 ---
 
 ## 1. Environment audit (verified, this machine)
@@ -146,6 +175,12 @@ Order matters: build the hook thread once, with synthetic-event tagging and
 per-app exclusions, then add rules to it — never one hook per feature. That is the
 same lesson the upstream encodes in its tap ordering.
 
+Implemented: the four scroll features share that one hook thread. A changed
+event is never produced by mutating `MSLLHOOKSTRUCT` in place; the original is
+suppressed only after its tagged replacement is queued successfully, otherwise
+it passes through. Exact-modifier, per-app exclusion, linear/sub-notch, frame-sum
+and self-tagging behavior is covered by pure tests.
+
 ---
 
 ## 5. What does not survive
@@ -183,7 +218,8 @@ Store lookups).
 
 Open decisions carried from `14-decisions.md`, now Windows-specific: product name;
 installer (MSI/MSIX/portable zip); auto-start (HKCU `Run` key vs Task Scheduler);
-update feed; whether panels are `egui`, `slint`, or own Win32 dialogs.
+and update feed. Own Win32 controls are the intentional diagnostic UI for now;
+the polished product UI stack is deferred until the feature contracts settle.
 
 ### Language policy
 
@@ -245,6 +281,8 @@ Still cheap to generate (same pattern, one script each):
 
 ## 8. Next action
 
-Install the toolchain, then land M0-W in one branch: workspace + `core` +
-`settings` + tray + `keepAwake`, with `cargo test` green and the
-`powercfg /requests` proof captured. Nothing else is blocked on research.
+Validate the touchpad direction toggle on Precision Touchpad hardware, then
+build the feature hub on top of the now-authoritative availability lifecycle.
+The current native panel remains a diagnostic surface; visual redesign follows
+the service and settings contracts rather than preceding them. Product identity,
+installer and update choices remain release blockers, not prototype blockers.

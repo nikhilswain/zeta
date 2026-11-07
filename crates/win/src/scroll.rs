@@ -332,13 +332,6 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
             // SAFETY: as above.
             unsafe { CallNextHookEx(None, code, wparam, lparam) }
         }
-        Action::Replace { delta } => {
-            // Rewrite the wheel distance in place; the near word belongs to the
-            // device and is preserved.
-            info.mouseData = (info.mouseData & 0x0000_FFFF) | (((delta as u32) & 0xFFFF) << 16);
-            // SAFETY: as above.
-            unsafe { CallNextHookEx(None, code, wparam, lparam) }
-        }
         Action::Emit {
             horizontal,
             delta,
