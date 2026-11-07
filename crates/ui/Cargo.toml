@@ -10,6 +10,7 @@ description = "Slint views and OS-neutral view models"
 zeta-core.workspace = true
 zeta-clipboard.workspace = true
 zeta-urlcleaner.workspace = true
+zeta-shelf.workspace = true
 slint.workspace = true
 
 [build-dependencies]

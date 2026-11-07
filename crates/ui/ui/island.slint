@@ -1,0 +1,291 @@
+// The island: a liquid black shape at the top of the screen. The shape is a
+// rendered image (crates/ui/src/island/goo.rs); this file lays content over it.
+
+import { Icon, Motion } from "controls.slint";
+
+export struct ShelfTileData {
+    id: int,
+    name: string,
+    ext: string,
+    thumb: image,
+    has-thumb: bool,
+}
+
+component IslandButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    callback clicked;
+    height: 26px;
+    border-radius: 13px;
+    background: touch.has-hover ? #ffffff26 : #ffffff14;
+    animate background { duration: Motion.fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 6px;
+        Icon {
+            text: root.icon;
+            font-size: 11px;
+            color: white;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.label;
+            font-size: 12px;
+            color: white;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ShelfTile inherits Rectangle {
+    in property <ShelfTileData> tile;
+    callback drag-out();
+    callback open();
+    callback remove();
+    property <bool> dragged;
+
+    width: 76px;
+    height: 92px;
+    border-radius: 10px;
+    background: touch.has-hover ? #ffffff1a : transparent;
+    animate background { duration: Motion.fast; }
+    accessible-role: button;
+    accessible-label: root.tile.name;
+    accessible-action-default => { root.open(); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.dragged = false;
+            }
+        }
+        moved => {
+            if self.pressed && !root.dragged
+                && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                root.dragged = true;
+                root.drag-out();
+            }
+        }
+        double-clicked => { root.open(); }
+    }
+
+    Rectangle {
+        x: (parent.width - 52px) / 2;
+        y: 8px;
+        width: 52px;
+        height: 52px;
+        border-radius: 8px;
+        clip: true;
+        background: root.tile.has-thumb ? transparent : #ffffff1f;
+        if root.tile.has-thumb: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.tile.thumb;
+            image-fit: cover;
+        }
+        if !root.tile.has-thumb: Text {
+            text: root.tile.ext;
+            font-size: 11px;
+            font-weight: 700;
+            color: #ffffffcc;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: 4px;
+        y: 64px;
+        width: parent.width - 8px;
+        text: root.tile.name;
+        font-size: 11px;
+        color: white;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    if touch.has-hover: Rectangle {
+        x: parent.width - 22px;
+        y: 2px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: close.has-hover ? #ffffff40 : #ffffff26;
+        accessible-role: button;
+        accessible-label: "Remove " + root.tile.name;
+        accessible-action-default => { root.remove(); }
+        Icon {
+            text: "\u{E711}";
+            font-size: 9px;
+            color: white;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        close := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.remove(); }
+        }
+    }
+}
+
+export component Island inherits Window {
+    title: "Zeta island";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 600px;
+    height: 260px;
+
+    in property <image> blob;
+    in property <length> pill-x;
+    in property <length> pill-y;
+    in property <length> pill-w;
+    in property <length> pill-h;
+    in property <length> drop-y;
+    in property <length> drop-r;
+    /// 0 when closed, 1 when the panel is open.
+    in property <float> content;
+    in property <int> count;
+    in property <[ShelfTileData]> tiles;
+
+    callback remove(int);
+    callback clear();
+    /// A tile's id, or -1 for every item.
+    callback drag-out(int);
+    callback open-item(int);
+
+    Image {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        source: root.blob;
+    }
+
+    // Resting label: how many items wait on the shelf.
+    if root.count > 0: HorizontalLayout {
+        x: root.pill-x;
+        y: root.pill-y;
+        width: root.pill-w;
+        height: root.pill-h;
+        alignment: center;
+        spacing: 6px;
+        opacity: max(0, 1 - root.content * 3 - root.drop-r / 10px);
+        Icon {
+            text: "\u{E7B8}";
+            font-size: 12px;
+            color: white;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.count;
+            font-size: 12px;
+            font-weight: 600;
+            color: white;
+            vertical-alignment: center;
+        }
+    }
+
+    // The drop target that pinches off below the pill while dragging.
+    Icon {
+        x: root.width / 2 - 12px;
+        y: root.drop-y - 12px;
+        width: 24px;
+        height: 24px;
+        text: "\u{E710}";
+        font-size: 16px;
+        color: white;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        opacity: clamp(root.drop-r / 26px * 1.5 - 0.5, 0, 1);
+    }
+
+    // The open panel, clipped to the live pill.
+    Rectangle {
+        x: root.pill-x;
+        y: root.pill-y;
+        width: root.pill-w;
+        height: root.pill-h;
+        clip: true;
+        visible: root.content > 0.05;
+        opacity: max(0, root.content * 1.4 - 0.4);
+
+        HorizontalLayout {
+            x: 20px;
+            y: 14px;
+            width: parent.width - 40px;
+            height: 26px;
+            spacing: 8px;
+            Text {
+                text: root.count > 0 ? "Shelf · " + root.count : "Shelf";
+                font-size: 13px;
+                font-weight: 600;
+                color: white;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            if root.count > 0: IslandButton {
+                icon: "\u{E7C2}";
+                label: "Drag all";
+                // The drag starts on press-and-move, like a tile.
+                TouchArea {
+                    property <bool> dragged;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down {
+                            self.dragged = false;
+                        }
+                    }
+                    moved => {
+                        if self.pressed && !self.dragged
+                            && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                            self.dragged = true;
+                            root.drag-out(-1);
+                        }
+                    }
+                }
+            }
+            if root.count > 0: IslandButton {
+                icon: "\u{E74D}";
+                label: "Clear";
+                clicked => { root.clear(); }
+            }
+        }
+
+        if root.count == 0: Text {
+            x: 0;
+            y: 44px;
+            width: parent.width;
+            height: parent.height - 44px - 14px;
+            text: "Drop files here to keep them handy";
+            font-size: 13px;
+            color: #ffffff99;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        if root.count > 0: Flickable {
+            x: 12px;
+            y: 46px;
+            width: parent.width - 24px;
+            height: 92px;
+            viewport-width: max(self.width, root.tiles.length * 80px);
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                for tile in root.tiles: ShelfTile {
+                    tile: tile;
+                    drag-out => { root.drag-out(tile.id); }
+                    open => { root.open-item(tile.id); }
+                    remove => { root.remove(tile.id); }
+                }
+            }
+        }
+    }
+}
