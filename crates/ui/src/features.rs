@@ -176,7 +176,7 @@ fn blurb_of(f: Feature) -> &'static str {
         Feature::KeyboardDebounce => "Ignore accidental double key presses.",
         Feature::TextSnippets => "Type short abbreviations that expand into longer text.",
         Feature::SuperKey => "Turn Caps Lock into a shortcut key.",
-        Feature::PastePlain => "Paste copied text without its formatting.",
+        Feature::PastePlain => "Ctrl+Alt+V pastes copied text without its fonts, colours or links.",
         Feature::Shelf => "Park files in a floating shelf while you move them around.",
         Feature::Mixer => "Each app's volume, the output and the mic, in the island.",
         Feature::SoundOutputSwitcher => "Pick where sound plays from the island's Music card.",

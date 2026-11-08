@@ -12,9 +12,9 @@ use zeta_win::{AwakeMode, KeepAwake, LayoutService, ScrollHook, Tray, TrayEvent}
 
 use crate::status::FeatureStatus;
 use crate::{
-    CLEAN_CLIPBOARD_HOTKEY, MIC_MUTE_HOTKEY, bindings, clean_clipboard, configure_hotkeys,
-    fmt_rect, layout_service, record_clipboard, scroll_preferences, scroll_service_requested,
-    url_rules,
+    CLEAN_CLIPBOARD_HOTKEY, MIC_MUTE_HOTKEY, PASTE_PLAIN_HOTKEY, bindings, clean_clipboard,
+    configure_hotkeys, fmt_rect, layout_service, record_clipboard, scroll_preferences,
+    scroll_service_requested, url_rules,
 };
 
 /// The operating-system side of the runtime, behind a trait so tests can fake it.
@@ -481,6 +481,7 @@ impl<S: Services> Runtime<S> {
     pub fn handle_tray(&mut self, event: TrayEvent, tray: &mut Tray) {
         match event {
             TrayEvent::Hotkey(id) if id == CLEAN_CLIPBOARD_HOTKEY => self.clean_link(),
+            TrayEvent::Hotkey(id) if id == PASTE_PLAIN_HOTKEY => self.paste_plain(),
             TrayEvent::Hotkey(id) if id == MIC_MUTE_HOTKEY => {
                 if let Some(mic) = &self.mic {
                     mic.toggle();
@@ -686,6 +687,23 @@ impl<S: Services> Runtime<S> {
         self.settings = loaded.settings;
         self.reconcile();
         self.notify();
+    }
+
+    /// On its own thread: it waits for the shortcut's keys to be let go and
+    /// for the app to read the text before putting the original back.
+    fn paste_plain(&self) {
+        if !self.settings.is_installed(Feature::PastePlain) {
+            return;
+        }
+        let spawned = std::thread::Builder::new()
+            .name("zeta-paste".into())
+            .spawn(|| match zeta_win::paste::paste_plain() {
+                Ok(pasted) => out!("paste plain: {pasted:?}"),
+                Err(err) => elog!("paste plain: {err}"),
+            });
+        if let Err(err) = spawned {
+            elog!("paste plain: cannot start: {err}");
+        }
     }
 
     fn clean_link(&self) {

@@ -563,6 +563,10 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_scroll(&scroll_view(runtime));
     ui.set_island(&island_view(runtime));
     ui.set_monitor(&monitor_view(runtime));
+    ui.set_clipboard_parts(
+        runtime.settings().is_installed(Feature::ClipboardHistory),
+        runtime.settings().is_installed(Feature::PastePlain),
+    );
     let images = runtime.clipboard_images_dir();
     ui.set_clipboard(runtime.history(), unix_now(), &|meta| {
         thumbnail(&images, meta.hash, &meta.file)

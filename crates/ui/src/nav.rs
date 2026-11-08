@@ -104,7 +104,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
     match f {
         Feature::KeepAwake => Some(PageId::KeepAwake),
         Feature::WindowLayout => Some(PageId::WindowLayout),
-        Feature::ClipboardHistory => Some(PageId::Clipboard),
+        Feature::ClipboardHistory | Feature::PastePlain => Some(PageId::Clipboard),
         Feature::UrlCleaner => Some(PageId::CleanUrl),
         Feature::ScrollInverter
         | Feature::ScrollHorizontal

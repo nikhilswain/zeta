@@ -1,7 +1,7 @@
 // Clipboard history: search, copy again, pin and delete.
 
 import { Button, LineEdit, Palette } from "std-widgets.slint";
-import { CardGroup, InfoBar, Icon, Tone, Motion } from "../controls.slint";
+import { CardGroup, InfoBar, Icon, SettingCard, Tone, Motion } from "../controls.slint";
 
 export struct ClipRowData {
     label: string,
@@ -12,6 +12,9 @@ export struct ClipRowData {
 }
 
 export global Clips {
+    /// Which of the page's two features are installed.
+    in property <bool> history-on: true;
+    in property <bool> paste-plain-on;
     in property <[ClipRowData]> rows;
     in property <int> total;
     in property <int> pinned-count;
@@ -128,7 +131,7 @@ component ClipItem inherits Rectangle {
     }
 }
 
-export component ClipboardPage inherits VerticalLayout {
+component ClipHistory inherits VerticalLayout {
     spacing: 8px;
 
     HorizontalLayout {
@@ -190,4 +193,14 @@ export component ClipboardPage inherits VerticalLayout {
             delete => { Clips.delete(position); }
         }
     }
+}
+
+export component ClipboardPage inherits VerticalLayout {
+    spacing: 8px;
+    if Clips.paste-plain-on: SettingCard {
+        icon: "\u{E8C8}";
+        title: "Paste as plain text";
+        description: "Press Ctrl+Alt+V to paste what you copied without its fonts, colours or links. Ctrl+V still pastes it as it was.";
+    }
+    if Clips.history-on: ClipHistory { }
 }

@@ -380,6 +380,13 @@ impl SettingsUi {
 
     /// Rows for the Clipboard page, filtered by its search box. `thumb` loads a
     /// picture entry's thumbnail.
+    /// Which parts of the Clipboard page to show.
+    pub fn set_clipboard_parts(&self, history: bool, paste_plain: bool) {
+        let clips = self.window.global::<Clips>();
+        clips.set_history_on(history);
+        clips.set_paste_plain_on(paste_plain);
+    }
+
     pub fn set_clipboard(
         &self,
         history: Option<&zeta_clipboard::History>,

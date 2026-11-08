@@ -25,6 +25,7 @@
 - 22:19 — Fixed: the mixer's green level meter no longer overshoots below its track while it moves; its top and height now follow one animated level.
 - 22:25 — Fixed: Settings > Monitor was empty. It now says where the readings show (the island's System tab) and has a switch for each: Processor, Graphics, Memory, Network, Disk, Battery.
 - 23:06 — Added: Settings > Monitor shows the readings live, the same cards as the island's System tab, plus every drive and every graphics chip, so they are there with the island turned off. The readings now run in Zeta itself rather than inside the island.
+- 23:16 — Work in progress: Paste as plain text (Ctrl+Alt+V) is built and lints clean, but not yet fully checked or tried live. It pastes the clipboard's text without fonts, colours or links, then puts the original back so Ctrl+V keeps its formatting.
 
 ## Decided
 

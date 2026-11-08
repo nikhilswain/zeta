@@ -419,6 +419,7 @@ fn tray_smoke(millis: Option<&String>) -> i32 {
 /// Hotkey id for "clean the clipboard in place"; layout actions use 1..=14.
 const CLEAN_CLIPBOARD_HOTKEY: u32 = 15;
 const MIC_MUTE_HOTKEY: u32 = 16;
+const PASTE_PLAIN_HOTKEY: u32 = 17;
 
 /// Install the hook for a few seconds and print every wheel event it sees.
 /// This is the diagnostic for "does my input reach the hook at all".
@@ -1155,7 +1156,12 @@ fn hotkey_list() -> i32 {
         MIC_MUTE_HOTKEY,
         "Ctrl+Alt+Shift+M"
     );
-    out!("{} shortcut(s)", bindings::BINDINGS.len() + 2);
+    out!(
+        "{:<4} {:<24} paste as plain text",
+        PASTE_PLAIN_HOTKEY,
+        "Ctrl+Alt+V"
+    );
+    out!("{} shortcut(s)", bindings::BINDINGS.len() + 3);
     0
 }
 
@@ -1304,6 +1310,16 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
     {
         elog!("hotkey Ctrl+Alt+Shift+M unavailable: {err}");
         unavailable.push(MIC_MUTE_HOTKEY);
+    }
+    if settings.is_installed(Feature::PastePlain)
+        && let Err(err) = hotkeys.register(
+            PASTE_PLAIN_HOTKEY,
+            zeta_win::hotkeys::CTRL | zeta_win::hotkeys::ALT,
+            zeta_win::hotkeys::KEY_V,
+        )
+    {
+        elog!("hotkey Ctrl+Alt+V unavailable: {err}");
+        unavailable.push(PASTE_PLAIN_HOTKEY);
     }
     unavailable
 }

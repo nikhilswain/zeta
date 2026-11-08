@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 21] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 22] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -47,6 +47,7 @@ pub const IMPLEMENTED_FEATURES: [Feature; 21] = [
     Feature::MonitorNetwork,
     Feature::MonitorDisk,
     Feature::MonitorPower,
+    Feature::PastePlain,
 ];
 
 /// The whole persisted state.
