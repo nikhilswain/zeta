@@ -1,16 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! How busy the machine is: processor, graphics, memory, network, disk and
-//! battery, as Task Manager reads them. Everything here only reads.
+//! battery, as Task Manager reads them, with the temperatures Windows gives
+//! without a driver. Everything here only reads.
 //!
 //! Rates need two readings: a [`Sampler`] keeps the last one and turns the
 //! next into per-second figures.
 
 use std::time::Instant;
 
+use windows::Wdk::Graphics::Direct3D::{
+    D3DKMT_ADAPTER_PERFDATA, D3DKMT_ADAPTERINFO, D3DKMT_ADAPTERREGISTRYINFO, D3DKMT_CLOSEADAPTER,
+    D3DKMT_ENUMADAPTERS2, D3DKMT_QUERYADAPTERINFO, D3DKMTCloseAdapter, D3DKMTEnumAdapters2,
+    D3DKMTQueryAdapterInfo, KMTQAITYPE_ADAPTERPERFDATA, KMTQAITYPE_ADAPTERREGISTRYINFO,
+    KMTQUERYADAPTERINFOTYPE,
+};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+use windows::Win32::Storage::FileSystem::{
+    GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
+};
 use windows::Win32::System::Performance::{
     PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_MORE_DATA, PdhAddEnglishCounterW,
     PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhGetFormattedCounterValue,
@@ -39,6 +48,34 @@ pub struct Reading {
     pub disk_free: u64,
     pub disk_total: u64,
     pub battery: Option<Battery>,
+    /// The hottest temperature zone, in °C; on most laptops the processor.
+    pub cpu_temp: Option<f32>,
+    pub gpus: Vec<Gpu>,
+    /// Fixed and removable drives, read every few seconds.
+    pub drives: Vec<Drive>,
+}
+
+/// One graphics chip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gpu {
+    pub name: String,
+    /// 0..1 of its busiest engine kind.
+    pub share: Option<f32>,
+    /// °C, when its driver reports it.
+    pub temp: Option<f32>,
+    pub fan_rpm: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Drive {
+    /// "C:".
+    pub root: String,
+    pub label: String,
+    pub free: u64,
+    pub total: u64,
+    /// Windows is on it.
+    pub system: bool,
+    pub removable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +92,11 @@ struct Counters {
     query: isize,
     disk: isize,
     gpu: isize,
+    thermal: isize,
 }
+
+/// Drives are read once in this many readings.
+const DRIVES_EVERY: u32 = 5;
 
 /// Keeps the last reading's counters. Owned by one thread.
 pub struct Sampler {
@@ -63,6 +104,8 @@ pub struct Sampler {
     /// Each adapter's byte counts by its id, and when they were read.
     net: Option<(Vec<Adapter>, Instant)>,
     counters: Option<Counters>,
+    drives: Vec<Drive>,
+    reads: u32,
 }
 
 impl Default for Sampler {
@@ -77,6 +120,8 @@ impl Sampler {
             cpu: None,
             net: None,
             counters: open_counters(),
+            drives: Vec::new(),
+            reads: 0,
         }
     }
 
@@ -84,7 +129,13 @@ impl Sampler {
         let (memory_used, memory_total) = memory().unwrap_or((0, 0));
         let (disk_free, disk_total) = system_drive().unwrap_or((0, 0));
         let (down_per_s, up_per_s) = self.network();
-        let (disk_per_s, gpu) = self.performance();
+        let (disk_per_s, engines, cpu_temp) = self.performance();
+        let engines = engines.unwrap_or_default();
+        let gpu = (!engines.is_empty()).then(|| busiest_engine(&engines));
+        if self.reads.is_multiple_of(DRIVES_EVERY) {
+            self.drives = drives();
+        }
+        self.reads = self.reads.wrapping_add(1);
         Reading {
             cpu: self.cpu(),
             gpu,
@@ -96,6 +147,9 @@ impl Sampler {
             disk_free,
             disk_total,
             battery: battery(),
+            cpu_temp,
+            gpus: graphics_cards(&engines),
+            drives: self.drives.clone(),
         }
     }
 
@@ -129,21 +183,24 @@ impl Sampler {
         }
     }
 
-    fn performance(&mut self) -> (Option<u64>, Option<f32>) {
+    /// Disk bytes a second, the graphics engines by instance and the
+    /// hottest temperature zone.
+    fn performance(&mut self) -> (Option<u64>, Option<Named>, Option<f32>) {
         let Some(counters) = &self.counters else {
-            return (None, None);
+            return (None, None, None);
         };
         // SAFETY: the query and counters were opened by `open_counters` and
         // live until drop; the item buffer is sized as PDH asks.
         unsafe {
             if PdhCollectQueryData(counters.query) != 0 {
-                return (None, None);
+                return (None, None, None);
             }
             let mut value = Default::default();
             let disk =
                 (PdhGetFormattedCounterValue(counters.disk, PDH_FMT_DOUBLE, None, &mut value) == 0)
                     .then(|| value.Anonymous.doubleValue.max(0.0) as u64);
-            (disk, gpu_share(counters.gpu))
+            let temp = counter_array(counters.thermal).and_then(|zones| hottest_zone(&zones));
+            (disk, counter_array(counters.gpu), temp)
         }
     }
 }
@@ -178,19 +235,23 @@ fn open_counters() -> Option<Counters> {
             let _ = PdhCloseQuery(query);
             return None;
         };
+        let thermal = add("\\Thermal Zone Information(*)\\High Precision Temperature");
         // Rates need a first collection to measure from.
         let _ = PdhCollectQueryData(query);
         Some(Counters {
             query,
             disk,
             gpu: gpu.unwrap_or(0),
+            thermal: thermal.unwrap_or(0),
         })
     }
 }
 
-/// The busiest kind of graphics engine, adding up each kind across apps,
-/// as Task Manager's GPU figure does.
-unsafe fn gpu_share(counter: isize) -> Option<f32> {
+/// Instances of a wildcard counter and their values.
+type Named = Vec<(String, f64)>;
+
+/// Every instance of a wildcard counter, by name.
+unsafe fn counter_array(counter: isize) -> Option<Named> {
     if counter == 0 {
         return None;
     }
@@ -222,13 +283,154 @@ unsafe fn gpu_share(counter: isize) -> Option<f32> {
                 )
             })
             .collect();
-        Some(busiest_engine(&named))
+        Some(named)
     }
 }
 
-/// Instances are named "pid_1234_luid_0x0_0x1_phys_0_eng_0_engtype_3D":
-/// add up each engine kind on each graphics card, then take the busiest.
+/// Zones count in tenths of a kelvin; a zone outside 1..130 °C is a
+/// placeholder some firmware leaves.
+pub fn hottest_zone(zones: &[(String, f64)]) -> Option<f32> {
+    zones
+        .iter()
+        .map(|(_, tenths)| (tenths / 10.0 - 273.15) as f32)
+        .filter(|c| (1.0..130.0).contains(c))
+        .reduce(f32::max)
+}
+
+/// Each graphics chip, its busiest engine kind as Task Manager counts it.
+fn graphics_cards(engines: &[(String, f64)]) -> Vec<Gpu> {
+    let shares = card_shares(engines);
+    adapters()
+        .into_iter()
+        .map(|(luid, name, temp, fan_rpm)| Gpu {
+            share: shares
+                .iter()
+                .find(|(card, _)| card.to_ascii_lowercase().starts_with(&luid))
+                .map(|(_, share)| *share),
+            name,
+            temp,
+            fan_rpm,
+        })
+        .collect()
+}
+
+/// The chips Windows drives, as (luid as the engine counters write it,
+/// name, temperature, fan speed). Leaves out Windows' software renderer.
+fn adapters() -> Vec<(String, String, Option<f32>, Option<u32>)> {
+    let mut found = Vec::new();
+    // SAFETY: the first call counts, the second fills a list of that size;
+    // each adapter handle is closed after its two queries.
+    unsafe {
+        let mut listing = D3DKMT_ENUMADAPTERS2::default();
+        if D3DKMTEnumAdapters2(&mut listing).is_err() || listing.NumAdapters == 0 {
+            return found;
+        }
+        let mut list = vec![D3DKMT_ADAPTERINFO::default(); listing.NumAdapters as usize];
+        listing.pAdapters = list.as_mut_ptr();
+        if D3DKMTEnumAdapters2(&mut listing).is_err() {
+            return found;
+        }
+        list.truncate(listing.NumAdapters as usize);
+        for info in &list {
+            let mut registry = D3DKMT_ADAPTERREGISTRYINFO::default();
+            let named = query(info.hAdapter, KMTQAITYPE_ADAPTERREGISTRYINFO, &mut registry);
+            let mut perf = D3DKMT_ADAPTER_PERFDATA::default();
+            let measured = query(info.hAdapter, KMTQAITYPE_ADAPTERPERFDATA, &mut perf);
+            let _ = D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER {
+                hAdapter: info.hAdapter,
+            });
+            let name = String::from_utf16_lossy(&registry.AdapterString)
+                .trim_end_matches('\0')
+                .trim()
+                .to_string();
+            if !named || name.is_empty() || name.starts_with("Microsoft Basic") {
+                continue;
+            }
+            let luid = format!(
+                "0x{:08x}_0x{:08x}",
+                info.AdapterLuid.HighPart as u32, info.AdapterLuid.LowPart
+            );
+            // Tenths of a degree; 0 when the driver does not say.
+            let temp = (measured && perf.Temperature > 0).then(|| perf.Temperature as f32 / 10.0);
+            let fan = (measured && perf.FanRPM > 0).then_some(perf.FanRPM);
+            found.push((luid, name, temp, fan));
+        }
+    }
+    found
+}
+
+/// SAFETY: `data` must be the struct Windows fills for `kind`.
+unsafe fn query<T>(adapter: u32, kind: KMTQUERYADAPTERINFOTYPE, data: &mut T) -> bool {
+    let mut asked = D3DKMT_QUERYADAPTERINFO {
+        hAdapter: adapter,
+        Type: kind,
+        pPrivateDriverData: (data as *mut T).cast(),
+        PrivateDriverDataSize: size_of::<T>() as u32,
+    };
+    // SAFETY: the buffer is `data`, sized above.
+    unsafe { D3DKMTQueryAdapterInfo(&mut asked) }.is_ok()
+}
+
+const DRIVE_REMOVABLE: u32 = 2;
+const DRIVE_FIXED: u32 = 3;
+
+/// The fixed and removable drives with a disk in them, A: to Z:.
+fn drives() -> Vec<Drive> {
+    let system = std::env::var("SystemDrive")
+        .unwrap_or_else(|_| "C:".into())
+        .to_ascii_uppercase();
+    // SAFETY: a plain query.
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .filter_map(|i| {
+            let root = format!("{}:", (b'A' + i) as char);
+            let path = HSTRING::from(format!("{root}\\"));
+            // SAFETY: plain queries with out-parameters on the stack.
+            unsafe {
+                let kind = GetDriveTypeW(&path);
+                if kind != DRIVE_FIXED && kind != DRIVE_REMOVABLE {
+                    return None;
+                }
+                let (mut free, mut total) = (0u64, 0u64);
+                GetDiskFreeSpaceExW(&path, None, Some(&mut total), Some(&mut free)).ok()?;
+                if total == 0 {
+                    return None;
+                }
+                let mut name = [0u16; 261];
+                let label = if GetVolumeInformationW(&path, Some(&mut name), None, None, None, None)
+                    .is_ok()
+                {
+                    let end = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+                    String::from_utf16_lossy(&name[..end])
+                } else {
+                    String::new()
+                };
+                Some(Drive {
+                    system: root == system,
+                    root,
+                    label,
+                    free,
+                    total,
+                    removable: kind == DRIVE_REMOVABLE,
+                })
+            }
+        })
+        .collect()
+}
+
+/// The busiest graphics chip.
 pub fn busiest_engine(instances: &[(String, f64)]) -> f32 {
+    card_shares(instances)
+        .iter()
+        .map(|(_, share)| *share)
+        .fold(0.0, f32::max)
+}
+
+/// Instances are named "pid_1234_luid_0x0_0x1_phys_0_eng_0_engtype_3D":
+/// add up each engine kind on each chip across apps, then each chip is its
+/// busiest kind. Chips are named by the part after "luid_".
+pub fn card_shares(instances: &[(String, f64)]) -> Vec<(String, f32)> {
     let mut kinds: Vec<(String, f64)> = Vec::new();
     for (name, value) in instances {
         let card = name
@@ -242,8 +444,19 @@ pub fn busiest_engine(instances: &[(String, f64)]) -> f32 {
             None => kinds.push((kind, value.max(0.0))),
         }
     }
-    let busiest = kinds.iter().map(|(_, sum)| *sum).fold(0.0, f64::max);
-    (busiest / 100.0).clamp(0.0, 1.0) as f32
+    let mut cards: Vec<(String, f32)> = Vec::new();
+    for (kind, sum) in kinds {
+        let card = kind
+            .split_once('/')
+            .map_or("", |(card, _)| card)
+            .to_string();
+        let share = (sum / 100.0).clamp(0.0, 1.0) as f32;
+        match cards.iter_mut().find(|(c, _)| *c == card) {
+            Some((_, best)) => *best = best.max(share),
+            None => cards.push((card, share)),
+        }
+    }
+    cards
 }
 
 fn ticks(time: FILETIME) -> u64 {
@@ -400,6 +613,42 @@ mod tests {
             ),
         ];
         assert!((busiest_engine(&instances) - 0.70).abs() < 1e-6);
+    }
+
+    #[test]
+    fn temperature_zones_skip_placeholders() {
+        let zones = [
+            ("a".to_string(), 3591.5),
+            ("b".to_string(), 3011.5),
+            ("c".to_string(), 0.0),
+        ];
+        assert!((hottest_zone(&zones).unwrap() - 86.0).abs() < 0.01);
+        assert_eq!(hottest_zone(&[("c".to_string(), 0.0)]), None);
+    }
+
+    #[test]
+    fn each_chip_is_its_busiest_engine() {
+        let instances = [
+            (
+                "pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D".to_string(),
+                40.0,
+            ),
+            (
+                "pid_2_luid_0x0_0x1_phys_0_eng_1_engtype_3D".to_string(),
+                5.0,
+            ),
+            (
+                "pid_2_luid_0x0_0x2_phys_0_eng_3_engtype_Copy".to_string(),
+                10.0,
+            ),
+        ];
+        assert_eq!(
+            card_shares(&instances),
+            vec![
+                ("0x0_0x1_phys_0".to_string(), 0.45),
+                ("0x0_0x2_phys_0".to_string(), 0.1)
+            ]
+        );
     }
 
     #[test]

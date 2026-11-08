@@ -118,8 +118,9 @@ fn run() -> i32 {
             std::thread::sleep(std::time::Duration::from_secs(1));
             let r = sampler.read();
             out!(
-                "cpu {:.0}%  gpu {:?}  memory {} of {} MB  down {} B/s  up {} B/s  disk {:?} B/s  free {} of {} GB  battery {:?}",
+                "cpu {:.0}% {:?}C  gpu {:?}  memory {} of {} MB  down {} B/s  up {} B/s  disk {:?} B/s  free {} of {} GB  battery {:?}",
                 r.cpu * 100.0,
+                r.cpu_temp,
                 r.gpu.map(|g| (g * 100.0).round()),
                 r.memory_used >> 20,
                 r.memory_total >> 20,
@@ -130,6 +131,12 @@ fn run() -> i32 {
                 r.disk_total / 1_000_000_000,
                 r.battery
             );
+            for gpu in &r.gpus {
+                out!("  {gpu:?}");
+            }
+            for drive in &r.drives {
+                out!("  {drive:?}");
+            }
             0
         }
         Some("--picture-probe") => {
