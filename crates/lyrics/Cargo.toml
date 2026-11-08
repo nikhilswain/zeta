@@ -1,0 +1,11 @@
+[package]
+name = "zeta-lyrics"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Lyrics lookup requests, matching and LRC timing for the island"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
