@@ -91,6 +91,7 @@ pub struct Runtime<S: Services = RealServices> {
     settings: Settings,
     history: Option<History>,
     shelf: Option<zeta_shelf::Shelf>,
+    timer: Option<zeta_timer::Timer>,
     layout: Option<LayoutService>,
     scroll_failure: Option<String>,
     awake_failure: Option<String>,
@@ -124,6 +125,7 @@ impl<S: Services> Runtime<S> {
             settings: loaded.settings,
             history: None,
             shelf: None,
+            timer: None,
             layout: None,
             scroll_failure: None,
             awake_failure: None,
@@ -241,6 +243,7 @@ impl<S: Services> Runtime<S> {
                 Feature::LinearScroll => s.scroll.linear,
                 Feature::Notch => s.island != defaults.island,
                 Feature::Shelf => self.shelf_path().exists(),
+                Feature::NotchTimer => self.timer_path().exists(),
                 _ => false,
             })
             .collect()
@@ -351,6 +354,27 @@ impl<S: Services> Runtime<S> {
             elog!("shelf save failed: {err}");
         }
         self.notify();
+        true
+    }
+
+    pub fn timer(&self) -> Option<&zeta_timer::Timer> {
+        self.timer.as_ref()
+    }
+
+    /// Change the timer and save it when `edit` says something changed.
+    /// Subscribers are not told: only the island shows the timer, and it
+    /// reads it every beat.
+    pub fn timer_edit(&mut self, edit: impl FnOnce(&mut zeta_timer::Timer) -> bool) -> bool {
+        let path = self.timer_path();
+        let Some(timer) = self.timer.as_mut() else {
+            return false;
+        };
+        if !edit(timer) {
+            return false;
+        }
+        if let Err(err) = timer.save(&path) {
+            elog!("timer save failed: {err}");
+        }
         true
     }
 
@@ -469,6 +493,10 @@ impl<S: Services> Runtime<S> {
         self.store.root().join("shelf.json")
     }
 
+    fn timer_path(&self) -> PathBuf {
+        self.store.root().join("timer.json")
+    }
+
     fn set_keep_awake(&mut self, on: bool) {
         let result = if on {
             let mode = if self.settings.keep_awake.include_display {
@@ -520,6 +548,14 @@ impl<S: Services> Runtime<S> {
         ) {
             (true, false) => self.shelf = Some(zeta_shelf::Shelf::load(&self.shelf_path())),
             (false, true) => self.shelf = None,
+            _ => {}
+        }
+        match (
+            self.settings.is_installed(Feature::NotchTimer),
+            self.timer.is_some(),
+        ) {
+            (true, false) => self.timer = Some(zeta_timer::Timer::load(&self.timer_path())),
+            (false, true) => self.timer = None,
             _ => {}
         }
         self.layout = layout_service(&self.settings);
@@ -878,6 +914,23 @@ mod tests {
         runtime.set_feature_installed(Feature::Shelf, false);
         assert!(runtime.shelf().is_none());
         assert_eq!(runtime.settings_kept(), [Feature::Shelf]);
+    }
+
+    #[test]
+    fn a_running_timer_is_saved_and_removal_drops_it() {
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(sandbox("timer"), &state);
+        runtime.set_feature_installed(Feature::NotchTimer, true);
+        assert!(runtime.timer_edit(|timer| {
+            timer.start(1_000);
+            true
+        }));
+        let saved = zeta_timer::Timer::load(&runtime.data_root().join("timer.json"));
+        assert!(saved.is_active());
+        runtime.set_feature_installed(Feature::NotchTimer, false);
+        assert!(runtime.timer().is_none());
+        assert!(!runtime.timer_edit(|_| true));
+        assert_eq!(runtime.settings_kept(), [Feature::NotchTimer]);
     }
 
     #[test]

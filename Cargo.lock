@@ -5821,6 +5821,7 @@ dependencies = [
  "zeta-scroll",
  "zeta-settings",
  "zeta-shelf",
+ "zeta-timer",
  "zeta-ui",
  "zeta-urlcleaner",
  "zeta-win",
