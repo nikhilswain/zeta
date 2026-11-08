@@ -29,9 +29,9 @@ use crate::pages::window_layout::{
 use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
     Awake, CleanUrl, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features, Gauges,
-    General, Home, HomeCardData, MeasureData, Motion, Nav, NavEntry, Notch, PickerParamData,
-    ReleaseData, RuleGroupData, RuleRowData, SearchRow, SettingsWindow, ShortcutData, Wheel,
-    WindowLayout,
+    General, GroupFeatureData, Home, HomeCardData, MeasureData, Motion, Nav, NavEntry, Notch,
+    PickerParamData, ReleaseData, RuleGroupData, RuleRowData, SearchRow, SettingsWindow,
+    ShortcutData, Wheel, WindowLayout,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -216,6 +216,9 @@ impl SettingsUi {
             self.window
                 .global::<Gauges>()
                 .set_measures(model(measures(installed)));
+            self.window
+                .global::<Home>()
+                .set_group_features(model(group_features(installed)));
             self.window
                 .global::<Nav>()
                 .set_entries(model(sidebar_entries(installed)));
@@ -966,6 +969,26 @@ fn in_place<T: Clone + PartialEq + 'static>(
     Some(ModelRc::new(VecModel::from(items)))
 }
 
+/// Built features whose settings page sits in another group (the sound
+/// features live on the Island page), so their own group's page would
+/// otherwise be empty: a switch for each there. Monitor has its own page.
+fn group_features(installed: &[Feature]) -> Vec<GroupFeatureData> {
+    zeta_core::IMPLEMENTED
+        .into_iter()
+        .filter(|f| {
+            f.group() != FeatureGroup::Monitor
+                && nav::page_id(*f).map(nav::group_of) != Some(f.group())
+        })
+        .map(|f| GroupFeatureData {
+            group: f.group().id().into(),
+            id: f.id().into(),
+            title: crate::features::title_of(f).into(),
+            blurb: crate::features::blurb_of(f).into(),
+            on: installed.contains(&f),
+        })
+        .collect()
+}
+
 /// The Monitor page's switches, one per reading, installed or not.
 fn measures(installed: &[Feature]) -> Vec<MeasureData> {
     [
@@ -1195,6 +1218,24 @@ mod tests {
             .map(|row| row.group.to_string())
             .collect();
         assert_eq!(groups, ["energyDisplay", "mouseKeyboard"]);
+    }
+
+    #[test]
+    fn the_sound_page_switches_its_island_features() {
+        let rows = group_features(&[Feature::Mixer]);
+        let sound: Vec<(String, bool)> = rows
+            .iter()
+            .filter(|row| row.group == "sound")
+            .map(|row| (row.id.to_string(), row.on))
+            .collect();
+        assert!(sound.contains(&("mixer".to_string(), true)));
+        assert!(sound.contains(&("micMute".to_string(), false)));
+        // Features with a page in their own group are not repeated.
+        assert!(
+            !rows
+                .iter()
+                .any(|row| row.id == "clipboardHistory" || row.id == "notch")
+        );
     }
 
     #[test]

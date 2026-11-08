@@ -3,6 +3,7 @@
 import { Palette } from "std-widgets.slint";
 import { Icon, SettingCard, CardGroup, OnOffSwitch, KeyCap, Chevron, Tone, Motion } from "../controls.slint";
 import { Nav } from "../shell.slint";
+import { Features } from "features.slint";
 
 export struct HomeCardData {
     key: string,
@@ -22,7 +23,18 @@ export struct ReleaseData {
     bullets: [string],
 }
 
+/// A feature whose settings live on another group's page (the sound
+/// features live on the island), switched on its own group's page.
+export struct GroupFeatureData {
+    group: string,
+    id: string,
+    title: string,
+    blurb: string,
+    on: bool,
+}
+
 export global Home {
+    in property <[GroupFeatureData]> group-features;
     in property <string> version;
     in property <[ReleaseData]> releases;
     /// Latest release's bullets joined for the one-line card.
@@ -67,6 +79,18 @@ export component GroupPage inherits VerticalLayout {
     for card in Home.cards: VerticalLayout {
         padding-bottom: card.group == root.group ? 4px : 0;
         if card.group == root.group: PageCard { card: card; }
+    }
+    for feature in Home.group-features: VerticalLayout {
+        padding-bottom: feature.group == root.group ? 4px : 0;
+        if feature.group == root.group: SettingCard {
+            title: feature.title;
+            description: feature.blurb;
+            OnOffSwitch {
+                checked: feature.on;
+                label: feature.title;
+                toggled(on) => { Features.set-installed(feature.id, on); }
+            }
+        }
     }
 }
 

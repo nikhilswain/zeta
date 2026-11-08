@@ -153,7 +153,7 @@ pub fn title_of(f: Feature) -> String {
     }
 }
 
-fn blurb_of(f: Feature) -> &'static str {
+pub(crate) fn blurb_of(f: Feature) -> &'static str {
     match f {
         Feature::KeepAwake => "Stop the PC from sleeping, for a set time or until you turn it off.",
         Feature::WindowLayout => "Snap windows to halves, thirds and corners with shortcuts.",

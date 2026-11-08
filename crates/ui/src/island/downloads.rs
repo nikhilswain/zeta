@@ -11,6 +11,8 @@ pub struct DownloadInput {
     pub bytes: u64,
     pub rate: Option<f64>,
     pub stalled: bool,
+    /// The app downloading it, for one not named yet.
+    pub app: Option<String>,
 }
 
 /// A finished file in the folder.
@@ -34,10 +36,14 @@ pub struct FileRowView {
 /// a row is the index into `downloads` then `saved`.
 pub fn rows(downloads: &[DownloadInput], saved: &[SavedInput]) -> Vec<FileRowView> {
     let active = downloads.iter().map(|download| FileRowView {
+        // Chromium browsers name the file only when it is done.
         name: download
             .name
             .clone()
-            .unwrap_or_else(|| "Starting download…".into()),
+            .unwrap_or_else(|| match &download.app {
+                Some(app) => format!("Downloading in {app}"),
+                None => "Download in progress".into(),
+            }),
         detail: if download.stalled {
             format!("{} · Waiting", memory_bytes(download.bytes))
         } else {
@@ -93,12 +99,14 @@ mod tests {
                 bytes: 5 * 1024 * 1024,
                 rate: Some(1.5 * 1024.0 * 1024.0),
                 stalled: false,
+                app: None,
             },
             DownloadInput {
                 name: None,
                 bytes: 0,
                 rate: None,
                 stalled: false,
+                app: Some("Microsoft Edge".into()),
             },
         ];
         let saved = [SavedInput {
@@ -108,7 +116,7 @@ mod tests {
         }];
         let rows = rows(&downloads, &saved);
         assert_eq!(rows[0].detail, "5.0 MB · 1.5 MB/s");
-        assert_eq!(rows[1].name, "Starting download…");
+        assert_eq!(rows[1].name, "Downloading in Microsoft Edge");
         assert!(rows[1].active && !rows[2].active);
         assert_eq!(rows[2].detail, "Just saved · 2.0 KB");
         assert_eq!(pill(&downloads).as_deref(), Some("2 · 5.0 MB"));
@@ -121,6 +129,7 @@ mod tests {
             bytes: 10,
             rate: Some(0.0),
             stalled: true,
+            app: None,
         }];
         assert_eq!(rows(&stalled, &[])[0].detail, "10 B · Waiting");
         assert_eq!(pill(&stalled), None);

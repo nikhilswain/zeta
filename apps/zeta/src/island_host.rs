@@ -1060,6 +1060,7 @@ impl Inner {
                     bytes: d.bytes,
                     rate: d.rate,
                     stalled: d.stalled,
+                    app: d.app.clone(),
                 })
                 .collect();
             let saved: Vec<SavedInput> = status
@@ -1809,12 +1810,14 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                     bytes: 1_342_177_280,
                     rate: Some(12.4 * 1024.0 * 1024.0),
                     stalled: false,
+                    app: None,
                 },
                 DownloadInput {
                     name: None,
                     bytes: 0,
                     rate: None,
                     stalled: false,
+                    app: Some("Microsoft Edge".into()),
                 },
             ];
             let saved = [

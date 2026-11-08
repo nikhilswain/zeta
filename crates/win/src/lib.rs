@@ -236,6 +236,48 @@ pub fn touchpad_scroll_direction() -> Option<u32> {
     Some(registry_touchpad_scroll_direction().unwrap_or(0))
 }
 
+/// The name of the app writing to a file, as Windows' Restart Manager
+/// reports it ("Microsoft Edge"); `None` when no app has it open.
+pub fn file_writer(path: &std::path::Path) -> Option<String> {
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::RestartManager::{
+        CCH_RM_SESSION_KEY, RM_PROCESS_INFO, RmEndSession, RmGetList, RmRegisterResources,
+        RmStartSession,
+    };
+
+    let wide = windows::core::HSTRING::from(path.as_os_str());
+    let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
+    let mut session = 0u32;
+    // SAFETY: the key buffer is the documented size; the session is ended
+    // on every path after it starts; the list is read into a local array.
+    unsafe {
+        if RmStartSession(&mut session, 0, windows::core::PWSTR(key.as_mut_ptr())) != ERROR_SUCCESS
+        {
+            return None;
+        }
+        let files = [windows::core::PCWSTR(wide.as_ptr())];
+        let mut found = None;
+        if RmRegisterResources(session, Some(&files), None, None) == ERROR_SUCCESS {
+            let mut list = [RM_PROCESS_INFO::default(); 4];
+            let (mut needed, mut count, mut reasons) = (0u32, list.len() as u32, 0u32);
+            let listed = RmGetList(
+                session,
+                &mut needed,
+                &mut count,
+                Some(list.as_mut_ptr()),
+                &mut reasons,
+            );
+            if listed == ERROR_SUCCESS && count > 0 {
+                let name = &list[0].strAppName;
+                let end = name.iter().position(|c| *c == 0).unwrap_or(name.len());
+                found = Some(String::from_utf16_lossy(&name[..end])).filter(|n| !n.is_empty());
+            }
+        }
+        let _ = RmEndSession(session);
+        found
+    }
+}
+
 /// The user's Downloads folder, wherever they moved it.
 pub fn downloads_folder() -> Option<std::path::PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
@@ -358,6 +400,23 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[cfg(test)]
 mod tests {
+    /// Read-only look at the real Downloads folder: which app writes each
+    /// download in progress. `cargo test -p zeta-win -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn print_download_writers() {
+        let Some(folder) = super::downloads_folder() else {
+            return;
+        };
+        println!("folder: {}", folder.display());
+        for item in std::fs::read_dir(folder).unwrap().flatten() {
+            let name = item.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".crdownload") || name.ends_with(".part") {
+                println!("{name}: {:?}", super::file_writer(&item.path()));
+            }
+        }
+    }
+
     use super::*;
 
     #[test]

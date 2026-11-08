@@ -15,6 +15,9 @@ const PARTIAL: [&str; 5] = ["crdownload", "part", "opdownload", "download", "par
 pub const ACTIVE_KEPT: usize = 32;
 /// A partial file this long unchanged is shown as stalled.
 pub const STALLED_AFTER: Duration = Duration::from_secs(120);
+/// A partial file this long unchanged was left behind by a download that
+/// ended without cleaning up; it is not shown.
+pub const ABANDONED_AFTER: Duration = Duration::from_secs(30 * 60);
 /// How long a finished download is called new.
 pub const NEW_FOR: Duration = Duration::from_secs(15);
 
@@ -79,7 +82,22 @@ pub fn scan(dir: &Path) -> std::io::Result<Vec<Entry>> {
             modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
         };
         if entry.partial() {
-            partial.push(entry);
+            // A directory listing has the size and date from when the file
+            // was last closed; one being written is read from the file itself.
+            let fresh = std::fs::metadata(&entry.path).ok();
+            let entry = Entry {
+                bytes: fresh.as_ref().map_or(entry.bytes, std::fs::Metadata::len),
+                modified: fresh
+                    .and_then(|meta| meta.modified().ok())
+                    .unwrap_or(entry.modified),
+                ..entry
+            };
+            let idle = SystemTime::now()
+                .duration_since(entry.modified)
+                .unwrap_or_default();
+            if idle < ABANDONED_AFTER {
+                partial.push(entry);
+            }
         } else {
             finished.push(entry);
         }
@@ -115,6 +133,8 @@ pub struct Download {
     /// Bytes a second, once two readings are a second apart.
     pub rate: Option<f64>,
     pub stalled: bool,
+    /// The app downloading it, when the caller can tell.
+    pub app: Option<String>,
 }
 
 /// A finished file in the folder.
@@ -220,6 +240,7 @@ impl Tracker {
                     bytes: e.bytes,
                     rate: progress.rate,
                     stalled: now.duration_since(progress.changed) >= STALLED_AFTER,
+                    app: None,
                 })
             })
             .collect()
@@ -381,6 +402,10 @@ mod tests {
         std::fs::write(dir.join("a.txt"), b"hello").unwrap();
         std::fs::write(dir.join("b.bin.crdownload"), b"xx").unwrap();
         std::fs::write(dir.join(".hidden"), b"x").unwrap();
+        let left = std::fs::File::create(dir.join("old.iso.part")).unwrap();
+        left.set_modified(SystemTime::now() - ABANDONED_AFTER * 2)
+            .unwrap();
+        drop(left);
         let names: Vec<String> = scan(&dir).unwrap().into_iter().map(|e| e.name).collect();
         assert_eq!(names, ["b.bin.crdownload", "a.txt"]);
         std::fs::remove_dir_all(&dir).unwrap();

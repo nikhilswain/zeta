@@ -2,6 +2,7 @@
 //! The island's Downloads tab: the Downloads folder looked at once a second
 //! on a worker thread, while the feature is installed. Read-only.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -38,10 +39,12 @@ impl Watcher {
             .name("zeta-downloads".into())
             .spawn(move || {
                 let mut tracker = Tracker::default();
+                let mut writers = HashMap::new();
                 while alive.load(Ordering::SeqCst) {
                     // Asked each time, so a moved Downloads folder is followed.
                     let folder = zeta_win::downloads_folder();
-                    let status = look(folder.as_deref(), &mut tracker);
+                    let mut status = look(folder.as_deref(), &mut tracker);
+                    name_writers(&mut status.downloads, &mut writers);
                     if let Ok(mut slot) = shared.lock()
                         && (slot.0 == 0 || slot.1 != status)
                     {
@@ -73,6 +76,18 @@ impl Watcher {
 impl Drop for Watcher {
     fn drop(&mut self) {
         self.running.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Which app is downloading each file, asked once per file while it has
+/// no name of its own.
+fn name_writers(downloads: &mut [Download], writers: &mut HashMap<PathBuf, Option<String>>) {
+    writers.retain(|path, _| downloads.iter().any(|d| d.path == *path));
+    for download in downloads.iter_mut().filter(|d| d.name.is_none()) {
+        download.app = writers
+            .entry(download.path.clone())
+            .or_insert_with(|| zeta_win::file_writer(&download.path))
+            .clone();
     }
 }
 
