@@ -62,6 +62,8 @@ const WHEEL_HOLD: Duration = Duration::from_millis(600);
 /// without ringing.
 const RING_LATE: u64 = 60_000;
 const LYRICS_LEAD_MS: u64 = 200;
+const LYRICS_SETTLE: Duration = Duration::from_millis(400);
+const LYRICS_KEPT: usize = 16;
 
 /// What the windows' buttons reach besides the shelf: the media watcher and
 /// the links on show.
@@ -104,8 +106,14 @@ struct Inner {
     sought: Option<(u64, Instant)>,
     /// Started the first time lyrics are wanted.
     lyrics: Option<LyricsService>,
-    lyrics_asked: Option<Track>,
-    lyrics_found: Option<(Track, Found)>,
+    /// The song first seen playing, waited on briefly so a player that
+    /// fills in its fields one at a time is asked about once.
+    lyrics_seen: Option<(Song, Instant)>,
+    /// The song asked about and its ticket.
+    lyrics_asked: Option<(Song, u64)>,
+    /// Recent answers, newest last; a failure lasts until Retry or the
+    /// next song.
+    lyrics_kept: Vec<(Song, Found)>,
 }
 
 struct Surface {
@@ -134,7 +142,7 @@ struct Surface {
     /// What the Timer tab last showed: None until the first push.
     timer_shown: Option<Option<TimerView>>,
     /// The lyrics last sent to this window, and the line lit.
-    lyrics_shown: Option<(Track, LyricsState)>,
+    lyrics_shown: Option<(Option<Song>, LyricsState)>,
     lyrics_line: Option<usize>,
 }
 
@@ -157,8 +165,9 @@ impl IslandHost {
             music_gen: 1,
             sought: None,
             lyrics: None,
+            lyrics_seen: None,
             lyrics_asked: None,
-            lyrics_found: None,
+            lyrics_kept: Vec::new(),
         }));
         let timer = Rc::new(slint::Timer::default());
         let host = Self { inner, timer };
@@ -468,13 +477,14 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
     let again = extras.clone();
     ui.on_lyrics_retry(move || again.lyrics_retry.set(true));
     let mixer = extras.clone();
-    ui.on_output(move |index| {
+    ui.on_output(move |id| {
+        // Only a device that is still there; the list may have changed.
         if let Some(media) = mixer.media.borrow().as_ref()
-            && let Some(device) = media
+            && media
                 .now()
-                .and_then(|now| now.outputs.into_iter().nth(index))
+                .is_some_and(|now| now.outputs.iter().any(|device| device.id == id))
         {
-            media.send(Command::Output(device.id));
+            media.send(Command::Output(id));
         }
     });
     let seeker = extras.clone();
@@ -702,7 +712,7 @@ impl Inner {
             .as_ref()
             .is_some_and(|top| !top.hidden && top.ui.tab() == Tab::Music && top.ui.lyrics_open());
         let online = self.runtime.borrow().settings().island.lyrics_online;
-        let sung = self.lyrics_now(lyrics_open, online, music.as_ref());
+        let sung = self.lyrics_now(lyrics_open, online, music.as_ref(), now);
         let mut busy = down;
 
         if let Some(top) = self.top.as_mut() {
@@ -735,10 +745,12 @@ impl Inner {
                     top.ui.set_timer(timer.as_ref());
                     top.timer_shown = Some(timer.clone());
                 }
-                if let Some((track, state, current)) = &sung {
-                    let key = (track.clone(), *state);
+                if let Some((song, state, current)) = &sung {
+                    let key = (song.clone(), *state);
                     if top.lyrics_shown.as_ref() != Some(&key) {
-                        let lines = lyric_lines(self.lyrics_found.as_ref(), track);
+                        let lines = song.as_ref().map_or_else(Vec::new, |song| {
+                            lyric_lines(kept(&self.lyrics_kept, song))
+                        });
                         top.ui.set_lyrics(*state, &lines, *current);
                         top.lyrics_shown = Some(key);
                         top.lyrics_line = *current;
@@ -870,7 +882,8 @@ impl Inner {
         open: bool,
         online: bool,
         music: Option<&MusicView>,
-    ) -> Option<(Track, LyricsState, Option<usize>)> {
+        now: Instant,
+    ) -> Option<(Option<Song>, LyricsState, Option<usize>)> {
         if !open {
             return None;
         }
@@ -883,33 +896,48 @@ impl Inner {
             duration_ms: playing.duration_ms,
         };
         if !online {
-            return Some((track, LyricsState::AskFirst, None));
+            return Some((None, LyricsState::AskFirst, None));
         }
         if !track.is_searchable() {
-            return Some((track, LyricsState::Unsearchable, None));
+            return Some((None, LyricsState::Unsearchable, None));
         }
+        let song = Song::of(&track);
         if self.extras.lyrics_retry.take() {
             self.lyrics_asked = None;
-            self.lyrics_found = None;
+            self.lyrics_kept.retain(|(kept, _)| *kept != song);
         }
-        let service = self.lyrics.get_or_insert_with(LyricsService::start);
-        if self.lyrics_asked.as_ref() != Some(&track) {
-            service.ask(track.clone());
-            self.lyrics_asked = Some(track.clone());
+        if kept(&self.lyrics_kept, &song).is_none() {
+            let seen = match &self.lyrics_seen {
+                Some((seen, since)) if *seen == song => *since,
+                _ => {
+                    self.lyrics_seen = Some((song.clone(), now));
+                    self.lyrics_kept
+                        .retain(|(_, found)| *found != Found::Failed);
+                    now
+                }
+            };
+            let service = self.lyrics.get_or_insert_with(LyricsService::start);
+            let asked = self.lyrics_asked.as_ref().filter(|(s, _)| *s == song);
+            match asked {
+                None if now.duration_since(seen) >= LYRICS_SETTLE => {
+                    let ticket = service.ask(track);
+                    self.lyrics_asked = Some((song.clone(), ticket));
+                }
+                None => {}
+                Some((_, ticket)) => {
+                    if let Some(found) = service.answer(*ticket) {
+                        self.lyrics_asked = None;
+                        self.lyrics_kept.push((song.clone(), found));
+                        if self.lyrics_kept.len() > LYRICS_KEPT {
+                            self.lyrics_kept.remove(0);
+                        }
+                    }
+                }
+            }
         }
-        if self.lyrics_found.as_ref().is_none_or(|(t, _)| *t != track)
-            && let Some(found) = service.answer(&track)
-        {
-            self.lyrics_found = Some((track.clone(), found));
-        }
-        let found = self
-            .lyrics_found
-            .as_ref()
-            .filter(|(t, _)| *t == track)
-            .map(|(_, found)| found);
         // A little ahead, so a line lights as it starts rather than after.
         let at = shown.position_ms + LYRICS_LEAD_MS;
-        let (state, current) = match found {
+        let (state, current) = match kept(&self.lyrics_kept, &song) {
             None => (LyricsState::Looking, None),
             Some(Found::Lyrics(Lyrics::Synced(lines))) => {
                 (LyricsState::Timed, zeta_lyrics::current(lines, at))
@@ -919,7 +947,7 @@ impl Inner {
             Some(Found::Nothing) => (LyricsState::NoneFound, None),
             Some(Found::Failed) => (LyricsState::Failed, None),
         };
-        Some((track, state, current))
+        Some((Some(song), state, current))
     }
 
     fn take_seek(&mut self, now: Instant) {
@@ -961,6 +989,7 @@ impl Inner {
                 .outputs
                 .iter()
                 .map(|device| OutputView {
+                    id: device.id.clone(),
                     name: device.name.clone(),
                     current: device.current,
                     headphones: zeta_win::outputs::is_headphones(&device.name),
@@ -1052,9 +1081,37 @@ fn forget(dir: &std::path::Path, paths: &[PathBuf]) {
     }
 }
 
-/// The lines of what was found for this track.
-fn lyric_lines(found: Option<&(Track, Found)>, track: &Track) -> Vec<String> {
-    match found.filter(|(t, _)| t == track).map(|(_, found)| found) {
+/// A song as lyrics see it: its length may arrive late or keep changing,
+/// so it is not part of what makes it the same song.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Song {
+    title: String,
+    artist: String,
+    album: String,
+}
+
+impl Song {
+    fn of(track: &Track) -> Self {
+        Self {
+            title: track.title.clone(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+        }
+    }
+}
+
+/// The answer kept for this song.
+fn kept<'a>(answers: &'a [(Song, Found)], song: &Song) -> Option<&'a Found> {
+    answers
+        .iter()
+        .rev()
+        .find(|(kept, _)| kept == song)
+        .map(|(_, found)| found)
+}
+
+/// The lines of what was found.
+fn lyric_lines(found: Option<&Found>) -> Vec<String> {
+    match found {
         Some(Found::Lyrics(Lyrics::Synced(lines))) => {
             lines.iter().map(|line| line.text.clone()).collect()
         }
@@ -1293,11 +1350,13 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         switchable: true,
         outputs: vec![
             OutputView {
+                id: "spk".into(),
                 name: "Speakers (Realtek Audio)".into(),
                 current: true,
                 headphones: false,
             },
             OutputView {
+                id: "hp".into(),
                 name: "Headphones (WH-1000XM4)".into(),
                 current: false,
                 headphones: true,

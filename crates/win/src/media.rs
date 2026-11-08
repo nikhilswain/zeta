@@ -300,7 +300,10 @@ impl Reader {
         if self.output.is_none() {
             self.output_age = 0;
             self.output = Output::open().ok();
-            self.devices = outputs::list().unwrap_or_default();
+            // A failed listing keeps the last one rather than hiding the picker.
+            if let Ok(devices) = outputs::list() {
+                self.devices = devices;
+            }
         }
         self.output.as_ref()
     }

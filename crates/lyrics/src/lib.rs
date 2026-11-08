@@ -78,7 +78,7 @@ pub fn search_url(track: &Track) -> Option<String> {
 
 /// "A, B & C" or "A feat. B" -> "A".
 pub fn primary_artist(artist: &str) -> &str {
-    let lower = artist.to_lowercase();
+    let lower = artist.to_ascii_lowercase();
     let mut end = artist.len();
     for separator in [
         ",",
@@ -100,16 +100,29 @@ pub fn primary_artist(artist: &str) -> &str {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Record {
-    #[serde(default)]
-    track_name: String,
-    #[serde(default)]
-    artist_name: String,
-    #[serde(default)]
-    duration: f64,
-    #[serde(default)]
-    instrumental: bool,
+    // Each may be missing or null.
+    track_name: Option<String>,
+    artist_name: Option<String>,
+    duration: Option<f64>,
+    instrumental: Option<bool>,
     plain_lyrics: Option<String>,
     synced_lyrics: Option<String>,
+}
+
+impl Record {
+    fn timed(&self) -> bool {
+        self.synced_lyrics
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+    }
+
+    fn worded(&self) -> bool {
+        self.timed()
+            || self
+                .plain_lyrics
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+    }
 }
 
 /// The lyrics in an `/api/get` reply.
@@ -123,15 +136,19 @@ pub fn from_get(json: &str, track: &Track) -> Option<Lyrics> {
 /// The best of an `/api/search` reply: the same title and artist, and the
 /// same length when the player says it; timed lyrics before plain ones.
 pub fn from_search(json: &str, track: &Track) -> Option<Lyrics> {
-    let records: Vec<Record> = serde_json::from_str(json).ok()?;
+    let records: Vec<serde_json::Value> = serde_json::from_str(json).ok()?;
+    // One odd record does not spoil the rest.
+    let records: Vec<Record> = records
+        .into_iter()
+        .filter_map(|r| serde_json::from_value(r).ok())
+        .collect();
     let mut fitting: Vec<&Record> = records.iter().filter(|r| fits(r, track, true)).collect();
+    // The very title before a bare match ("(Live)" is another take); words
+    // before none, timed before plain; then the closest length.
+    let title = key(&track.title);
     fitting.sort_by_key(|r| {
-        let timed = r
-            .synced_lyrics
-            .as_deref()
-            .is_some_and(|s| !s.trim().is_empty());
-        let off = length_off(r, track);
-        (!timed, off)
+        let exact = key(r.track_name.as_deref().unwrap_or("")) == title;
+        (!exact, !r.worded(), !r.timed(), length_off(r, track))
     });
     fitting.into_iter().find_map(lyrics)
 }
@@ -143,13 +160,43 @@ fn fits(record: &Record, track: &Track, check_names: bool) -> bool {
     if !check_names {
         return true;
     }
-    key(&record.track_name) == key(&track.title)
-        && key(&record.artist_name).contains(&key(primary_artist(&track.artist)))
+    let title = key(bare_title(&track.title));
+    let artist = key(primary_artist(&track.artist));
+    if title.is_empty() || artist.is_empty() {
+        return false;
+    }
+    let their_artist = key(record.artist_name.as_deref().unwrap_or(""));
+    let artist_fits = if artist.chars().count() < 4 {
+        // Too short to find inside another name.
+        their_artist == artist
+            || key(primary_artist(record.artist_name.as_deref().unwrap_or(""))) == artist
+    } else {
+        their_artist.contains(&artist)
+    };
+    key(bare_title(record.track_name.as_deref().unwrap_or(""))) == title && artist_fits
 }
 
+/// How far the record's length is from the player's; a record that does not
+/// say counts as just within reach.
 fn length_off(record: &Record, track: &Track) -> u64 {
-    let record_ms = (record.duration.max(0.0) * 1000.0) as u64;
-    record_ms.abs_diff(track.duration_ms)
+    match record.duration.filter(|d| d.is_finite() && *d > 0.0) {
+        Some(seconds) => ((seconds * 1000.0) as u64).abs_diff(track.duration_ms),
+        None => LENGTH_SLACK_MS,
+    }
+}
+
+/// The title without a trailing " - Remastered 2011" or "(feat. X)":
+/// players and lrclib often disagree on those.
+fn bare_title(title: &str) -> &str {
+    let mut end = title.len();
+    for mark in [" - ", " (", " [", "(", "["] {
+        if let Some(at) = title.find(mark)
+            && at > 0
+        {
+            end = end.min(at);
+        }
+    }
+    title[..end].trim()
 }
 
 /// Letters and digits only, lower case: "Don't Stop (Remastered)" and
@@ -162,7 +209,7 @@ fn key(text: &str) -> String {
 }
 
 fn lyrics(record: &Record) -> Option<Lyrics> {
-    if record.instrumental {
+    if record.instrumental == Some(true) {
         return Some(Lyrics::Instrumental);
     }
     if let Some(synced) = record.synced_lyrics.as_deref() {
@@ -197,8 +244,17 @@ fn trim_blank(mut lines: Vec<String>) -> Vec<String> {
 /// like "[ar:Artist]" are skipped. Sorted by time.
 pub fn parse_lrc(text: &str) -> Vec<Line> {
     let mut lines = Vec::new();
+    // "[offset:+500]": the lyrics come that many ms earlier.
+    let mut offset: i64 = 0;
     for raw in text.lines() {
         let mut rest = raw.trim();
+        if let Some(value) = rest
+            .strip_prefix("[offset:")
+            .and_then(|r| r.strip_suffix(']'))
+        {
+            offset = value.trim().parse().unwrap_or(0);
+            continue;
+        }
         let mut stamps = Vec::new();
         while let Some(inner) = rest.strip_prefix('[') {
             let Some(close) = inner.find(']') else { break };
@@ -208,21 +264,51 @@ pub fn parse_lrc(text: &str) -> Vec<Line> {
             }
             rest = inner[close + 1..].trim_start();
         }
+        let text = without_word_stamps(rest);
         for ms in stamps {
             lines.push(Line {
                 at_ms: Some(ms),
-                text: rest.trim().to_string(),
+                text: text.clone(),
             });
         }
     }
+    for line in &mut lines {
+        line.at_ms = line
+            .at_ms
+            .map(|at| at.saturating_add_signed(offset.saturating_neg()));
+    }
     lines.sort_by_key(|line| line.at_ms);
     lines
+}
+
+/// Drop enhanced LRC's per-word "<00:01.20>" stamps.
+fn without_word_stamps(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('<') {
+        let after = &rest[open + 1..];
+        match after.find('>') {
+            Some(close) if stamp(&after[..close]).is_some() => {
+                out.push_str(&rest[..open]);
+                rest = &after[close + 1..];
+            }
+            _ => {
+                out.push_str(&rest[..=open]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// "01:02.34" or "1:02" -> ms.
 fn stamp(text: &str) -> Option<u64> {
     let (minutes, seconds) = text.split_once(':')?;
     let minutes: u64 = minutes.trim().parse().ok()?;
+    if minutes > 6_000 {
+        return None;
+    }
     let (whole, fraction) = seconds.split_once(['.', ':']).unwrap_or((seconds, ""));
     let whole: u64 = whole.trim().parse().ok()?;
     if whole >= 60 || !fraction.chars().all(|c| c.is_ascii_digit()) {
@@ -367,5 +453,36 @@ mod tests {
             Some(Lyrics::Plain(vec!["plain".into()]))
         );
         assert_eq!(from_search("[]", &track()), None);
+    }
+
+    #[test]
+    fn review_cases() {
+        // Decorated titles match the bare ones; a null field spoils nothing.
+        let reply = r#"[{"trackName":null,"artistName":"Queen","duration":null},
+            {"trackName":"Don't Stop Me Now (Remastered 2011)","artistName":"Queen",
+             "duration":209.3,"instrumental":null,"plainLyrics":"a\nb","syncedLyrics":null}]"#;
+        let mut remaster = track();
+        remaster.title = "Don't Stop Me Now - Remastered 2011".into();
+        assert_eq!(
+            from_search(reply, &remaster),
+            Some(Lyrics::Plain(vec!["a".into(), "b".into()]))
+        );
+        // Nothing but punctuation matches nothing.
+        let mut blank = track();
+        blank.title = "...".into();
+        assert_eq!(from_search(reply, &blank), None);
+        // Word stamps go, the offset applies, absurd stamps are refused.
+        let lines = parse_lrc(
+            "[offset:+500]\n[00:02.00]<00:02.00>Hello <00:02.50>there\n[99999999999999:00]x",
+        );
+        assert_eq!(
+            lines,
+            [Line {
+                at_ms: Some(1_500),
+                text: "Hello there".into()
+            }]
+        );
+        // Lower-casing that changes length does not shift the cut.
+        assert_eq!(primary_artist("İİ Ab, Cd"), "İİ Ab");
     }
 }

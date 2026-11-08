@@ -17,6 +17,7 @@ export struct LinkData {
 }
 
 export struct OutputData {
+    id: string,
     name: string,
     current: bool,
     headphones: bool,
@@ -711,7 +712,7 @@ export component Island inherits Window {
     /// The system volume, 0..1.
     callback volume(float);
     /// Play to the output at this index of `music.outputs`.
-    callback output(int);
+    callback output(string);
     /// The list of sound outputs is open over the music card.
     in-out property <bool> outputs-open;
     /// Lyrics show under the player.
@@ -1153,7 +1154,7 @@ export component Island inherits Window {
                     accessible-role: button;
                     accessible-label: device.name;
                     accessible-action-default => {
-                        root.output(index);
+                        root.output(device.id);
                         root.outputs-open = false;
                     }
                     Icon {
@@ -1185,7 +1186,7 @@ export component Island inherits Window {
                     row := TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
-                            root.output(index);
+                            root.output(device.id);
                             root.outputs-open = false;
                         }
                     }

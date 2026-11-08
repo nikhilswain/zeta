@@ -67,6 +67,8 @@ pub struct LinkView {
 /// A sound output in the Music tab's picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputView {
+    /// The endpoint id handed back when it is picked.
+    pub id: String,
     pub name: String,
     pub current: bool,
     pub headphones: bool,
@@ -290,6 +292,7 @@ impl IslandUi {
                 m.outputs
                     .iter()
                     .map(|o| crate::OutputData {
+                        id: o.id.as_str().into(),
                         name: o.name.as_str().into(),
                         current: o.current,
                         headphones: o.headphones,
@@ -446,10 +449,9 @@ impl IslandUi {
         self.window.set_outputs_open(open);
     }
 
-    /// Play to the output at this index of the music's `outputs`.
-    pub fn on_output(&self, f: impl Fn(usize) + 'static) {
-        self.window
-            .on_output(move |index| f(usize::try_from(index).unwrap_or(0)));
+    /// Play to the output with this id, as the list showed it.
+    pub fn on_output(&self, f: impl Fn(String) + 'static) {
+        self.window.on_output(move |id| f(id.to_string()));
     }
 
     /// The system volume to set, 0..1.
@@ -477,7 +479,7 @@ impl IslandUi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     fn item(id: u64, path: &str) -> Item {
         Item {
@@ -677,11 +679,13 @@ mod tests {
             switchable: true,
             outputs: vec![
                 OutputView {
+                    id: "spk".into(),
                     name: "Speakers".into(),
                     current: true,
                     headphones: false,
                 },
                 OutputView {
+                    id: "hp".into(),
                     name: "Headphones".into(),
                     current: false,
                     headphones: true,
@@ -730,13 +734,13 @@ mod tests {
         assert_eq!(pressed.get(), Some(MediaButton::NextApp));
         // The output button at the far right opens the list over the card;
         // its second row is the headphones.
-        let chosen = Rc::new(Cell::new(None));
+        let chosen = Rc::new(RefCell::new(None));
         let seen = chosen.clone();
-        ui.on_output(move |index| seen.set(Some(index)));
+        ui.on_output(move |id| *seen.borrow_mut() = Some(id));
         click(&ui, 526.0, 174.0);
         assert!(component.get_outputs_open());
         click(&ui, 200.0, 117.0);
-        assert_eq!(chosen.get(), Some(1));
+        assert_eq!(chosen.borrow().as_deref(), Some("hp"));
         assert!(!component.get_outputs_open());
         // Lyrics: the third switch, at x = 124; the first time it asks.
         click(&ui, 138.0, 172.0);

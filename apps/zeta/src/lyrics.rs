@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Looks lyrics up on lrclib.net on a worker thread, one song at a time.
 //! Only asked while the lyrics are open and the user has allowed it; a
-//! newer song replaces an older request that has not gone out yet.
+//! newer request replaces an older one, even one already on the wire.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,62 +21,86 @@ pub enum Found {
     Failed,
 }
 
-type Latest = Arc<Mutex<Option<(Track, Found)>>>;
+/// The answer to the request with this ticket.
+type Latest = Arc<Mutex<Option<(u64, Found)>>>;
 
 /// Dropping it ends the thread after any request in flight.
 pub struct LyricsService {
-    requests: Sender<Track>,
+    requests: Sender<(u64, Track)>,
     latest: Latest,
+    /// The newest ticket; an older lookup still running gives up.
+    wanted: Arc<AtomicU64>,
 }
 
 impl LyricsService {
     pub fn start() -> Self {
         let (requests, inbox) = mpsc::channel();
         let latest: Latest = Arc::new(Mutex::new(None));
-        let shared = latest.clone();
+        let wanted = Arc::new(AtomicU64::new(0));
+        let (shared, newest) = (latest.clone(), wanted.clone());
         let spawned = std::thread::Builder::new()
             .name("zeta-lyrics".into())
-            .spawn(move || serve(&inbox, &shared));
+            .spawn(move || serve(&inbox, &shared, &newest));
         if let Err(err) = spawned {
             elog!("lyrics: cannot start: {err}");
         }
-        Self { requests, latest }
+        Self {
+            requests,
+            latest,
+            wanted,
+        }
     }
 
-    pub fn ask(&self, track: Track) {
-        let _ = self.requests.send(track);
+    /// Look `track` up; the ticket fetches its answer.
+    pub fn ask(&self, track: Track) -> u64 {
+        let ticket = self.wanted.fetch_add(1, Ordering::SeqCst) + 1;
+        if self.requests.send((ticket, track)).is_err() {
+            // No worker: say so rather than look forever.
+            self.settle(ticket, Found::Failed);
+        }
+        ticket
     }
 
-    /// The answer for this track, once there is one.
-    pub fn answer(&self, track: &Track) -> Option<Found> {
+    /// The answer to this ticket, once there is one.
+    pub fn answer(&self, ticket: u64) -> Option<Found> {
         let latest = self.latest.lock().ok()?;
         latest
             .as_ref()
-            .filter(|(asked, _)| asked == track)
+            .filter(|(asked, _)| *asked == ticket)
             .map(|(_, found)| found.clone())
+    }
+
+    fn settle(&self, ticket: u64, found: Found) {
+        if let Ok(mut slot) = self.latest.lock() {
+            *slot = Some((ticket, found));
+        }
     }
 }
 
-fn serve(inbox: &Receiver<Track>, latest: &Latest) {
+fn serve(inbox: &Receiver<(u64, Track)>, latest: &Latest, wanted: &AtomicU64) {
     web::init_thread();
-    while let Ok(mut track) = inbox.recv() {
-        // Only the newest song matters.
+    while let Ok(mut request) = inbox.recv() {
+        // Only the newest request matters.
         while let Ok(newer) = inbox.try_recv() {
-            track = newer;
+            request = newer;
         }
-        let found = look_up(&track);
-        if let Ok(mut slot) = latest.lock() {
-            *slot = Some((track, found));
+        let (ticket, track) = request;
+        let still = || wanted.load(Ordering::SeqCst) == ticket;
+        let found = look_up(&track, &still);
+        if still()
+            && let Ok(mut slot) = latest.lock()
+        {
+            *slot = Some((ticket, found));
         }
     }
 }
 
 /// The exact lookup first, then a checked search.
-fn look_up(track: &Track) -> Found {
+fn look_up(track: &Track, wanted: &dyn Fn() -> bool) -> Found {
     let Some(exact) = zeta_lyrics::get_url(track) else {
         return Found::Nothing;
     };
-    match web::get(&exact, MAX_BYTES, TIMEOUT) {
+    match web::get_while(&exact, MAX_BYTES, TIMEOUT, wanted) {
         Ok(Fetched::Body(body)) => {
             if let Some(lyrics) = zeta_lyrics::from_get(&body, track) {
                 return Found::Lyrics(lyrics);
@@ -90,7 +115,7 @@ fn look_up(track: &Track) -> Found {
     let Some(search) = zeta_lyrics::search_url(track) else {
         return Found::Nothing;
     };
-    match web::get(&search, MAX_BYTES, TIMEOUT) {
+    match web::get_while(&search, MAX_BYTES, TIMEOUT, wanted) {
         Ok(Fetched::Body(body)) => {
             zeta_lyrics::from_search(&body, track).map_or(Found::Nothing, Found::Lyrics)
         }
@@ -117,7 +142,7 @@ pub fn probe(args: &[String]) -> i32 {
         out!("usage: zeta --lyrics-probe \"<title>\" \"<artist>\" [album] [seconds]");
         return 2;
     }
-    match look_up(&track) {
+    match look_up(&track, &|| true) {
         Found::Lyrics(Lyrics::Synced(lines)) => {
             out!("timed lyrics, {} lines", lines.len());
             for line in lines.iter().take(4) {

@@ -5,11 +5,14 @@
 
 use std::time::{Duration, Instant};
 
-use windows::Foundation::{AsyncStatus, IAsyncOperationWithProgress, Uri};
-use windows::Storage::Streams::DataReader;
+use windows::Foundation::{AsyncStatus, IAsyncInfo, Uri};
+use windows::Storage::Streams::{DataReader, InputStreamOptions};
 use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCookieUsageBehavior};
 use windows::Web::Http::{HttpClient, HttpCompletionOption, HttpStatusCode};
-use windows::core::{HSTRING, RuntimeType};
+use windows::core::{HSTRING, Interface};
+
+/// Read the body this much at a time, so the size cap stops it early.
+const CHUNK: u32 = 64 * 1024;
 
 const USER_AGENT: &str = "Zeta/0.1 (Windows desktop utility; island lyrics)";
 
@@ -25,6 +28,8 @@ pub enum WebError {
     /// Only https addresses are fetched.
     NotHttps,
     TimedOut,
+    /// The caller stopped wanting it.
+    Cancelled,
     TooLarge,
     /// Any status but success or 404, including a refused redirect.
     Status(i32),
@@ -36,6 +41,7 @@ impl std::fmt::Display for WebError {
         match self {
             WebError::NotHttps => write!(f, "not an https address"),
             WebError::TimedOut => write!(f, "timed out"),
+            WebError::Cancelled => write!(f, "cancelled"),
             WebError::TooLarge => write!(f, "reply too large"),
             WebError::Status(code) => write!(f, "HTTP {code}"),
             WebError::Windows(err) => write!(f, "{err}"),
@@ -58,6 +64,16 @@ pub fn init_thread() {
 
 /// GET `url` as text, at most `max_bytes`, within `timeout`.
 pub fn get(url: &str, max_bytes: u32, timeout: Duration) -> Result<Fetched, WebError> {
+    get_while(url, max_bytes, timeout, &|| true)
+}
+
+/// `get`, given up as soon as `wanted` says no.
+pub fn get_while(
+    url: &str,
+    max_bytes: u32,
+    timeout: Duration,
+    wanted: &dyn Fn() -> bool,
+) -> Result<Fetched, WebError> {
     if !url.starts_with("https://") {
         return Err(WebError::NotHttps);
     }
@@ -72,10 +88,9 @@ pub fn get(url: &str, max_bytes: u32, timeout: Duration) -> Result<Fetched, WebE
         .UserAgent()?
         .TryParseAdd(&HSTRING::from(USER_AGENT))?;
     let uri = Uri::CreateUri(&HSTRING::from(url))?;
-    let response = wait(
-        &client.GetWithOptionAsync(&uri, HttpCompletionOption::ResponseHeadersRead)?,
-        deadline,
-    )?;
+    let asked = client.GetWithOptionAsync(&uri, HttpCompletionOption::ResponseHeadersRead)?;
+    wait(&asked.cast()?, deadline, wanted)?;
+    let response = asked.GetResults()?;
     let status = response.StatusCode()?;
     if status == HttpStatusCode::NotFound {
         return Ok(Fetched::NotFound);
@@ -89,25 +104,39 @@ pub fn get(url: &str, max_bytes: u32, timeout: Duration) -> Result<Fetched, WebE
     {
         return Err(WebError::TooLarge);
     }
-    let buffer = wait(&content.ReadAsBufferAsync()?, deadline)?;
-    let length = buffer.Length()?;
-    if length > max_bytes {
-        return Err(WebError::TooLarge);
+    // In chunks, counted after Windows unpacks any compression.
+    let opened = content.ReadAsInputStreamAsync()?;
+    wait(&opened.cast()?, deadline, wanted)?;
+    let reader = DataReader::CreateDataReader(&opened.GetResults()?)?;
+    reader.SetInputStreamOptions(InputStreamOptions::Partial)?;
+    let mut bytes = Vec::new();
+    loop {
+        let load = reader.LoadAsync(CHUNK)?;
+        wait(&load.cast()?, deadline, wanted)?;
+        let got = load.GetResults()?;
+        if got == 0 {
+            break;
+        }
+        if bytes.len() + got as usize > max_bytes as usize {
+            return Err(WebError::TooLarge);
+        }
+        let start = bytes.len();
+        bytes.resize(start + got as usize, 0);
+        reader.ReadBytes(&mut bytes[start..])?;
     }
-    let mut bytes = vec![0u8; length as usize];
-    DataReader::FromBuffer(&buffer)?.ReadBytes(&mut bytes)?;
     Ok(Fetched::Body(String::from_utf8_lossy(&bytes).into_owned()))
 }
 
-/// Wait for a WinRT operation until `deadline`, then cancel it.
-fn wait<T, P>(op: &IAsyncOperationWithProgress<T, P>, deadline: Instant) -> Result<T, WebError>
-where
-    T: RuntimeType + 'static,
-    P: RuntimeType + 'static,
-{
+/// Wait for a WinRT operation to settle; cancel it at `deadline` or when
+/// no longer wanted.
+fn wait(op: &IAsyncInfo, deadline: Instant, wanted: &dyn Fn() -> bool) -> Result<(), WebError> {
     loop {
         if op.Status()? != AsyncStatus::Started {
-            return Ok(op.GetResults()?);
+            return Ok(());
+        }
+        if !wanted() {
+            let _ = op.Cancel();
+            return Err(WebError::Cancelled);
         }
         if Instant::now() >= deadline {
             let _ = op.Cancel();
