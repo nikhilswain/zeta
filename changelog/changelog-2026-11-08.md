@@ -19,6 +19,7 @@
 - 18:54 — Fixed: mic mute never unmutes a mic you muted yourself, says so if any mic could not be muted, puts a remembered mute back the moment Zeta starts, and retries an unmute a mic refused. Mixer faders keep tracking a drag while levels update, rows stay in a steady order, and the output fader follows a headphone switch.
 - 19:28 — Fixed: a photo dragged from a web page now lands on the shelf as a picture. Browsers hand over only the link when the photo sits inside one (search results, galleries, X, Discord); Zeta now finds the photo's own address in the page and fetches it, keeping the link only if that fails. zeta --picture-probe URL tries one.
 - 19:45 — Added: a System tab on the island. Cards for processor, graphics, memory, network, disk and battery, each with its figure, a usage bar and the last minute as a small graph; a card turns orange when it runs high (85%, under a tenth of the disk free, battery 20% or less unplugged). Install CPU, GPU, Memory, Network, Disk or Power monitor in Features; only the installed ones show. zeta --stats-probe prints one reading.
+- 19:50 — Fixed (System tab review): network no longer jumps to tens of GB/s when Wi-Fi reconnects or a dock is plugged in; graphics on a laptop with two graphics chips is the busier chip, not both added; figures never read "1024 KB/s" or "1000 GB"; the Graphics card no longer blinks out when an app starts; cards update in place instead of being rebuilt each second.
 
 ## Decided
 

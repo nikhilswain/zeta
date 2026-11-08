@@ -230,7 +230,8 @@ pub fn per_second(bytes: u64) -> String {
 
 fn scaled(mut value: f64, step: f64, units: &[&str]) -> String {
     let mut unit = 0;
-    while value >= step && unit + 1 < units.len() {
+    // Move up a unit before what would show as "1024 KB".
+    while value.round() >= step && unit + 1 < units.len() {
         value /= step;
         unit += 1;
     }
@@ -290,6 +291,8 @@ mod tests {
         assert_eq!(per_second(1_258_291), "1.2 MB/s");
         assert_eq!(per_second(40 * 1024), "40 KB/s");
         assert_eq!(per_second(0), "0 B/s");
+        assert_eq!(per_second(1_048_150), "1.0 MB/s");
+        assert_eq!(disk_bytes(999_600_000_000), "1.0 TB");
         assert_eq!(duration(3 * 3600 + 5 * 60), "3 h 05 min");
         assert_eq!(duration(42 * 60), "42 min");
     }

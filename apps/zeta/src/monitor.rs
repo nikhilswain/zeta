@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The System tab's readings: one a second on a worker thread, with the
-//! last minute of each kept for the graphs. Reads only while asked to.
+//! last minute of each kept for the graphs, so the graphs are full when the
+//! tab opens. Runs while a monitor feature is installed.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -76,6 +77,11 @@ impl Monitor {
             elog!("monitor: cannot start: {err}");
         }
         Self { latest, running }
+    }
+
+    /// How many readings there have been.
+    pub fn count(&self) -> u64 {
+        self.latest.lock().map(|slot| slot.0).unwrap_or(0)
     }
 
     /// The readings, with a counter that moves on each new one.

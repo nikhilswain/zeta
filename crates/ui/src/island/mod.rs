@@ -208,6 +208,8 @@ pub struct IslandUi {
     /// The app channels, changed row by row so a fader being dragged is
     /// not rebuilt under the pointer.
     mixer_apps: Rc<VecModel<crate::ChannelData>>,
+    /// The System cards, changed in place so they are not rebuilt each second.
+    cards: Rc<VecModel<crate::CardData>>,
 }
 
 impl IslandUi {
@@ -215,7 +217,13 @@ impl IslandUi {
         let window = crate::Island::new()?;
         let mixer_apps = Rc::new(VecModel::default());
         window.set_mixer_apps(mixer_apps.clone().into());
-        Ok(Self { window, mixer_apps })
+        let cards = Rc::new(VecModel::default());
+        window.set_cards(cards.clone().into());
+        Ok(Self {
+            window,
+            mixer_apps,
+            cards,
+        })
     }
 
     pub fn window(&self) -> &slint::Window {
@@ -391,7 +399,16 @@ impl IslandUi {
                 second_line: card.second_line.as_str().into(),
             })
             .collect();
-        self.window.set_cards(Rc::new(VecModel::from(cards)).into());
+        use slint::Model;
+        if self.cards.row_count() == cards.len() {
+            for (row, card) in cards.into_iter().enumerate() {
+                if self.cards.row_data(row).as_ref() != Some(&card) {
+                    self.cards.set_row_data(row, card);
+                }
+            }
+        } else {
+            self.cards.set_vec(cards);
+        }
     }
 
     /// Every mic is held muted; `failed` when one would not mute.

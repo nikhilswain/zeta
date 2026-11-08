@@ -972,8 +972,7 @@ impl Inner {
         if top.hidden || top.ui.tab() != Tab::System {
             return;
         }
-        let (reading, snapshot) = monitor.now();
-        let key = (reading << 6)
+        let key = (monitor.count() << 6)
             | wanted
                 .iter()
                 .fold(0, |bits, on| (bits << 1) | u64::from(*on));
@@ -981,6 +980,7 @@ impl Inner {
             return;
         }
         top.cards_shown = Some(key);
+        let (reading, snapshot) = monitor.now();
         let [cpu, gpu, memory, network, disk, power] = wanted;
         let now = &snapshot.reading;
         let input = SystemInput {

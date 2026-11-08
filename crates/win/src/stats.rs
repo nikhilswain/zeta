@@ -60,7 +60,8 @@ struct Counters {
 /// Keeps the last reading's counters. Owned by one thread.
 pub struct Sampler {
     cpu: Option<(u64, u64)>,
-    net: Option<(u64, u64, Instant)>,
+    /// Each adapter's byte counts by its id, and when they were read.
+    net: Option<(Vec<Adapter>, Instant)>,
     counters: Option<Counters>,
 }
 
@@ -115,14 +116,14 @@ impl Sampler {
     }
 
     fn network(&mut self) -> (u64, u64) {
-        let Some((down, up)) = network_totals() else {
+        let Some(adapters) = network_adapters() else {
             return (0, 0);
         };
         let now = Instant::now();
-        match self.net.replace((down, up, now)) {
-            Some((last_down, last_up, at)) => {
+        match self.net.replace((adapters.clone(), now)) {
+            Some((last, at)) => {
                 let secs = now.duration_since(at).as_secs_f64();
-                (rate(last_down, down, secs), rate(last_up, up, secs))
+                network_rates(&last, &adapters, secs)
             }
             None => (0, 0),
         }
@@ -202,6 +203,8 @@ unsafe fn gpu_share(counter: isize) -> Option<f32> {
         if status != PDH_MORE_DATA || size == 0 {
             return None;
         }
+        // Apps can start between the two calls; room for a quarter more.
+        size += size / 4;
         let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
         let items = buffer.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
         if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, Some(items))
@@ -223,12 +226,17 @@ unsafe fn gpu_share(counter: isize) -> Option<f32> {
     }
 }
 
-/// Instances are named "pid_1234_luid_..._engtype_3D": add up each engine
-/// kind, then take the busiest kind.
+/// Instances are named "pid_1234_luid_0x0_0x1_phys_0_eng_0_engtype_3D":
+/// add up each engine kind on each graphics card, then take the busiest.
 pub fn busiest_engine(instances: &[(String, f64)]) -> f32 {
-    let mut kinds: Vec<(&str, f64)> = Vec::new();
+    let mut kinds: Vec<(String, f64)> = Vec::new();
     for (name, value) in instances {
-        let kind = name.rsplit("engtype_").next().unwrap_or("");
+        let card = name
+            .split_once("luid_")
+            .and_then(|(_, rest)| rest.split_once("_eng_"))
+            .map_or("", |(card, _)| card);
+        let engine = name.rsplit("engtype_").next().unwrap_or("");
+        let kind = format!("{card}/{engine}");
         match kinds.iter_mut().find(|(k, _)| *k == kind) {
             Some((_, sum)) => *sum += value.max(0.0),
             None => kinds.push((kind, value.max(0.0))),
@@ -281,25 +289,49 @@ fn system_drive() -> Option<(u64, u64)> {
     Some((free, total))
 }
 
-/// Bytes in and out so far over the adapters that are up and real (not
-/// loopback or the virtual ones a VPN or Hyper-V adds).
-fn network_totals() -> Option<(u64, u64)> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Adapter {
+    pub id: u64,
+    pub down: u64,
+    pub up: u64,
+}
+
+/// Per second over the adapters seen both times: one that has just come up
+/// brings its whole history, so it only counts from its next reading.
+pub fn network_rates(before: &[Adapter], after: &[Adapter], secs: f64) -> (u64, u64) {
+    let (mut down, mut up) = (0, 0);
+    for now in after {
+        if let Some(then) = before.iter().find(|then| then.id == now.id) {
+            down += rate(then.down, now.down, secs);
+            up += rate(then.up, now.up, secs);
+        }
+    }
+    (down, up)
+}
+
+/// Byte counts so far of the adapters that are up and real (not loopback
+/// or the virtual ones a VPN or Hyper-V adds).
+fn network_adapters() -> Option<Vec<Adapter>> {
     let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
     // SAFETY: Windows allocates the table; it is freed below.
     unsafe {
         GetIfTable2(&mut table).ok().ok()?;
         let rows =
             std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
-        let (mut down, mut up) = (0u64, 0u64);
-        for row in rows {
-            let hardware = row.InterfaceAndOperStatusFlags._bitfield & 1 != 0;
-            if hardware && row.OperStatus == IfOperStatusUp {
-                down += row.InOctets;
-                up += row.OutOctets;
-            }
-        }
+        let adapters = rows
+            .iter()
+            .filter(|row| {
+                let hardware = row.InterfaceAndOperStatusFlags._bitfield & 1 != 0;
+                hardware && row.OperStatus == IfOperStatusUp
+            })
+            .map(|row| Adapter {
+                id: row.InterfaceLuid.Value,
+                down: row.InOctets,
+                up: row.OutOctets,
+            })
+            .collect();
         FreeMibTable(table.cast());
-        Some((down, up))
+        Some(adapters)
     }
 }
 
@@ -335,6 +367,39 @@ mod tests {
         assert_eq!(rate(1_000, 3_000, 2.0), 1_000);
         assert_eq!(rate(5_000, 10, 1.0), 0);
         assert_eq!(rate(0, 10, 0.0), 0);
+    }
+
+    #[test]
+    fn an_adapter_coming_up_does_not_spike() {
+        let wifi = |down, up| Adapter { id: 7, down, up };
+        let dock = Adapter {
+            id: 9,
+            down: 40 << 30,
+            up: 1 << 30,
+        };
+        assert_eq!(
+            network_rates(&[wifi(100, 50)], &[wifi(300, 150), dock], 1.0),
+            (200, 100)
+        );
+        assert_eq!(
+            network_rates(&[wifi(100, 50), dock], &[wifi(100, 50)], 1.0),
+            (0, 0)
+        );
+    }
+
+    #[test]
+    fn graphics_cards_are_not_added_together() {
+        let instances = [
+            (
+                "pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D".to_string(),
+                40.0,
+            ),
+            (
+                "pid_2_luid_0x0_0x2_phys_0_eng_0_engtype_3D".to_string(),
+                70.0,
+            ),
+        ];
+        assert!((busiest_engine(&instances) - 0.70).abs() < 1e-6);
     }
 
     #[test]
