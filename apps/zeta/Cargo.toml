@@ -22,4 +22,6 @@ zeta-lyrics.workspace = true
 zeta-ui.workspace = true
 zeta-urlcleaner.workspace = true
 zeta-win.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 png = "0.18"

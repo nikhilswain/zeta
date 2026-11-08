@@ -117,6 +117,32 @@ pub enum MediaButton {
     NextApp,
 }
 
+/// One mixer channel as the Mixer tab shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChannelView {
+    /// Handed back with each change.
+    pub key: String,
+    pub name: String,
+    /// None when it cannot be read.
+    pub level: Option<f32>,
+    pub muted: bool,
+    pub peak: f32,
+    pub playing: bool,
+}
+
+impl ChannelView {
+    fn data(&self) -> crate::ChannelData {
+        crate::ChannelData {
+            key: self.key.as_str().into(),
+            name: self.name.as_str().into(),
+            level: self.level.map_or(-1.0, |l| l.clamp(0.0, 1.0)),
+            muted: self.muted,
+            peak: self.peak.clamp(0.0, 1.0),
+            playing: self.playing,
+        }
+    }
+}
+
 /// What the lyrics under the player show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LyricsState {
@@ -304,6 +330,39 @@ impl IslandUi {
             art: m.art.clone().unwrap_or_default(),
         });
         self.window.set_music_on(true);
+    }
+
+    /// Offer the Mixer tab; without it an open Mixer tab goes back to Music.
+    pub fn set_mixer_on(&self, on: bool) {
+        self.window.set_mixer_on(on);
+        if !on && self.tab() == music::Tab::Mixer {
+            self.set_tab(music::Tab::Music);
+        }
+    }
+
+    /// The fixed output and mic channels, then each app's.
+    pub fn set_mixer(&self, output: &ChannelView, mic: &ChannelView, apps: &[ChannelView]) {
+        self.window.set_mixer_output(output.data());
+        self.window.set_mixer_mic(mic.data());
+        let apps: Vec<crate::ChannelData> = apps.iter().map(ChannelView::data).collect();
+        self.window
+            .set_mixer_apps(Rc::new(VecModel::from(apps)).into());
+    }
+
+    /// Every mic is held muted; `failed` when one would not mute.
+    pub fn set_mic_muted(&self, muted: bool, failed: bool) {
+        self.window.set_mic_muted(muted);
+        self.window.set_mic_failed(muted && failed);
+    }
+
+    /// A channel's new level: "" the output, "mic" the mic, else an app key.
+    pub fn on_mixer_level(&self, f: impl Fn(String, f32) + 'static) {
+        self.window
+            .on_mixer_level(move |key, level| f(key.to_string(), level));
+    }
+
+    pub fn on_mixer_mute(&self, f: impl Fn(String) + 'static) {
+        self.window.on_mixer_mute(move |key| f(key.to_string()));
     }
 
     /// `None` when the timer is not installed.
@@ -621,6 +680,41 @@ mod tests {
 
     fn open_panel() -> IslandUi {
         open_panel_at(152.0)
+    }
+
+    #[test]
+    fn mixer_faders_set_levels_and_mute_by_key() {
+        let ui = open_panel_at(music::panel_height(music::Tab::Mixer, 0, 0));
+        ui.set_mixer_on(true);
+        ui.set_tab(music::Tab::Mixer);
+        let channel = |key: &str| ChannelView {
+            key: key.into(),
+            name: key.into(),
+            level: Some(1.0),
+            muted: false,
+            peak: 0.0,
+            playing: true,
+        };
+        ui.set_mixer(&channel(""), &channel("mic"), &[channel("spotify")]);
+        let levels = Rc::new(RefCell::new(Vec::new()));
+        let seen = levels.clone();
+        ui.on_mixer_level(move |key, level| seen.borrow_mut().push((key, level)));
+        let muted = Rc::new(RefCell::new(Vec::new()));
+        let seen = muted.clone();
+        ui.on_mixer_mute(move |key| seen.borrow_mut().push(key));
+        // The first app's fader: its column starts 164 px into the card at
+        // (60, 58); the track runs from y = 80 to 162, so its middle is half.
+        click(&ui, 260.0, 121.0);
+        let (key, level) = levels.borrow()[0].clone();
+        assert_eq!(key, "spotify");
+        assert!((level - 0.5).abs() < 0.05, "{level}");
+        // Its mute button sits under the level; the mic's is the second column.
+        click(&ui, 260.0, 195.0);
+        click(&ui, 172.0, 195.0);
+        assert_eq!(*muted.borrow(), ["spotify", "mic"]);
+        // Without the feature the tab goes back to Music.
+        ui.set_mixer_on(false);
+        assert_eq!(ui.tab(), music::Tab::Music);
     }
 
     fn open_panel_at(height: f32) -> IslandUi {

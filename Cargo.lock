@@ -5815,6 +5815,8 @@ name = "zeta"
 version = "0.1.0"
 dependencies = [
  "png",
+ "serde",
+ "serde_json",
  "zeta-clipboard",
  "zeta-core",
  "zeta-layout",

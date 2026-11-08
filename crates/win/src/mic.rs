@@ -143,6 +143,13 @@ pub fn set_level(level: f32) -> windows::core::Result<()> {
     unsafe { volume.SetMasterVolumeLevelScalar(level.clamp(0.0, 1.0), &GUID::zeroed()) }
 }
 
+/// Mute only the default mic, for the mixer when mic mute is not installed.
+pub fn set_default_muted(muted: bool) -> windows::core::Result<()> {
+    let volume = default_endpoint()?;
+    // SAFETY: as above.
+    unsafe { volume.SetMute(muted, &GUID::zeroed()) }
+}
+
 fn default_endpoint() -> windows::core::Result<IAudioEndpointVolume> {
     // SAFETY: as above.
     unsafe {

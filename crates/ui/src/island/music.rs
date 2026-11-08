@@ -8,6 +8,7 @@ pub enum Tab {
     Links,
     Music,
     Timer,
+    Mixer,
 }
 
 impl Tab {
@@ -17,6 +18,7 @@ impl Tab {
             Tab::Links => 1,
             Tab::Music => 2,
             Tab::Timer => 3,
+            Tab::Mixer => 4,
         }
     }
 
@@ -25,6 +27,7 @@ impl Tab {
             1 => Tab::Links,
             2 => Tab::Music,
             3 => Tab::Timer,
+            4 => Tab::Mixer,
             _ => Tab::Shelf,
         }
     }
@@ -39,6 +42,7 @@ pub fn panel_height(tab: Tab, shelf: usize, links: usize) -> f32 {
         Tab::Links => 46.0 + links.min(ROWS_SHOWN) as f32 * 34.0 + 12.0,
         Tab::Music => 196.0,
         Tab::Timer => 186.0,
+        Tab::Mixer => 218.0,
     }
 }
 

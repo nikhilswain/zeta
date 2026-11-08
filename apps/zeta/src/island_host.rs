@@ -19,8 +19,8 @@ use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin}
 use zeta_ui::island::music::{self, Tab, panel_height};
 use zeta_ui::island::presence::{PopupLife, Presence};
 use zeta_ui::island::{
-    IslandUi, LinkView, LyricsState, MediaButton, MusicView, OutputView, TimerAction, TimerMode,
-    TimerState, TimerView, tiles,
+    ChannelView, IslandUi, LinkView, LyricsState, MediaButton, MusicView, OutputView, TimerAction,
+    TimerMode, TimerState, TimerView, tiles,
 };
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::slint::{self, Image};
@@ -32,6 +32,7 @@ use zeta_win::media::{Command, Media, NowPlaying, Repeat};
 use zeta_win::volume;
 
 use crate::lyrics::{Found, LyricsService};
+use crate::mixer::{Change, Mixer};
 use zeta_lyrics::{Lyrics, Track};
 
 use crate::runtime::Runtime;
@@ -77,6 +78,8 @@ struct Extras {
     wheel: Cell<Option<(f32, Instant)>>,
     /// Look the lyrics up again after a failure.
     lyrics_retry: Cell<bool>,
+    /// Started the first time the mixer is installed.
+    mixer: RefCell<Option<Mixer>>,
 }
 
 pub struct IslandHost {
@@ -144,6 +147,8 @@ struct Surface {
     /// The lyrics last sent to this window, and the line lit.
     lyrics_shown: Option<(Option<Song>, LyricsState)>,
     lyrics_line: Option<usize>,
+    /// The mixer reading last sent to this window.
+    mixer_shown: Option<u64>,
 }
 
 impl IslandHost {
@@ -275,6 +280,7 @@ impl Surface {
             timer_shown: None,
             lyrics_shown: None,
             lyrics_line: None,
+            mixer_shown: None,
             dirty: true,
         })
     }
@@ -466,6 +472,50 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
         mixer.wheel.set(Some((level, Instant::now())));
         if let Some(media) = mixer.media.borrow().as_ref() {
             media.send(Command::Volume(level));
+        }
+    });
+    let desk = extras.clone();
+    ui.on_mixer_level(move |key, level| {
+        if let Some(mixer) = desk.mixer.borrow().as_ref() {
+            mixer.send(match key.as_str() {
+                "" => Change::Output(level),
+                "mic" => Change::Mic(level),
+                _ => Change::App(key, level),
+            });
+        }
+    });
+    let desk = extras.clone();
+    let mics = runtime.clone();
+    ui.on_mixer_mute(move |key| {
+        let Some(mixer) = desk.mixer.borrow().as_ref().map(|m| m.now().1) else {
+            return;
+        };
+        let send = |change| {
+            if let Some(mixer) = desk.mixer.borrow().as_ref() {
+                mixer.send(change);
+            }
+        };
+        match key.as_str() {
+            "" => send(Change::OutputMute(
+                !mixer.output.is_some_and(|level| level.muted),
+            )),
+            "mic" => {
+                let mut runtime = mics.borrow_mut();
+                // With mic mute installed the button holds every mic muted;
+                // otherwise it mutes the default one, as Windows' would.
+                let muting = runtime.mic_muting();
+                if !runtime.set_mic_muting(!muting) {
+                    send(Change::MicMute(!mixer.mic.is_some_and(|level| level.muted)));
+                }
+            }
+            _ => {
+                let muted = mixer
+                    .apps
+                    .iter()
+                    .find(|app| app.key == key)
+                    .is_some_and(|app| app.muted);
+                send(Change::AppMute(key, !muted));
+            }
         }
     });
     let consent = runtime.clone();
@@ -707,17 +757,23 @@ impl Inner {
             .collect();
         let music = self.music_view(now);
         let playing = music.as_ref().is_some_and(|m| m.playing);
-        let (lyrics_on, online) = {
+        let (lyrics_on, online, mixer_on, mic_muted, mic_failed) = {
             let runtime = self.runtime.borrow();
             let settings = runtime.settings();
             (
                 settings.is_installed(Feature::NotchLyrics),
                 settings.island.lyrics_online,
+                settings.is_installed(Feature::Mixer),
+                runtime.mic_muting(),
+                runtime.mic_failed(),
             )
         };
         if let Some(top) = &self.top {
             top.ui.set_lyrics_on(lyrics_on);
+            top.ui.set_mixer_on(mixer_on);
+            top.ui.set_mic_muted(mic_muted, mic_failed);
         }
+        self.show_mixer(mixer_on, mic_muted);
         let lyrics_open = self
             .top
             .as_ref()
@@ -787,7 +843,7 @@ impl Inner {
                     Tab::Music => music::music_height(music.is_some(), top.ui.lyrics_open()),
                     tab => panel_height(tab, items.len(), links.len()),
                 };
-                let wide = !items.is_empty() || playing || timing;
+                let wide = !items.is_empty() || playing || timing || mic_muted;
                 let pose = top
                     .presence
                     .update(t_ms, inside, top.file_over.get(), wide, height);
@@ -883,6 +939,55 @@ impl Inner {
             self.sought = None;
         }
         self.music = now.map(|n| (n, Instant::now()));
+    }
+
+    /// Read the mixer while its tab is open, and show what changed.
+    fn show_mixer(&mut self, installed: bool, mic_muted: bool) {
+        let mut slot = self.extras.mixer.borrow_mut();
+        if !installed {
+            *slot = None;
+            return;
+        }
+        let mixer = slot.get_or_insert_with(Mixer::start);
+        let Some(top) = self.top.as_mut() else {
+            return;
+        };
+        let looking = !top.hidden && top.ui.tab() == Tab::Mixer;
+        mixer.watch(looking);
+        if !looking {
+            return;
+        }
+        let (reading, desk) = mixer.now();
+        // The mic's mark follows mic mute at once, before the next reading.
+        let key = reading * 2 + u64::from(mic_muted);
+        if top.mixer_shown == Some(key) {
+            return;
+        }
+        top.mixer_shown = Some(key);
+        let fixed =
+            |key: &str, name: &str, level: Option<volume::Level>, muted: bool| ChannelView {
+                key: key.into(),
+                name: name.into(),
+                level: level.map(|l| l.volume),
+                muted: muted || level.is_some_and(|l| l.muted),
+                peak: 0.0,
+                playing: true,
+            };
+        let output = fixed("", "Output", desk.output, false);
+        let mic = fixed("mic", "Mic", desk.mic, mic_muted);
+        let apps: Vec<ChannelView> = desk
+            .apps
+            .iter()
+            .map(|app| ChannelView {
+                key: app.key.clone(),
+                name: app.name.clone(),
+                level: Some(app.volume),
+                muted: app.muted,
+                peak: app.peak,
+                playing: app.active,
+            })
+            .collect();
+        top.ui.set_mixer(&output, &mic, &apps);
     }
 
     /// What the open lyrics show for the song playing now, asking the
@@ -1289,6 +1394,14 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             false,
         ),
         ("rest-timer", Pose::Rest { wide: true }, false),
+        (
+            "mixer",
+            Pose::Open {
+                height: panel_height(Tab::Mixer, 0, 0),
+            },
+            false,
+        ),
+        ("rest-mic", Pose::Rest { wide: true }, false),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -1417,6 +1530,29 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
     match name {
         "links" => ui.set_tab(Tab::Links),
         "timer" | "timer-running" => ui.set_tab(Tab::Timer),
+        "mixer" | "rest-mic" => {
+            ui.set_mixer_on(true);
+            ui.set_tab(Tab::Mixer);
+            ui.set_mic_muted(true, false);
+            let channel = |key: &str, name: &str, level: f32, muted: bool, peak: f32| ChannelView {
+                key: key.into(),
+                name: name.into(),
+                level: Some(level),
+                muted,
+                peak,
+                playing: peak > 0.0,
+            };
+            ui.set_mixer(
+                &channel("", "Output", 0.62, false, 0.0),
+                &channel("mic", "Mic", 0.8, true, 0.0),
+                &[
+                    channel("spotify", "Spotify", 0.9, false, 0.7),
+                    channel("discord", "Discord", 0.45, false, 0.3),
+                    channel("browser", "Dia", 0.1, false, 0.0),
+                    channel("system", "System sounds", 1.0, true, 0.0),
+                ],
+            );
+        }
         "music" | "music-outputs" | "music-lyrics" | "music-lyrics-ask" | "rest-playing" => {
             ui.set_tab(Tab::Music);
             ui.set_music(Some(&music));

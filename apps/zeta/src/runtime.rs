@@ -12,8 +12,9 @@ use zeta_win::{AwakeMode, KeepAwake, LayoutService, ScrollHook, Tray, TrayEvent}
 
 use crate::status::FeatureStatus;
 use crate::{
-    CLEAN_CLIPBOARD_HOTKEY, bindings, clean_clipboard, configure_hotkeys, fmt_rect, layout_service,
-    record_clipboard, scroll_preferences, scroll_service_requested, url_rules,
+    CLEAN_CLIPBOARD_HOTKEY, MIC_MUTE_HOTKEY, bindings, clean_clipboard, configure_hotkeys,
+    fmt_rect, layout_service, record_clipboard, scroll_preferences, scroll_service_requested,
+    url_rules,
 };
 
 /// The operating-system side of the runtime, behind a trait so tests can fake it.
@@ -92,6 +93,8 @@ pub struct Runtime<S: Services = RealServices> {
     history: Option<History>,
     shelf: Option<zeta_shelf::Shelf>,
     timer: Option<zeta_timer::Timer>,
+    /// Mic mute, while that feature is installed.
+    mic: Option<crate::mic::MicMute>,
     layout: Option<LayoutService>,
     scroll_failure: Option<String>,
     awake_failure: Option<String>,
@@ -126,6 +129,7 @@ impl<S: Services> Runtime<S> {
             history: None,
             shelf: None,
             timer: None,
+            mic: None,
             layout: None,
             scroll_failure: None,
             awake_failure: None,
@@ -244,6 +248,7 @@ impl<S: Services> Runtime<S> {
                 Feature::Notch => s.island != defaults.island,
                 Feature::Shelf => self.shelf_path().exists(),
                 Feature::NotchTimer => self.timer_path().exists(),
+                Feature::MicMute => self.mic_path().exists(),
                 Feature::NotchLyrics => s.island.lyrics_online,
                 _ => false,
             })
@@ -358,6 +363,27 @@ impl<S: Services> Runtime<S> {
         true
     }
 
+    /// The mics are held muted.
+    pub fn mic_muting(&self) -> bool {
+        self.mic.as_ref().is_some_and(crate::mic::MicMute::muting)
+    }
+
+    /// A mic refused the last change.
+    pub fn mic_failed(&self) -> bool {
+        self.mic.as_ref().is_some_and(crate::mic::MicMute::failed)
+    }
+
+    /// Mute or unmute every mic; false when mic mute is not installed.
+    pub fn set_mic_muting(&mut self, muting: bool) -> bool {
+        match &self.mic {
+            Some(mic) => {
+                mic.set(muting);
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn timer(&self) -> Option<&zeta_timer::Timer> {
         self.timer.as_ref()
     }
@@ -431,6 +457,11 @@ impl<S: Services> Runtime<S> {
     pub fn handle_tray(&mut self, event: TrayEvent, tray: &mut Tray) {
         match event {
             TrayEvent::Hotkey(id) if id == CLEAN_CLIPBOARD_HOTKEY => self.clean_link(),
+            TrayEvent::Hotkey(id) if id == MIC_MUTE_HOTKEY => {
+                if let Some(mic) = &self.mic {
+                    mic.toggle();
+                }
+            }
             TrayEvent::Hotkey(id) => self.place_window(id),
             TrayEvent::Clipboard => self.record_clipboard(),
             TrayEvent::Tick => {
@@ -500,6 +531,10 @@ impl<S: Services> Runtime<S> {
         self.store.root().join("shelf.json")
     }
 
+    fn mic_path(&self) -> PathBuf {
+        self.store.root().join("mic.json")
+    }
+
     fn timer_path(&self) -> PathBuf {
         self.store.root().join("timer.json")
     }
@@ -563,6 +598,19 @@ impl<S: Services> Runtime<S> {
         ) {
             (true, false) => self.timer = Some(zeta_timer::Timer::load(&self.timer_path())),
             (false, true) => self.timer = None,
+            _ => {}
+        }
+        match (
+            self.settings.is_installed(Feature::MicMute),
+            self.mic.is_some(),
+        ) {
+            (true, false) => self.mic = Some(crate::mic::MicMute::start(self.mic_path())),
+            (false, true) => {
+                // Removing mic mute gives the mics back first.
+                if let Some(mic) = self.mic.take() {
+                    mic.set(false);
+                }
+            }
             _ => {}
         }
         self.layout = layout_service(&self.settings);

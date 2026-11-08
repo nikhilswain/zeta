@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 13] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 15] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -39,6 +39,8 @@ pub const IMPLEMENTED_FEATURES: [Feature; 13] = [
     Feature::NotchTimer,
     Feature::NotchLyrics,
     Feature::SoundOutputSwitcher,
+    Feature::Mixer,
+    Feature::MicMute,
 ];
 
 /// The whole persisted state.
@@ -446,7 +448,7 @@ mod tests {
             assert!(availability.is_installed(feature));
             assert!(settings.is_installed(feature));
         }
-        assert!(!availability.is_installed(Feature::Mixer));
+        assert!(!availability.is_installed(Feature::ColorPicker));
         assert_eq!(settings.schema_version, SCHEMA_VERSION);
         assert!(settings.keep_awake.include_display);
     }

@@ -29,6 +29,8 @@ macro_rules! elog {
 }
 mod island_host;
 mod lyrics;
+mod mic;
+mod mixer;
 mod runtime;
 #[allow(dead_code)]
 mod status;
@@ -118,7 +120,11 @@ fn run() -> i32 {
                             app.volume * 100.0,
                             if app.muted { " muted" } else { "" },
                             if app.active { "playing" } else { "idle" },
-                            if app.peak > 0.0 { format!(" peak {:.2}", app.peak) } else { String::new() }
+                            if app.peak > 0.0 {
+                                format!(" peak {:.2}", app.peak)
+                            } else {
+                                String::new()
+                            }
                         );
                     }
                     out!("{} app(s)", apps.len());
@@ -351,6 +357,7 @@ fn tray_smoke(millis: Option<&String>) -> i32 {
 
 /// Hotkey id for "clean the clipboard in place"; layout actions use 1..=14.
 const CLEAN_CLIPBOARD_HOTKEY: u32 = 15;
+const MIC_MUTE_HOTKEY: u32 = 16;
 
 /// Install the hook for a few seconds and print every wheel event it sees.
 /// This is the diagnostic for "does my input reach the hook at all".
@@ -1082,7 +1089,12 @@ fn hotkey_list() -> i32 {
         CLEAN_CLIPBOARD_HOTKEY,
         "Ctrl+Alt+L"
     );
-    out!("{} shortcut(s)", bindings::BINDINGS.len() + 1);
+    out!(
+        "{:<4} {:<24} mute or unmute every mic",
+        MIC_MUTE_HOTKEY,
+        "Ctrl+Alt+Shift+M"
+    );
+    out!("{} shortcut(s)", bindings::BINDINGS.len() + 2);
     0
 }
 
@@ -1221,6 +1233,16 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
     {
         elog!("hotkey Ctrl+Alt+L unavailable: {err}");
         unavailable.push(CLEAN_CLIPBOARD_HOTKEY);
+    }
+    if settings.is_installed(Feature::MicMute)
+        && let Err(err) = hotkeys.register(
+            MIC_MUTE_HOTKEY,
+            zeta_win::hotkeys::CTRL | zeta_win::hotkeys::ALT | zeta_win::hotkeys::SHIFT,
+            zeta_win::hotkeys::KEY_M,
+        )
+    {
+        elog!("hotkey Ctrl+Alt+Shift+M unavailable: {err}");
+        unavailable.push(MIC_MUTE_HOTKEY);
     }
     unavailable
 }

@@ -62,6 +62,18 @@ export struct LyricsData {
     current: int,
 }
 
+export struct ChannelData {
+    /// The app's key, handed back with each change; "" for the fixed ones.
+    key: string,
+    name: string,
+    /// 0..1; below 0 when it cannot be read.
+    level: float,
+    muted: bool,
+    /// How loud it is now, 0..1.
+    peak: float,
+    playing: bool,
+}
+
 export struct TimerData {
     /// 0 idle, 1 running, 2 paused, 3 finished.
     state: int,
@@ -650,6 +662,143 @@ component LyricsPane inherits Rectangle {
     }
 }
 
+/// One mixer channel: its name, a fader to drag or scroll, the level and
+/// a mute button. Holds its own value briefly so a drag does not jump back
+/// to an older reading.
+component Fader inherits Rectangle {
+    in property <ChannelData> channel;
+    in property <string> icon;
+    in property <string> muted-icon: "\u{E74F}";
+    /// The mute button shows red: the mic is held muted.
+    in property <bool> alarm;
+    callback changed(float);
+    callback mute();
+    width: 72px;
+    property <float> held: -1;
+    property <float> shown: root.held >= 0 ? root.held : root.channel.muted ? 0 : max(root.channel.level, 0);
+    property <bool> live: root.channel.level >= 0;
+    Text {
+        x: 2px;
+        y: 0;
+        width: parent.width - 4px;
+        height: 16px;
+        text: root.channel.name;
+        font-size: 11px;
+        color: root.channel.playing ? white : #ffffffa6;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    track := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 22px;
+        width: drag.has-hover || drag.pressed ? 10px : 8px;
+        height: 82px;
+        border-radius: 4px;
+        background: #ffffff1f;
+        animate width { duration: Motion.fast; }
+        Rectangle {
+            y: parent.height * (1 - root.shown);
+            width: parent.width;
+            height: parent.height - self.y;
+            border-radius: parent.border-radius;
+            background: root.live ? white : #ffffff40;
+        }
+    }
+    // How loud it is this moment, beside the fader.
+    Rectangle {
+        x: parent.width / 2 + 9px;
+        y: track.y;
+        width: 3px;
+        height: track.height;
+        border-radius: 1.5px;
+        background: #ffffff0d;
+        visible: root.channel.peak > 0.005;
+        Rectangle {
+            y: parent.height * (1 - min(root.channel.peak * root.shown, 1));
+            width: parent.width;
+            height: parent.height - self.y;
+            border-radius: parent.border-radius;
+            background: #30d158;
+            animate y, height { duration: 90ms; }
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: track.y + track.height * (1 - root.shown) - self.height / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: white;
+        visible: root.live;
+        opacity: drag.has-hover || drag.pressed ? 1 : 0;
+        animate opacity { duration: Motion.fast; }
+    }
+    drag := TouchArea {
+        x: 0;
+        y: track.y - 8px;
+        width: parent.width;
+        height: track.height + 16px;
+        enabled: root.live;
+        mouse-cursor: pointer;
+        property <float> aim: clamp(1 - (self.mouse-y - 8px) / track.height, 0, 1);
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.held = self.aim;
+                root.changed(self.aim);
+                settle.running = false;
+            }
+            if e.kind == PointerEventKind.up {
+                settle.running = true;
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.held = self.aim;
+                root.changed(self.aim);
+            }
+        }
+        scroll-event(e) => {
+            if e.delta-y == 0 {
+                return reject;
+            }
+            root.held = clamp(round(root.shown * 50 + (e.delta-y > 0 ? 1 : -1)) / 50, 0, 1);
+            root.changed(root.held);
+            settle.running = false;
+            settle.running = true;
+            accept
+        }
+    }
+    settle := Timer {
+        interval: 700ms;
+        running: false;
+        triggered => {
+            root.held = -1;
+            self.running = false;
+        }
+    }
+    Text {
+        x: 0;
+        y: 108px;
+        width: parent.width;
+        height: 14px;
+        text: !root.live ? "–" : root.channel.muted ? "Muted" : round(root.shown * 100) + "%";
+        font-size: 11px;
+        color: #ffffffb3;
+        horizontal-alignment: center;
+    }
+    Switch {
+        x: (parent.width - self.width) / 2;
+        y: 124px;
+        width: 26px;
+        height: 26px;
+        icon: root.channel.muted ? root.muted-icon : root.icon;
+        label: root.channel.muted ? "Unmute " + root.channel.name : "Mute " + root.channel.name;
+        on: root.channel.muted;
+        background: root.alarm ? #ff453a : self.on ? #ffffff2e : transparent;
+        clicked => { root.mute(); }
+    }
+}
+
 /// Three bars that dance while music plays.
 component Bars inherits Rectangle {
     in property <bool> moving;
@@ -697,6 +846,18 @@ export component Island inherits Window {
     in property <bool> tabs: true;
     /// The timer is installed.
     in property <bool> timer-on;
+    /// The mixer is installed.
+    in property <bool> mixer-on;
+    in property <ChannelData> mixer-output;
+    in property <ChannelData> mixer-mic;
+    in property <[ChannelData]> mixer-apps;
+    /// Every mic is held muted: the pill says so.
+    in property <bool> mic-muted;
+    /// A mic would not mute: the pill warns instead.
+    in property <bool> mic-failed;
+    /// A channel's new level: "" the output, "mic" the mic, else an app key.
+    callback mixer-level(string, float);
+    callback mixer-mute(string);
     in property <TimerData> timer;
 
     callback remove(int);
@@ -825,6 +986,42 @@ export component Island inherits Window {
         }
     }
 
+    // Mics held muted: a red mark on whatever the pill shows, or the pill's
+    // whole message when it shows nothing else.
+    if root.mic-muted && (root.timing || root.playing || root.count > 0): Icon {
+        x: root.pill-x + root.pill-w - (root.playing && !root.timing ? 46px : 24px);
+        y: root.pill-y;
+        width: 16px;
+        height: root.pill-h;
+        text: "\u{EC54}";
+        font-size: 12px;
+        color: root.mic-failed ? #ff9f0a : #ff453a;
+        vertical-alignment: center;
+        opacity: root.rest-opacity;
+    }
+    if root.mic-muted && !root.timing && !root.playing && root.count == 0: HorizontalLayout {
+        x: root.pill-x;
+        y: root.pill-y;
+        width: root.pill-w;
+        height: root.pill-h;
+        alignment: center;
+        spacing: 6px;
+        opacity: root.rest-opacity;
+        Icon {
+            text: "\u{EC54}";
+            font-size: 12px;
+            color: root.mic-failed ? #ff9f0a : #ff453a;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.mic-failed ? "Some mics on" : "Mic off";
+            font-size: 12px;
+            font-weight: 600;
+            color: white;
+            vertical-alignment: center;
+        }
+    }
+
     // The drop target that pinches off below the pill while dragging.
     Icon {
         x: root.width / 2 - 12px;
@@ -881,6 +1078,11 @@ export component Island inherits Window {
                 label: "Timer";
                 selected: root.tab == 3;
                 clicked => { root.tab = 3; }
+            }
+            if root.tabs && root.mixer-on: TabChip {
+                label: "Mixer";
+                selected: root.tab == 4;
+                clicked => { root.tab = 4; }
             }
             Rectangle { horizontal-stretch: 1; }
             if root.tab == 0 && root.count > 0: IslandButton {
@@ -1197,6 +1399,58 @@ export component Island inherits Window {
         }
 
         // Timer
+        if root.tab == 4 && root.mixer-on: Rectangle {
+            x: 20px;
+            y: 52px;
+            width: parent.width - 40px;
+            height: 152px;
+            Fader {
+                x: 0;
+                channel: root.mixer-output;
+                icon: "\u{E995}";
+                changed(level) => { root.mixer-level("", level); }
+                mute => { root.mixer-mute(""); }
+            }
+            Fader {
+                x: 76px;
+                channel: root.mixer-mic;
+                icon: "\u{E720}";
+                muted-icon: "\u{EC54}";
+                alarm: root.mic-muted;
+                changed(level) => { root.mixer-level("mic", level); }
+                mute => { root.mixer-mute("mic"); }
+            }
+            Rectangle {
+                x: 156px;
+                y: 4px;
+                width: 1px;
+                height: parent.height - 8px;
+                background: #ffffff26;
+            }
+            if root.mixer-apps.length == 0: Text {
+                x: 168px;
+                width: parent.width - 168px;
+                height: parent.height;
+                text: "No app is making sound";
+                font-size: 12px;
+                color: #ffffff80;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Flickable {
+                x: 164px;
+                width: parent.width - 164px;
+                height: parent.height;
+                content-width: max(self.width, root.mixer-apps.length * 76px);
+                for app[i] in root.mixer-apps: Fader {
+                    x: i * 76px;
+                    channel: app;
+                    icon: "\u{E995}";
+                    changed(level) => { root.mixer-level(app.key, level); }
+                    mute => { root.mixer-mute(app.key); }
+                }
+            }
+        }
         if root.tab == 3 && root.timer.state == 0: Rectangle {
             x: 20px;
             y: 52px;
