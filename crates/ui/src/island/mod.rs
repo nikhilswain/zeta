@@ -202,6 +202,30 @@ pub fn open_height(count: usize) -> f32 {
     if count == 0 { 104.0 } else { 152.0 }
 }
 
+pub(crate) fn card_data(card: &system::CardView) -> crate::CardData {
+    crate::CardData {
+        title: card.title.as_str().into(),
+        value: card.value.as_str().into(),
+        detail: card.detail.as_str().into(),
+        level: card.level.map_or(-1.0, |l| l.clamp(0.0, 1.0)),
+        alert: card.alert,
+        line: card.line.as_str().into(),
+        area: card.area.as_str().into(),
+        second_line: card.second_line.as_str().into(),
+        opens: card.opens.map_or(-1, system::Detail::index),
+    }
+}
+
+pub(crate) fn row_data(row: &system::RowView) -> crate::RowData {
+    crate::RowData {
+        name: row.name.as_str().into(),
+        value: row.value.as_str().into(),
+        detail: row.detail.as_str().into(),
+        level: row.level.map_or(-1.0, |l| l.clamp(0.0, 1.0)),
+        alert: row.alert,
+    }
+}
+
 /// The island window.
 pub struct IslandUi {
     window: crate::Island,
@@ -403,16 +427,7 @@ impl IslandUi {
     pub fn set_rows(&self, title: &str, rows: &[system::RowView]) {
         use slint::Model;
         self.window.set_detail_title(title.into());
-        let rows: Vec<crate::RowData> = rows
-            .iter()
-            .map(|row| crate::RowData {
-                name: row.name.as_str().into(),
-                value: row.value.as_str().into(),
-                detail: row.detail.as_str().into(),
-                level: row.level.map_or(-1.0, |l| l.clamp(0.0, 1.0)),
-                alert: row.alert,
-            })
-            .collect();
+        let rows: Vec<crate::RowData> = rows.iter().map(row_data).collect();
         if self.rows.row_count() == rows.len() {
             for (index, row) in rows.into_iter().enumerate() {
                 if self.rows.row_data(index).as_ref() != Some(&row) {
@@ -425,20 +440,7 @@ impl IslandUi {
     }
 
     pub fn set_cards(&self, cards: &[system::CardView]) {
-        let cards: Vec<crate::CardData> = cards
-            .iter()
-            .map(|card| crate::CardData {
-                title: card.title.as_str().into(),
-                value: card.value.as_str().into(),
-                detail: card.detail.as_str().into(),
-                level: card.level.map_or(-1.0, |l| l.clamp(0.0, 1.0)),
-                alert: card.alert,
-                line: card.line.as_str().into(),
-                area: card.area.as_str().into(),
-                second_line: card.second_line.as_str().into(),
-                opens: card.opens.map_or(-1, system::Detail::index),
-            })
-            .collect();
+        let cards: Vec<crate::CardData> = cards.iter().map(card_data).collect();
         use slint::Model;
         if self.cards.row_count() == cards.len() {
             for (row, card) in cards.into_iter().enumerate() {

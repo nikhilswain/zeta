@@ -33,7 +33,7 @@ use zeta_win::volume;
 
 use crate::lyrics::{Found, LyricsService};
 use crate::mixer::{Change, Mixer};
-use crate::monitor::Monitor;
+use crate::monitor;
 use zeta_lyrics::{Lyrics, Track};
 use zeta_ui::island::system::{self, BatteryInput, DriveInput, GpuInput, SystemInput};
 
@@ -82,8 +82,6 @@ struct Extras {
     lyrics_retry: Cell<bool>,
     /// Started the first time the mixer is installed.
     mixer: RefCell<Option<Mixer>>,
-    /// Reads while a system measure is installed.
-    monitor: RefCell<Option<Monitor>>,
 }
 
 pub struct IslandHost {
@@ -943,32 +941,16 @@ impl Inner {
     /// Keep the monitor running while a measure is installed; fill the
     /// System tab while it is open.
     fn show_system(&mut self) {
-        let wanted = {
-            let runtime = self.runtime.borrow();
-            let settings = runtime.settings();
-            [
-                Feature::MonitorCPU,
-                Feature::MonitorGPU,
-                Feature::MonitorMemory,
-                Feature::MonitorNetwork,
-                Feature::MonitorDisk,
-                Feature::MonitorPower,
-            ]
-            .map(|feature| settings.is_installed(feature))
-        };
-        let any = wanted.iter().any(|on| *on);
-        let mut slot = self.extras.monitor.borrow_mut();
-        if !any {
-            *slot = None;
-        }
+        let runtime = self.runtime.borrow();
+        let wanted = runtime.measures();
+        let monitor = runtime.monitor();
         let Some(top) = self.top.as_mut() else {
             return;
         };
-        top.ui.set_system_on(any);
-        if !any {
+        top.ui.set_system_on(monitor.is_some());
+        let Some(monitor) = monitor else {
             return;
-        }
-        let monitor = slot.get_or_insert_with(Monitor::start);
+        };
         if top.hidden || top.ui.tab() != Tab::System {
             return;
         }
@@ -983,70 +965,7 @@ impl Inner {
         }
         top.cards_shown = Some(key);
         let (reading, snapshot) = monitor.now();
-        let [cpu, gpu, memory, network, disk, power] = wanted;
-        let now = &snapshot.reading;
-        let input = SystemInput {
-            cpu: cpu.then(|| (now.cpu, snapshot.cpu.clone())),
-            gpu: (gpu && now.gpu.is_some()).then(|| (now.gpu.unwrap_or(0.0), snapshot.gpu.clone())),
-            memory: (memory && now.memory_total > 0)
-                .then(|| (now.memory_used, now.memory_total, snapshot.memory.clone())),
-            network: network.then(|| {
-                (
-                    now.down_per_s,
-                    now.up_per_s,
-                    snapshot.down.clone(),
-                    snapshot.up.clone(),
-                )
-            }),
-            disk: (disk && now.disk_total > 0).then(|| {
-                (
-                    now.disk_free,
-                    now.disk_total,
-                    now.disk_per_s,
-                    snapshot.disk.clone(),
-                )
-            }),
-            battery: if power {
-                now.battery.map(|b| BatteryInput {
-                    percent: b.percent,
-                    charging: b.charging,
-                    plugged: b.plugged,
-                    left_s: b.left_s,
-                    history: snapshot.battery.clone(),
-                })
-            } else {
-                None
-            },
-            cpu_temp: cpu.then_some(now.cpu_temp).flatten(),
-            gpus: if gpu {
-                now.gpus
-                    .iter()
-                    .map(|chip| GpuInput {
-                        name: chip.name.clone(),
-                        share: chip.share,
-                        temp: chip.temp,
-                        fan_rpm: chip.fan_rpm,
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            },
-            drives: if disk {
-                now.drives
-                    .iter()
-                    .map(|drive| DriveInput {
-                        root: drive.root.clone(),
-                        label: drive.label.clone(),
-                        free: drive.free,
-                        total: drive.total,
-                        system: drive.system,
-                        removable: drive.removable,
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            },
-        };
+        let input = monitor::input(&snapshot, wanted);
         if let Some(detail) = detail {
             let (title, rows) = system::rows(detail, &input);
             // The feature behind an open list was uninstalled.

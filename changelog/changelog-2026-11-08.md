@@ -24,6 +24,7 @@
 - 20:30 — Fixed (review): drives are read on a thread of their own, so a sleeping USB disk no longer freezes the other System readings, and an empty card reader never pops up a 'no disk in the drive' box.
 - 22:19 — Fixed: the mixer's green level meter no longer overshoots below its track while it moves; its top and height now follow one animated level.
 - 22:25 — Fixed: Settings > Monitor was empty. It now says where the readings show (the island's System tab) and has a switch for each: Processor, Graphics, Memory, Network, Disk, Battery.
+- 23:06 — Added: Settings > Monitor shows the readings live, the same cards as the island's System tab, plus every drive and every graphics chip, so they are there with the island turned off. The readings now run in Zeta itself rather than inside the island.
 
 ## Decided
 

@@ -95,6 +95,9 @@ pub struct Runtime<S: Services = RealServices> {
     timer: Option<zeta_timer::Timer>,
     /// Mic mute, while that feature is installed.
     mic: Option<crate::mic::MicMute>,
+    /// System readings, started when first asked for while a monitor
+    /// feature is installed; shared by the island and the Monitor page.
+    monitor: std::cell::RefCell<Option<crate::monitor::Monitor>>,
     layout: Option<LayoutService>,
     scroll_failure: Option<String>,
     awake_failure: Option<String>,
@@ -130,6 +133,7 @@ impl<S: Services> Runtime<S> {
             shelf: None,
             timer: None,
             mic: None,
+            monitor: Default::default(),
             layout: None,
             scroll_failure: None,
             awake_failure: None,
@@ -364,6 +368,26 @@ impl<S: Services> Runtime<S> {
     }
 
     /// The mics are held muted.
+    /// Which readings are installed, in [`crate::monitor::MEASURES`] order.
+    pub fn measures(&self) -> [bool; 6] {
+        crate::monitor::MEASURES.map(|feature| self.settings.is_installed(feature))
+    }
+
+    /// The readings while a monitor feature is installed: starts the reader
+    /// the first time and stops it once none is.
+    pub fn monitor(&self) -> Option<std::cell::Ref<'_, crate::monitor::Monitor>> {
+        let any = self.measures().iter().any(|on| *on);
+        {
+            let mut slot = self.monitor.borrow_mut();
+            if !any {
+                *slot = None;
+                return None;
+            }
+            slot.get_or_insert_with(crate::monitor::Monitor::start);
+        }
+        std::cell::Ref::filter_map(self.monitor.borrow(), Option::as_ref).ok()
+    }
+
     pub fn mic_muting(&self) -> bool {
         self.mic.as_ref().is_some_and(crate::mic::MicMute::muting)
     }

@@ -19,6 +19,7 @@ use crate::pages::keep_awake::{
     KeepAwakeChange, KeepAwakeView, battery_floor_at, battery_floor_options, duration_at,
     duration_options,
 };
+use crate::pages::monitor::MonitorView;
 use crate::pages::scrolling::{
     ScrollChange, ScrollSection, ScrollView, frames_value, modifier_at, modifier_options,
 };
@@ -633,6 +634,25 @@ impl SettingsUi {
         self.state.borrow_mut().scroll = view.clone();
     }
 
+    /// The Monitor page's readings; rows change in place so the page does
+    /// not redraw from scratch every refresh.
+    pub fn set_monitor(&self, view: &MonitorView) {
+        let gauges = self.window.global::<Gauges>();
+        gauges.set_reading(view.reading);
+        let cards = view.cards.iter().map(crate::island::card_data).collect();
+        let drives = view.drives.iter().map(crate::island::row_data).collect();
+        let chips = view.chips.iter().map(crate::island::row_data).collect();
+        if let Some(fresh) = in_place(gauges.get_cards(), cards) {
+            gauges.set_cards(fresh);
+        }
+        if let Some(fresh) = in_place(gauges.get_drives(), drives) {
+            gauges.set_drives(fresh);
+        }
+        if let Some(fresh) = in_place(gauges.get_chips(), chips) {
+            gauges.set_chips(fresh);
+        }
+    }
+
     pub fn set_island(&self, view: &IslandView) {
         let notch = self.window.global::<Notch>();
         notch.set_island_installed(view.island_installed);
@@ -920,6 +940,25 @@ fn crumb_keys(page: &Page) -> Vec<String> {
     }
 }
 
+/// Change `current` row by row when it is a list of the same length;
+/// otherwise the new model to set.
+fn in_place<T: Clone + PartialEq + 'static>(
+    current: ModelRc<T>,
+    items: Vec<T>,
+) -> Option<ModelRc<T>> {
+    if let Some(list) = current.as_any().downcast_ref::<VecModel<T>>()
+        && list.row_count() == items.len()
+    {
+        for (index, item) in items.into_iter().enumerate() {
+            if list.row_data(index).as_ref() != Some(&item) {
+                list.set_row_data(index, item);
+            }
+        }
+        return None;
+    }
+    Some(ModelRc::new(VecModel::from(items)))
+}
+
 /// The Monitor page's switches, one per reading, installed or not.
 fn measures(installed: &[Feature]) -> Vec<MeasureData> {
     [
@@ -1168,6 +1207,31 @@ mod tests {
         assert_eq!(measures[1], ("Graphics".into(), false));
         assert_eq!(measures[4], ("Disk".into(), true));
         assert!(ui.sidebar_labels().contains(&"Monitor".to_string()));
+
+        let card = |title: &str| crate::island::system::CardView {
+            kind: crate::island::system::Kind::Cpu,
+            title: title.into(),
+            value: "3%".into(),
+            detail: String::new(),
+            level: Some(0.03),
+            alert: false,
+            opens: None,
+            line: String::new(),
+            area: String::new(),
+            second_line: String::new(),
+        };
+        let mut view = MonitorView {
+            cards: vec![card("Processor"), card("Disk")],
+            ..MonitorView::default()
+        };
+        ui.set_monitor(&view);
+        let gauges = ui.window.global::<Gauges>();
+        let first = gauges.get_cards();
+        view.cards[1].value = "4%".into();
+        ui.set_monitor(&view);
+        // Same model, changed in place.
+        assert_eq!(gauges.get_cards(), first);
+        assert_eq!(gauges.get_cards().row_data(1).unwrap().value, "4%");
     }
 
     #[test]

@@ -4,6 +4,7 @@ pub mod clean_url;
 pub mod clipboard;
 pub mod island;
 pub mod keep_awake;
+pub mod monitor;
 pub mod scrolling;
 pub mod window_layout;
 

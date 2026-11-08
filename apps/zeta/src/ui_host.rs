@@ -11,6 +11,7 @@ use zeta_core::{Feature, IMPLEMENTED};
 use zeta_settings::Appearance;
 use zeta_ui::flyout::{self, FlyoutUi, Rect};
 use zeta_ui::home::{FeatureStatus, StatusSource, home_cards};
+use zeta_ui::island::system;
 use zeta_ui::nav::{Page, PageId};
 use zeta_ui::pages::clean_url::{
     CleanUrlChange, CleanUrlView, link_picker, rule_groups, strip_chosen,
@@ -18,6 +19,7 @@ use zeta_ui::pages::clean_url::{
 use zeta_ui::pages::clipboard::{ClipboardAction, Thumbnail, dib_thumbnail};
 use zeta_ui::pages::island::{IslandChange, IslandView};
 use zeta_ui::pages::keep_awake::{KeepAwakeChange, KeepAwakeView, remaining_text};
+use zeta_ui::pages::monitor::MonitorView;
 use zeta_ui::pages::scrolling::{
     ScrollChange, ScrollView, add_excluded, join_excluded, master_state, parse_excluded,
     scroll_sections,
@@ -560,10 +562,32 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_clean_url(&clean_url_view(runtime));
     ui.set_scroll(&scroll_view(runtime));
     ui.set_island(&island_view(runtime));
+    ui.set_monitor(&monitor_view(runtime));
     let images = runtime.clipboard_images_dir();
     ui.set_clipboard(runtime.history(), unix_now(), &|meta| {
         thumbnail(&images, meta.hash, &meta.file)
     });
+}
+
+fn monitor_view(runtime: &Runtime) -> MonitorView {
+    let wanted = runtime.measures();
+    let Some(monitor) = runtime.monitor() else {
+        return MonitorView::default();
+    };
+    let (reading, snapshot) = monitor.now();
+    if reading == 0 {
+        return MonitorView {
+            reading: true,
+            ..MonitorView::default()
+        };
+    }
+    let input = crate::monitor::input(&snapshot, wanted);
+    MonitorView {
+        reading: false,
+        cards: system::cards(&input),
+        drives: system::rows(system::Detail::Drives, &input).1,
+        chips: system::rows(system::Detail::Graphics, &input).1,
+    }
 }
 
 fn island_view(runtime: &Runtime) -> IslandView {
