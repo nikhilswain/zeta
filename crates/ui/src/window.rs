@@ -27,9 +27,10 @@ use crate::pages::window_layout::{
 };
 use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
-    Awake, CleanUrl, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features,
-    General, Home, HomeCardData, Motion, Nav, NavEntry, Notch, PickerParamData, ReleaseData,
-    RuleGroupData, RuleRowData, SearchRow, SettingsWindow, ShortcutData, Wheel, WindowLayout,
+    Awake, CleanUrl, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features, Gauges,
+    General, Home, HomeCardData, MeasureData, Motion, Nav, NavEntry, Notch, PickerParamData,
+    ReleaseData, RuleGroupData, RuleRowData, SearchRow, SettingsWindow, ShortcutData, Wheel,
+    WindowLayout,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -211,6 +212,9 @@ impl SettingsUi {
                 state.shown_installed = Some(installed.to_vec());
             }
             refresh_features(&self.window, &self.state.borrow());
+            self.window
+                .global::<Gauges>()
+                .set_measures(model(measures(installed)));
             self.window
                 .global::<Nav>()
                 .set_entries(model(sidebar_entries(installed)));
@@ -916,6 +920,57 @@ fn crumb_keys(page: &Page) -> Vec<String> {
     }
 }
 
+/// The Monitor page's switches, one per reading, installed or not.
+fn measures(installed: &[Feature]) -> Vec<MeasureData> {
+    [
+        (
+            Feature::MonitorCPU,
+            "\u{E950}",
+            "Processor",
+            "Use of all cores, and its temperature when Windows reports one",
+        ),
+        (
+            Feature::MonitorGPU,
+            "\u{E7F4}",
+            "Graphics",
+            "Use of each graphics chip, with its temperature and fan when the driver reports them",
+        ),
+        (
+            Feature::MonitorMemory,
+            "\u{EEA0}",
+            "Memory",
+            "How much memory is in use",
+        ),
+        (
+            Feature::MonitorNetwork,
+            "\u{E701}",
+            "Network",
+            "Download and upload speed",
+        ),
+        (
+            Feature::MonitorDisk,
+            "\u{EDA2}",
+            "Disk",
+            "Free space on every drive, and how fast the disks are read and written",
+        ),
+        (
+            Feature::MonitorPower,
+            "\u{E83F}",
+            "Battery",
+            "Charge, charging, and time left on battery",
+        ),
+    ]
+    .into_iter()
+    .map(|(feature, icon, title, blurb)| MeasureData {
+        id: feature.id().into(),
+        icon: icon.into(),
+        title: title.into(),
+        blurb: blurb.into(),
+        on: installed.contains(&feature),
+    })
+    .collect()
+}
+
 fn page_visible(page: &Page, installed: &[Feature]) -> bool {
     match page {
         Page::Home | Page::Features | Page::General => true,
@@ -1094,6 +1149,25 @@ mod tests {
             .map(|row| row.group.to_string())
             .collect();
         assert_eq!(groups, ["energyDisplay", "mouseKeyboard"]);
+    }
+
+    #[test]
+    fn the_monitor_page_switches_each_reading() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = SettingsUi::new().expect("window");
+        ui.set_installed(&[Feature::MonitorCPU, Feature::MonitorDisk]);
+        let measures: Vec<(String, bool)> = ui
+            .window
+            .global::<Gauges>()
+            .get_measures()
+            .iter()
+            .map(|m| (m.title.to_string(), m.on))
+            .collect();
+        assert_eq!(measures.len(), 6);
+        assert_eq!(measures[0], ("Processor".into(), true));
+        assert_eq!(measures[1], ("Graphics".into(), false));
+        assert_eq!(measures[4], ("Disk".into(), true));
+        assert!(ui.sidebar_labels().contains(&"Monitor".to_string()));
     }
 
     #[test]

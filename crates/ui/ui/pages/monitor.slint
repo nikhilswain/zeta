@@ -1,0 +1,38 @@
+// Monitor: which readings the island's System tab shows.
+
+import { SettingCard, CardGroup, OnOffSwitch, InfoBar } from "../controls.slint";
+import { Features } from "features.slint";
+
+export struct MeasureData {
+    id: string,
+    icon: string,
+    title: string,
+    blurb: string,
+    on: bool,
+}
+
+export global Gauges {
+    in property <[MeasureData]> measures;
+}
+
+export component MonitorPage inherits VerticalLayout {
+    spacing: 4px;
+
+    InfoBar {
+        message: "These show on the island: open it and pick System. Click the Disk card for every drive, or the Graphics card for each graphics chip.";
+    }
+    Rectangle { height: 8px; }
+
+    CardGroup {
+        for measure in Gauges.measures: SettingCard {
+            icon: measure.icon;
+            title: measure.title;
+            description: measure.blurb;
+            OnOffSwitch {
+                checked: measure.on;
+                label: measure.title;
+                toggled(on) => { Features.set-installed(measure.id, on); }
+            }
+        }
+    }
+}
