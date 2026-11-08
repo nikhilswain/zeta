@@ -220,6 +220,40 @@ pub fn virtual_data_object(name: &str, bytes: &[u8]) -> windows::core::Result<ID
     }
 }
 
+/// What a Chromium browser hands over for a picture inside a link: the
+/// link's shortcut file, its address and the page HTML, but no picture bytes.
+pub fn linked_picture_data_object(link: &str, src: &str) -> windows::core::Result<IDataObject> {
+    use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
+    let (name, shortcut) = zeta_shelf::keep::link_file(link, None);
+    let descriptor = crate::drop::group_descriptor(&[(&name, Some(shortcut.len() as u64))]);
+    let mut url: Vec<u8> = link.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    url.extend([0, 0]);
+    let fragment = format!(r#"<a href="{link}"><img src="{src}" alt=""></a>"#);
+    let header = "Version:0.9\r\nStartHTML:0000000000\r\nEndHTML:0000000000\r\nStartFragment:0000000000\r\nEndFragment:0000000000\r\n";
+    let before = "<html><body><!--StartFragment-->";
+    let after = "<!--EndFragment--></body></html>";
+    let start = header.len() + before.len();
+    let end = start + fragment.len();
+    let total = end + after.len();
+    let html = format!(
+        "Version:0.9\r\nStartHTML:{:010}\r\nEndHTML:{total:010}\r\nStartFragment:{start:010}\r\nEndFragment:{end:010}\r\n{before}{fragment}{after}",
+        header.len()
+    );
+    // SAFETY: format registration is a lookup; the data object is filled below.
+    unsafe {
+        let group = RegisterClipboardFormatW(windows::core::w!("FileGroupDescriptorW")) as u16;
+        let contents = RegisterClipboardFormatW(windows::core::w!("FileContents")) as u16;
+        let address = RegisterClipboardFormatW(windows::core::w!("UniformResourceLocatorW")) as u16;
+        let page = RegisterClipboardFormatW(windows::core::w!("HTML Format")) as u16;
+        let data: IDataObject = SHCreateDataObject(None, None, None::<&IDataObject>)?;
+        set_hglobal(&data, group, -1, &descriptor)?;
+        set_hglobal(&data, contents, 0, &shortcut)?;
+        set_hglobal(&data, address, -1, &url)?;
+        set_hglobal(&data, page, -1, html.as_bytes())?;
+        Ok(data)
+    }
+}
+
 /// Copy `bytes` into a global block and give it to `data` under one format.
 fn set_hglobal(
     data: &IDataObject,

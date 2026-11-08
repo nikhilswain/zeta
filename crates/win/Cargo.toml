@@ -7,6 +7,7 @@ rust-version.workspace = true
 description = "Thin, audited Win32 surface (tray, backdrops, execution state, hotkeys, windows)"
 
 [dependencies]
+zeta-shelf.workspace = true
 zeta-scroll.workspace = true
 zeta-layout.workspace = true
 windows-core = "0.58"

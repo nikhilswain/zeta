@@ -5910,6 +5910,7 @@ dependencies = [
  "windows-core 0.58.0",
  "zeta-layout",
  "zeta-scroll",
+ "zeta-shelf",
 ]
 
 [[package]]

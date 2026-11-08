@@ -5,6 +5,7 @@
 //! deletes them. Items whose file is gone are pruned.
 
 pub mod keep;
+pub mod picture;
 
 use std::fs;
 use std::io;

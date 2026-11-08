@@ -97,6 +97,8 @@ struct Inner {
     pruned: Option<Instant>,
     thumbs: HashMap<PathBuf, Option<Image>>,
     extras: Rc<Extras>,
+    /// Pictures fetched for drops, waiting to go on the shelf.
+    fetched: Fetched,
     /// Bumped whenever the links change, so each window catches up.
     links_gen: u64,
     /// What is playing, when it was sampled, its cover, and the watcher's
@@ -169,6 +171,7 @@ impl IslandHost {
             music_seen: 0,
             music_gen: 1,
             sought: None,
+            fetched: Fetched::default(),
             lyrics: None,
             lyrics_seen: None,
             lyrics_asked: None,
@@ -1133,6 +1136,21 @@ impl Inner {
     /// them opens to show them.
     fn take_drops(&mut self, t_ms: u64) {
         let now = unix_now();
+        let ready: Vec<(String, Vec<u8>)> = self
+            .fetched
+            .lock()
+            .map(|mut ready| ready.drain(..).collect())
+            .unwrap_or_default();
+        if !ready.is_empty() {
+            let kept_dir = kept_dir(&self.runtime.borrow());
+            let paths = keep_all(&kept_dir, ready);
+            self.runtime
+                .borrow_mut()
+                .shelf_edit(|shelf| shelf.add_paths(&paths, now) > 0);
+            if let Some(top) = self.top.as_mut() {
+                top.presence.open_now(t_ms);
+            }
+        }
         for surface in [self.top.as_mut(), self.popup.as_mut()]
             .into_iter()
             .flatten()
@@ -1144,7 +1162,7 @@ impl Inner {
             let kept_dir = kept_dir(&self.runtime.borrow());
             let paths: Vec<PathBuf> = drops
                 .into_iter()
-                .flat_map(|what| store(&kept_dir, what))
+                .flat_map(|what| store(&kept_dir, what, &self.fetched))
                 .collect();
             self.runtime
                 .borrow_mut()
@@ -1159,17 +1177,76 @@ fn kept_dir(runtime: &Runtime) -> PathBuf {
     runtime.data_root().join("shelf-drops")
 }
 
+/// Files made from fetched pictures, for the next beat to put on the shelf.
+type Fetched = std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>;
+
+const PICTURE_MAX: u32 = 50 << 20;
+const PICTURE_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// Paths for what was dropped: files as they are, everything else saved as a
-/// file in `dir` first.
-fn store(dir: &std::path::Path, what: Dropped) -> Vec<PathBuf> {
+/// file in `dir` first. A picture known only by its address is fetched in
+/// the background and lands in `fetched`.
+fn store(dir: &std::path::Path, what: Dropped, fetched: &Fetched) -> Vec<PathBuf> {
     use zeta_shelf::keep;
     let made: Vec<(String, Vec<u8>)> = match what {
         Dropped::Files(paths) => return paths,
         Dropped::Virtual(files) => files.into_iter().map(|f| (f.name, f.bytes)).collect(),
+        Dropped::WebPicture { src, link } => match inline_picture(&src) {
+            Some(file) => vec![file],
+            None => {
+                fetch_picture(src, link, fetched.clone());
+                return Vec::new();
+            }
+        },
         Dropped::Link(url) if keep::is_web_link(&url) => vec![keep::link_file(&url, None)],
         Dropped::Link(text) => vec![keep::text_file(&text)],
         Dropped::Text(text) => vec![keep::text_file(&text)],
     };
+    keep_all(dir, made)
+}
+
+/// A `data:` picture, read where it is.
+fn inline_picture(src: &str) -> Option<(String, Vec<u8>)> {
+    use zeta_shelf::picture;
+    let bytes = picture::data_url(src)?;
+    let extension = picture::sniff(&bytes)?;
+    Some((picture::file_name(src, extension), bytes))
+}
+
+/// Fetch a dragged picture from where the page showed it; keep the link
+/// instead when that fails or the reply is not a picture.
+fn fetch_picture(src: String, link: Option<String>, fetched: Fetched) {
+    use zeta_shelf::{keep, picture};
+    let work = move || {
+        zeta_win::web::init_thread();
+        let file = match zeta_win::web::get_bytes(&src, PICTURE_MAX, PICTURE_TIMEOUT) {
+            Ok(Some(bytes)) => {
+                picture::sniff(&bytes).map(|extension| (picture::file_name(&src, extension), bytes))
+            }
+            Ok(None) => None,
+            Err(err) => {
+                elog!("shelf: picture fetch failed: {err}");
+                None
+            }
+        };
+        let file = file.unwrap_or_else(|| {
+            let link = link.filter(|l| keep::is_web_link(l)).unwrap_or(src);
+            keep::link_file(&link, None)
+        });
+        if let Ok(mut ready) = fetched.lock() {
+            ready.push(file);
+        }
+    };
+    if let Err(err) = std::thread::Builder::new()
+        .name("zeta-picture".into())
+        .spawn(work)
+    {
+        elog!("shelf: cannot fetch the picture: {err}");
+    }
+}
+
+fn keep_all(dir: &std::path::Path, made: Vec<(String, Vec<u8>)>) -> Vec<PathBuf> {
+    use zeta_shelf::keep;
     made.into_iter()
         .filter_map(|(name, bytes)| match keep::keep(dir, &name, &bytes) {
             Ok(path) => Some(path),
@@ -1591,6 +1668,8 @@ fn smoke_drop(
             .and_then(|()| os::text_data_object(text))
             .and_then(|data| os::deliver_drop(hwnd, &data))
             .and_then(|()| os::virtual_data_object("cat.png", b"meow"))
+            .and_then(|data| os::deliver_drop(hwnd, &data))
+            .and_then(|()| os::linked_picture_data_object(SMOKE_LINK, SMOKE_PICTURE))
             .and_then(|data| os::deliver_drop(hwnd, &data));
         if let Err(err) = sent {
             elog!("island-smoke drop: {err}");
@@ -1604,11 +1683,17 @@ fn smoke_drop(
             name: "cat.png".into(),
             bytes: b"meow".to_vec(),
         }]),
+        Dropped::WebPicture {
+            src: SMOKE_PICTURE.into(),
+            link: Some(SMOKE_LINK.into()),
+        },
     ];
     let (dropped, failed) = (dropped.clone(), failed.clone());
     slint::Timer::single_shot(Duration::from_millis(300), move || {
         if *dropped.borrow() == want {
-            out!("island-smoke: files, text and a browser picture reached the drop target");
+            out!(
+                "island-smoke: files, text, a browser picture and a linked picture reached the drop target"
+            );
         } else {
             elog!("island-smoke drop: got {:?}", dropped.borrow());
             failed.set(true);
@@ -1616,6 +1701,9 @@ fn smoke_drop(
         let _ = slint::quit_event_loop();
     });
 }
+
+const SMOKE_LINK: &str = "https://example.com/gallery/42";
+const SMOKE_PICTURE: &str = "https://img.example.com/42/full.jpg";
 
 /// A picture, a text file and a PDF-named file for the sample shelf.
 fn smoke_samples(dir: &std::path::Path) -> std::io::Result<Vec<PathBuf>> {

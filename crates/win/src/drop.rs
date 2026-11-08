@@ -33,6 +33,12 @@ pub struct VirtualFile {
 pub enum Dropped {
     Files(Vec<PathBuf>),
     Virtual(Vec<VirtualFile>),
+    /// A picture the browser handed over only as a link: the picture's own
+    /// address, to fetch, and the link to keep if that fails.
+    WebPicture {
+        src: String,
+        link: Option<String>,
+    },
     Link(String),
     Text(String),
 }
@@ -227,6 +233,33 @@ fn contents_format() -> u16 {
     registered(w!("FileContents"))
 }
 
+fn html_format() -> u16 {
+    registered(w!("HTML Format"))
+}
+
+/// The dragged part of a "HTML Format" block, by the byte offsets its
+/// header gives; the whole text when they are missing or wrong.
+pub fn fragment(block: &str) -> &str {
+    let offset = |key: &str| -> Option<usize> {
+        let at = block.find(key)? + key.len();
+        let digits: String = block[at..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse().ok()
+    };
+    match (offset("StartFragment:"), offset("EndFragment:")) {
+        (Some(start), Some(end))
+            if start <= end
+                && block.is_char_boundary(start)
+                && block.is_char_boundary(end.min(block.len())) =>
+        {
+            &block[start..end.min(block.len())]
+        }
+        _ => block,
+    }
+}
+
 fn url_format() -> u16 {
     registered(w!("UniformResourceLocatorW"))
 }
@@ -243,17 +276,33 @@ fn offers_anything(data: &IDataObject) -> bool {
         .any(|id| offers(data, id))
 }
 
-/// What was dropped, in order of preference: real files, then virtual files,
-/// then a link, then text.
+/// What was dropped, in order of preference: real files, then virtual files
+/// (a picture's own bytes), then a picture known only by its address, then
+/// a link, then text.
 fn read(data: &IDataObject) -> Option<Dropped> {
     if let Some(files) = read_files(data).filter(|files| !files.is_empty()) {
         return Some(Dropped::Files(files));
     }
-    if let Some(files) = read_virtual(data).filter(|files| !files.is_empty()) {
+    let shortcut = |file: &VirtualFile| file.name.to_ascii_lowercase().ends_with(".url");
+    let files = read_virtual(data).unwrap_or_default();
+    // Only a link's shortcut: the browser had no picture bytes to give.
+    if !files.is_empty() && !files.iter().all(shortcut) {
         return Some(Dropped::Virtual(files));
     }
-    if let Some(url) = read_text(data, url_format()).filter(|url| !url.trim().is_empty()) {
-        return Some(Dropped::Link(url.trim().to_string()));
+    let link = read_text(data, url_format())
+        .map(|url| url.trim().to_string())
+        .filter(|url| !url.is_empty());
+    let picture = get_global(data, html_format())
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .and_then(|html| zeta_shelf::picture::image_src(fragment(&html)));
+    if let Some(src) = picture {
+        return Some(Dropped::WebPicture { src, link });
+    }
+    if !files.is_empty() {
+        return Some(Dropped::Virtual(files));
+    }
+    if let Some(url) = link {
+        return Some(Dropped::Link(url));
     }
     read_text(data, CF_UNICODETEXT.0)
         .filter(|text| !text.trim().is_empty())
@@ -394,6 +443,19 @@ fn read_contents(data: &IDataObject, id: u16, index: i32) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dragged_fragment_is_cut_out_of_the_html_block() {
+        let body = "<html><body><!--StartFragment--><img src=\"https://e.com/a.png\"><!--EndFragment--></body></html>";
+        let header_len =
+            "Version:0.9\r\nStartFragment:0000000000\r\nEndFragment:0000000000\r\n".len();
+        let start = header_len + body.find("<img").unwrap();
+        let end = header_len + body.find("<!--EndFragment").unwrap();
+        let block =
+            format!("Version:0.9\r\nStartFragment:{start:010}\r\nEndFragment:{end:010}\r\n{body}");
+        assert_eq!(fragment(&block), "<img src=\"https://e.com/a.png\">");
+        assert_eq!(fragment("<b>plain</b>"), "<b>plain</b>");
+    }
 
     #[test]
     fn a_browser_name_list_reads_back() {

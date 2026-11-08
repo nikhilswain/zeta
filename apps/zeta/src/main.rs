@@ -61,6 +61,7 @@ USAGE:
                                a PNG of each under <data>\\ui-smoke
     zeta --media-probe         print what is playing (title, app, art size)
     zeta --mixer-probe         list each app's volume on the default output
+    zeta --picture-probe URL   fetch a picture as a browser-picture drop would
     zeta --lyrics-probe TITLE ARTIST [ALBUM] [SECS]
                                look one song up on lrclib.net and print it
     zeta --rules             list the cleaning rules (built-in and yours)
@@ -109,6 +110,37 @@ fn run() -> i32 {
         Some("--ui-smoke") => ui_smoke(),
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
         Some("--lyrics-probe") => lyrics::probe(&args),
+        Some("--picture-probe") => {
+            zeta_win::web::init_thread();
+            let src = args.get(1).cloned().unwrap_or_default();
+            match zeta_win::web::get_bytes(&src, 50 << 20, std::time::Duration::from_secs(20)) {
+                Ok(Some(bytes)) => match zeta_shelf::picture::sniff(&bytes) {
+                    Some(extension) => {
+                        out!(
+                            "picture: {} ({} bytes)",
+                            zeta_shelf::picture::file_name(&src, extension),
+                            bytes.len()
+                        );
+                        0
+                    }
+                    None => {
+                        out!(
+                            "not a picture ({} bytes); the link would be kept",
+                            bytes.len()
+                        );
+                        1
+                    }
+                },
+                Ok(None) => {
+                    out!("not found; the link would be kept");
+                    1
+                }
+                Err(err) => {
+                    out!("fetch failed: {err}; the link would be kept");
+                    1
+                }
+            }
+        }
         Some("--mixer-probe") => {
             zeta_win::web::init_thread();
             match zeta_win::mixer::list() {

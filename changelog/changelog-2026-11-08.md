@@ -17,3 +17,8 @@
 - 18:25 — Changed: Lyrics and the Sound output switcher are now features of their own under Features, so each can be uninstalled; anyone who already has the Island keeps both.
 - 18:42 — Added: a Mixer tab in the island, with a fader for the output, the mic and every app making sound (drag or scroll it; the green bar shows how loud it is right now), each with its own mute. Added: Mic mute. Ctrl+Alt+Shift+M mutes every mic, including one plugged in later, and the island shows Mic off until you press it again. Install both from Features.
 - 18:54 — Fixed: mic mute never unmutes a mic you muted yourself, says so if any mic could not be muted, puts a remembered mute back the moment Zeta starts, and retries an unmute a mic refused. Mixer faders keep tracking a drag while levels update, rows stay in a steady order, and the output fader follows a headphone switch.
+- 19:28 — Fixed: a photo dragged from a web page now lands on the shelf as a picture. Browsers hand over only the link when the photo sits inside one (search results, galleries, X, Discord); Zeta now finds the photo's own address in the page and fetches it, keeping the link only if that fails. zeta --picture-probe URL tries one.
+
+## Decided
+
+- 19:28 — Kept the link when the dragged thing has words in it (a text link with an icon is still a link), and saved fetched bytes only when they really are a picture, so an error page never lands on the shelf as one.
