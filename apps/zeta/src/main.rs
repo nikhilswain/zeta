@@ -62,6 +62,7 @@ USAGE:
     zeta --media-probe         print what is playing (title, app, art size)
     zeta --mixer-probe         list each app's volume on the default output
     zeta --picture-probe URL   fetch a picture as a browser-picture drop would
+    zeta --stats-probe         print one reading of processor, memory, network...
     zeta --lyrics-probe TITLE ARTIST [ALBUM] [SECS]
                                look one song up on lrclib.net and print it
     zeta --rules             list the cleaning rules (built-in and yours)
@@ -110,6 +111,26 @@ fn run() -> i32 {
         Some("--ui-smoke") => ui_smoke(),
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
         Some("--lyrics-probe") => lyrics::probe(&args),
+        Some("--stats-probe") => {
+            let mut sampler = zeta_win::stats::Sampler::new();
+            let _ = sampler.read();
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            let r = sampler.read();
+            out!(
+                "cpu {:.0}%  gpu {:?}  memory {} of {} MB  down {} B/s  up {} B/s  disk {:?} B/s  free {} of {} GB  battery {:?}",
+                r.cpu * 100.0,
+                r.gpu.map(|g| (g * 100.0).round()),
+                r.memory_used >> 20,
+                r.memory_total >> 20,
+                r.down_per_s,
+                r.up_per_s,
+                r.disk_per_s,
+                r.disk_free / 1_000_000_000,
+                r.disk_total / 1_000_000_000,
+                r.battery
+            );
+            0
+        }
         Some("--picture-probe") => {
             zeta_win::web::init_thread();
             let src = args.get(1).cloned().unwrap_or_default();
