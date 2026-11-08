@@ -17,6 +17,7 @@ mod layout;
 pub mod media;
 mod monitors;
 pub mod scroll;
+pub mod sound;
 mod sys;
 mod tray;
 pub mod volume;

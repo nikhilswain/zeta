@@ -18,7 +18,10 @@ use zeta_ui::island::goo::{self, Goo, Pose};
 use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin};
 use zeta_ui::island::music::{self, Tab, panel_height};
 use zeta_ui::island::presence::{PopupLife, Presence};
-use zeta_ui::island::{IslandUi, LinkView, MediaButton, MusicView, tiles};
+use zeta_ui::island::{
+    IslandUi, LinkView, MediaButton, MusicView, TimerAction, TimerMode, TimerState, TimerView,
+    tiles,
+};
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::slint::{self, Image};
 use zeta_win::RECT;
@@ -110,6 +113,8 @@ struct Surface {
     links_gen: u64,
     music_gen: u64,
     music_at: Option<Instant>,
+    /// What the Timer tab last showed: None until the first push.
+    timer_shown: Option<Option<TimerView>>,
 }
 
 impl IslandHost {
@@ -234,6 +239,7 @@ impl Surface {
             links_gen: 0,
             music_gen: 0,
             music_at: None,
+            timer_shown: None,
             dirty: true,
         })
     }
@@ -355,6 +361,36 @@ impl Surface {
 
 /// Clicks and drags from the island's content.
 fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) {
+    let clock = runtime.clone();
+    ui.on_timer_action(move |action| {
+        let now = unix_ms();
+        clock.borrow_mut().timer_edit(|timer| {
+            match action {
+                TimerAction::Start => timer.start(now),
+                TimerAction::Pause => timer.pause(now),
+                TimerAction::Resume => timer.resume(now),
+                TimerAction::Reset => timer.reset(),
+                TimerAction::Next => timer.next(now),
+            }
+            true
+        });
+    });
+    let clock = runtime.clone();
+    ui.on_timer_mode(move |mode| {
+        clock.borrow_mut().timer_edit(|timer| {
+            timer.set_mode(match mode {
+                TimerMode::Timer => zeta_timer::Mode::Timer,
+                TimerMode::Focus => zeta_timer::Mode::Focus,
+                TimerMode::Stopwatch => zeta_timer::Mode::Stopwatch,
+            })
+        });
+    });
+    let clock = runtime.clone();
+    ui.on_timer_minutes(move |minutes| {
+        clock
+            .borrow_mut()
+            .timer_edit(|timer| timer.set_minutes(minutes));
+    });
     let links = extras.clone();
     ui.on_open_link(move |index| {
         let url = links.links.borrow().get(index).map(|link| link.url.clone());
@@ -566,6 +602,24 @@ impl Inner {
         self.thumbs
             .retain(|path, _| items.iter().any(|item| &item.path == path));
 
+        let now_ms = unix_ms();
+        let finished = self
+            .runtime
+            .borrow_mut()
+            .timer_edit(|timer| timer.finish_if_due(now_ms));
+        if finished {
+            zeta_win::sound::alarm();
+            if let Some(top) = self.top.as_ref() {
+                top.ui.set_tab(Tab::Timer);
+            }
+        }
+        let timer = self
+            .runtime
+            .borrow()
+            .timer()
+            .map(|timer| timer_view(timer, now_ms));
+        let timing = timer.as_ref().is_some_and(|t| t.state != TimerState::Idle);
+
         let probe = self.probed.is_none_or(|at| now.duration_since(at) >= PROBE);
         if probe {
             self.probed = Some(now);
@@ -611,6 +665,10 @@ impl Inner {
                     top.links_gen = self.links_gen;
                     top.ui.set_links(&links, links_ready);
                 }
+                if top.timer_shown.as_ref() != Some(&timer) {
+                    top.ui.set_timer(timer.as_ref());
+                    top.timer_shown = Some(timer.clone());
+                }
                 let due = top
                     .music_at
                     .is_none_or(|at| now.duration_since(at) >= MUSIC_TICK);
@@ -624,8 +682,11 @@ impl Inner {
                 }
                 let (x, y) = top.local(cursor);
                 let inside = top.goo.hit(x, y);
-                let height = panel_height(top.ui.tab(), items.len(), links.len());
-                let wide = !items.is_empty() || playing;
+                let height = match top.ui.tab() {
+                    Tab::Timer if timing => music::TIMER_RUNNING_HEIGHT,
+                    tab => panel_height(tab, items.len(), links.len()),
+                };
+                let wide = !items.is_empty() || playing || timing;
                 let pose = top
                     .presence
                     .update(t_ms, inside, top.file_over.get(), wide, height);
@@ -844,6 +905,38 @@ fn forget(dir: &std::path::Path, paths: &[PathBuf]) {
     }
 }
 
+/// The timer as the island shows it now.
+fn timer_view(timer: &zeta_timer::Timer, now_ms: i64) -> TimerView {
+    use zeta_timer::{Mode, Run};
+    TimerView {
+        state: match timer.run {
+            Run::Idle => TimerState::Idle,
+            Run::Running { .. } => TimerState::Running,
+            Run::Paused { .. } => TimerState::Paused,
+            Run::Finished => TimerState::Finished,
+        },
+        mode: match timer.mode {
+            Mode::Timer => TimerMode::Timer,
+            Mode::Focus => TimerMode::Focus,
+            Mode::Stopwatch => TimerMode::Stopwatch,
+        },
+        minutes: timer.minutes,
+        label: timer.label(),
+        clock: timer.clock(now_ms),
+        // A thousandth is finer than the bar can show, and keeps the view
+        // from changing (and being pushed again) on every beat.
+        progress: (timer.progress(now_ms) * 1000.0).round() / 1000.0,
+        next_label: timer.next_label().into(),
+    }
+}
+
+/// Wall-clock milliseconds, what the timer runs on.
+fn unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
 fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -929,6 +1022,21 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             },
             false,
         ),
+        (
+            "timer",
+            Pose::Open {
+                height: panel_height(Tab::Timer, 0, 0),
+            },
+            false,
+        ),
+        (
+            "timer-running",
+            Pose::Open {
+                height: music::TIMER_RUNNING_HEIGHT,
+            },
+            false,
+        ),
+        ("rest-timer", Pose::Rest { wide: true }, false),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -1023,8 +1131,26 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         ],
         true,
     );
+    let mut timer = TimerView {
+        state: TimerState::Idle,
+        mode: TimerMode::Timer,
+        minutes: 25,
+        label: "Timer".into(),
+        clock: "25:00".into(),
+        progress: 0.0,
+        next_label: "Done".into(),
+    };
+    if name != "timer" {
+        timer.state = TimerState::Running;
+        timer.mode = TimerMode::Focus;
+        timer.label = "Focus 2 of 4".into();
+        timer.clock = "18:42".into();
+        timer.progress = 0.25;
+    }
+    ui.set_timer(name.contains("timer").then_some(&timer));
     match name {
         "links" => ui.set_tab(Tab::Links),
+        "timer" | "timer-running" => ui.set_tab(Tab::Timer),
         "music" | "rest-playing" => {
             ui.set_tab(Tab::Music);
             ui.set_music(Some(&music));

@@ -7,6 +7,7 @@ pub enum Tab {
     Shelf,
     Links,
     Music,
+    Timer,
 }
 
 impl Tab {
@@ -15,6 +16,7 @@ impl Tab {
             Tab::Shelf => 0,
             Tab::Links => 1,
             Tab::Music => 2,
+            Tab::Timer => 3,
         }
     }
 
@@ -22,6 +24,7 @@ impl Tab {
         match index {
             1 => Tab::Links,
             2 => Tab::Music,
+            3 => Tab::Timer,
             _ => Tab::Shelf,
         }
     }
@@ -35,8 +38,12 @@ pub fn panel_height(tab: Tab, shelf: usize, links: usize) -> f32 {
         Tab::Links if links == 0 => 104.0,
         Tab::Links => 46.0 + links.min(ROWS_SHOWN) as f32 * 34.0 + 12.0,
         Tab::Music => 196.0,
+        Tab::Timer => 186.0,
     }
 }
+
+/// The Timer tab while a timer runs: no mode chips or ruler, so shorter.
+pub const TIMER_RUNNING_HEIGHT: f32 = 154.0;
 
 /// "3:07", or "1:02:09" past an hour.
 pub fn clock(ms: u64) -> String {
@@ -88,7 +95,8 @@ mod tests {
         );
         assert!(panel_height(Tab::Links, 0, 40) <= 220.0);
         assert_eq!(panel_height(Tab::Music, 0, 0), 196.0);
-        for tab in [Tab::Shelf, Tab::Links, Tab::Music] {
+        assert_eq!(panel_height(Tab::Timer, 0, 0), 186.0);
+        for tab in [Tab::Shelf, Tab::Links, Tab::Music, Tab::Timer] {
             assert_eq!(Tab::from_index(tab.index()), tab);
         }
         assert_eq!(Tab::from_index(7), Tab::Shelf);

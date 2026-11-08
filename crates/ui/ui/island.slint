@@ -42,6 +42,21 @@ export struct MusicData {
     has-art: bool,
 }
 
+export struct TimerData {
+    /// 0 idle, 1 running, 2 paused, 3 finished.
+    state: int,
+    /// 0 timer, 1 focus, 2 stopwatch.
+    mode: int,
+    minutes: int,
+    /// "Focus 2 of 4", "Timer", ...
+    label: string,
+    clock: string,
+    /// 0..1 through a countdown, or -1 for a stopwatch.
+    progress: float,
+    /// The button that moves on from a finished phase.
+    next-label: string,
+}
+
 component IslandButton inherits Rectangle {
     in property <string> icon;
     in property <string> label;
@@ -455,6 +470,72 @@ component Timeline inherits Rectangle {
     }
 }
 
+/// Minutes on a ruler: drag it sideways or scroll over it.
+component Ruler inherits Rectangle {
+    in property <int> minutes;
+    callback changed(int);
+    height: 40px;
+    clip: true;
+    property <length> step: 8px;
+    property <int> from;
+    out property <int> shown: touch.pressed
+        ? clamp(root.from + round((touch.pressed-x - touch.mouse-x) / root.step), 1, 180)
+        : root.minutes;
+    for i in 81: Rectangle {
+        property <int> m: root.shown - 40 + i;
+        visible: self.m >= 1 && self.m <= 180;
+        x: root.width / 2 + (i - 40) * root.step - 1px;
+        y: 4px;
+        width: 2px;
+        height: mod(self.m, 5) == 0 ? 14px : 8px;
+        border-radius: 1px;
+        background: mod(self.m, 15) == 0 ? #ffffffcc : #ffffff59;
+        if mod(root.shown - 40 + i, 15) == 0: Text {
+            x: (parent.width - 30px) / 2;
+            y: 18px;
+            width: 30px;
+            text: root.shown - 40 + i;
+            font-size: 10px;
+            color: #ffffff8c;
+            horizontal-alignment: center;
+        }
+    }
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 0;
+        width: 3px;
+        height: 22px;
+        border-radius: 1.5px;
+        background: #ff9f0a;
+    }
+    touch := TouchArea {
+        mouse-cursor: ew-resize;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.from = root.minutes;
+            }
+        }
+        moved => {
+            if self.pressed && root.shown != root.minutes {
+                root.changed(root.shown);
+            }
+        }
+        scroll-event(e) => {
+            if e.delta-y > 0 || e.delta-x < 0 {
+                root.changed(min(180, root.minutes + 1));
+            } else if e.delta-y < 0 || e.delta-x > 0 {
+                root.changed(max(1, root.minutes - 1));
+            }
+            accept
+        }
+    }
+    accessible-role: slider;
+    accessible-label: "Minutes";
+    accessible-value: root.minutes;
+    accessible-value-minimum: 1;
+    accessible-value-maximum: 180;
+}
+
 /// Three bars that dance while music plays.
 component Bars inherits Rectangle {
     in property <bool> moving;
@@ -500,6 +581,9 @@ export component Island inherits Window {
     in property <MusicData> music;
     /// Off for the shaken-open shelf, which is only for dropping.
     in property <bool> tabs: true;
+    /// The timer is installed.
+    in property <bool> timer-on;
+    in property <TimerData> timer;
 
     callback remove(int);
     callback clear();
@@ -515,10 +599,17 @@ export component Island inherits Window {
     callback volume(float);
     /// Wheel notches over the volume, up positive.
     callback volume-wheel(int);
+    /// 0 start, 1 pause, 2 resume, 3 reset, 4 move on from a finished phase.
+    callback timer-action(int);
+    /// 0 timer, 1 focus, 2 stopwatch.
+    callback timer-mode(int);
+    callback timer-minutes(int);
     /// 0..1 through the track.
     callback seek(float);
 
     property <bool> playing: root.music-on && root.music.playing;
+    /// A timer runs, waits paused or has finished: it takes the resting pill.
+    property <bool> timing: root.timer-on && root.timer.state > 0;
 
     Image {
         x: 0;
@@ -530,7 +621,29 @@ export component Island inherits Window {
 
     // Resting pill: what is playing, or how many items wait on the shelf.
     property <float> rest-opacity: max(0, 1 - root.content * 3 - root.drop-r / 10px);
-    if root.playing: Rectangle {
+    if root.timing: HorizontalLayout {
+        x: root.pill-x;
+        y: root.pill-y;
+        width: root.pill-w;
+        height: root.pill-h;
+        alignment: center;
+        spacing: 6px;
+        opacity: root.rest-opacity;
+        Icon {
+            text: root.timer.state == 3 ? "\u{EA8F}" : root.timer.state == 2 ? "\u{E769}" : "\u{E916}";
+            font-size: 12px;
+            color: root.timer.state == 3 ? #ff9f0a : white;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.timer.state == 3 ? "Time's up" : root.timer.clock;
+            font-size: 12px;
+            font-weight: 600;
+            color: root.timer.state == 2 ? #ffffff99 : white;
+            vertical-alignment: center;
+        }
+    }
+    if root.playing && !root.timing: Rectangle {
         x: root.pill-x;
         y: root.pill-y;
         width: root.pill-w;
@@ -557,7 +670,7 @@ export component Island inherits Window {
             moving: root.playing && root.rest-opacity > 0;
         }
     }
-    if !root.playing && root.count > 0: HorizontalLayout {
+    if !root.playing && !root.timing && root.count > 0: HorizontalLayout {
         x: root.pill-x;
         y: root.pill-y;
         width: root.pill-w;
@@ -631,6 +744,11 @@ export component Island inherits Window {
                 label: "Music";
                 selected: root.tab == 2;
                 clicked => { root.tab = 2; }
+            }
+            if root.tabs && root.timer-on: TabChip {
+                label: "Timer";
+                selected: root.tab == 3;
+                clicked => { root.tab = 3; }
             }
             Rectangle { horizontal-stretch: 1; }
             if root.tab == 0 && root.count > 0: IslandButton {
@@ -846,6 +964,142 @@ export component Island inherits Window {
                 changed(level) => { root.volume(level); }
                 mute => { root.media(5); }
                 wheel(notches) => { root.volume-wheel(notches); }
+            }
+        }
+
+        // Timer
+        if root.tab == 3 && root.timer.state == 0: Rectangle {
+            x: 20px;
+            y: 52px;
+            width: parent.width - 40px;
+            height: 120px;
+            HorizontalLayout {
+                x: 0;
+                y: 0;
+                height: 26px;
+                spacing: 4px;
+                alignment: start;
+                TabChip {
+                    width: 60px;
+                    label: "Timer";
+                    selected: root.timer.mode == 0;
+                    clicked => { root.timer-mode(0); }
+                }
+                TabChip {
+                    width: 60px;
+                    label: "Focus";
+                    selected: root.timer.mode == 1;
+                    clicked => { root.timer-mode(1); }
+                }
+                TabChip {
+                    width: 80px;
+                    label: "Stopwatch";
+                    selected: root.timer.mode == 2;
+                    clicked => { root.timer-mode(2); }
+                }
+            }
+            Text {
+                x: 0;
+                y: 34px;
+                text: root.timer.mode == 0 ? (ruler.shown + " min") : root.timer.clock;
+                font-size: 30px;
+                font-weight: 600;
+                color: white;
+            }
+            Text {
+                x: 140px;
+                y: 48px;
+                width: parent.width - 140px - 60px;
+                text: root.timer.mode == 1 ? "Focus, then a 5 min break; every 4th break is 15 min"
+                    : root.timer.mode == 2 ? "Counts up until you stop it" : "";
+                font-size: 12px;
+                color: #ffffff8c;
+                overflow: elide;
+            }
+            RoundButton {
+                x: parent.width - self.width;
+                y: 32px;
+                size: 44px;
+                icon: "\u{E768}";
+                label: "Start";
+                clicked => { root.timer-action(0); }
+            }
+            ruler := Ruler {
+                x: 0;
+                y: 80px;
+                width: parent.width;
+                visible: root.timer.mode == 0;
+                minutes: root.timer.minutes;
+                changed(minutes) => { root.timer-minutes(minutes); }
+            }
+        }
+        if root.tab == 3 && root.timer.state > 0: Rectangle {
+            x: 20px;
+            y: 52px;
+            width: parent.width - 40px;
+            height: 120px;
+            Text {
+                x: 0;
+                y: 2px;
+                text: root.timer.state == 3 ? "Time's up · " + root.timer.label
+                    : root.timer.state == 2 ? root.timer.label + " · Paused" : root.timer.label;
+                font-size: 12px;
+                color: root.timer.state == 3 ? #ff9f0a : #ffffff99;
+            }
+            Text {
+                x: 0;
+                y: 20px;
+                text: root.timer.clock;
+                font-size: 40px;
+                font-weight: 600;
+                color: root.timer.state == 2 ? #ffffffb3 : white;
+            }
+            HorizontalLayout {
+                x: parent.width - 200px;
+                y: 22px;
+                width: 200px;
+                height: 44px;
+                alignment: end;
+                spacing: 6px;
+                if root.timer.state == 3: IslandButton {
+                    y: 9px;
+                    icon: root.timer.next-label == "Done" ? "\u{E73E}" : "\u{E768}";
+                    label: root.timer.next-label;
+                    clicked => { root.timer-action(4); }
+                }
+                if root.timer.state == 1: RoundButton {
+                    size: 44px;
+                    icon: "\u{E769}";
+                    label: "Pause";
+                    clicked => { root.timer-action(1); }
+                }
+                if root.timer.state == 2: RoundButton {
+                    size: 44px;
+                    icon: "\u{E768}";
+                    label: "Resume";
+                    clicked => { root.timer-action(2); }
+                }
+                RoundButton {
+                    y: 6px;
+                    icon: "\u{E711}";
+                    label: "Stop";
+                    clicked => { root.timer-action(3); }
+                }
+            }
+            if root.timer.progress >= 0: Rectangle {
+                x: 0;
+                y: 84px;
+                width: parent.width;
+                height: 4px;
+                border-radius: 2px;
+                background: #ffffff26;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.timer.progress, 0, 1);
+                    height: parent.height;
+                    border-radius: 2px;
+                    background: root.timer.state == 3 ? #ff9f0a : white;
+                }
             }
         }
     }

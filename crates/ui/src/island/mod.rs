@@ -106,6 +106,44 @@ pub enum MediaButton {
     NextApp,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimerState {
+    Idle,
+    Running,
+    Paused,
+    Finished,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimerMode {
+    Timer,
+    Focus,
+    Stopwatch,
+}
+
+/// The timer, as the Timer tab and the resting pill show it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimerView {
+    pub state: TimerState,
+    pub mode: TimerMode,
+    pub minutes: u32,
+    pub label: String,
+    pub clock: String,
+    /// 0..1 through a countdown, or -1 for a stopwatch.
+    pub progress: f32,
+    pub next_label: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimerAction {
+    Start,
+    Pause,
+    Resume,
+    Reset,
+    /// Move on from a finished phase.
+    Next,
+}
+
 /// Logical height of the open panel.
 pub fn open_height(count: usize) -> f32 {
     if count == 0 { 104.0 } else { 152.0 }
@@ -227,6 +265,63 @@ impl IslandUi {
             art: m.art.clone().unwrap_or_default(),
         });
         self.window.set_music_on(true);
+    }
+
+    /// `None` when the timer is not installed.
+    pub fn set_timer(&self, timer: Option<&TimerView>) {
+        let Some(t) = timer else {
+            self.window.set_timer_on(false);
+            if self.tab() == music::Tab::Timer {
+                self.set_tab(music::Tab::Shelf);
+            }
+            return;
+        };
+        self.window.set_timer(crate::TimerData {
+            state: match t.state {
+                TimerState::Idle => 0,
+                TimerState::Running => 1,
+                TimerState::Paused => 2,
+                TimerState::Finished => 3,
+            },
+            mode: match t.mode {
+                TimerMode::Timer => 0,
+                TimerMode::Focus => 1,
+                TimerMode::Stopwatch => 2,
+            },
+            minutes: i32::try_from(t.minutes).unwrap_or(i32::MAX),
+            label: t.label.as_str().into(),
+            clock: t.clock.as_str().into(),
+            progress: t.progress,
+            next_label: t.next_label.as_str().into(),
+        });
+        self.window.set_timer_on(true);
+    }
+
+    pub fn on_timer_action(&self, f: impl Fn(TimerAction) + 'static) {
+        self.window.on_timer_action(move |action| {
+            f(match action {
+                0 => TimerAction::Start,
+                1 => TimerAction::Pause,
+                2 => TimerAction::Resume,
+                4 => TimerAction::Next,
+                _ => TimerAction::Reset,
+            })
+        });
+    }
+
+    pub fn on_timer_mode(&self, f: impl Fn(TimerMode) + 'static) {
+        self.window.on_timer_mode(move |mode| {
+            f(match mode {
+                1 => TimerMode::Focus,
+                2 => TimerMode::Stopwatch,
+                _ => TimerMode::Timer,
+            })
+        });
+    }
+
+    pub fn on_timer_minutes(&self, f: impl Fn(u32) + 'static) {
+        self.window
+            .on_timer_minutes(move |minutes| f(u32::try_from(minutes).unwrap_or(1)));
     }
 
     /// The shaken-open shelf is only for dropping: no Links or Music tabs.
@@ -532,6 +627,68 @@ mod tests {
         assert_eq!(pressed.get(), Some(MediaButton::NextApp));
         ui.set_music(None);
         assert!(!component.get_music_on());
+    }
+
+    fn idle_timer() -> TimerView {
+        TimerView {
+            state: TimerState::Idle,
+            mode: TimerMode::Timer,
+            minutes: 10,
+            label: "Timer".into(),
+            clock: "10:00".into(),
+            progress: 0.0,
+            next_label: "Done".into(),
+        }
+    }
+
+    #[test]
+    fn the_timer_tab_shows_only_when_installed_and_starts() {
+        let ui = open_panel_at(music::panel_height(music::Tab::Timer, 0, 0));
+        // Without the timer there is no fourth chip at x = 264..328.
+        click(&ui, 296.0, 33.0);
+        assert_eq!(ui.tab(), music::Tab::Shelf);
+        ui.set_timer(Some(&idle_timer()));
+        click(&ui, 296.0, 33.0);
+        assert_eq!(ui.tab(), music::Tab::Timer);
+        let did = Rc::new(Cell::new(None));
+        let seen = did.clone();
+        ui.on_timer_action(move |action| seen.set(Some(action)));
+        let mode = Rc::new(Cell::new(None));
+        let seen = mode.clone();
+        ui.on_timer_mode(move |m| seen.set(Some(m)));
+        // Start is the round button at the card's right: x 496..540, y 90..134.
+        click(&ui, 518.0, 112.0);
+        assert_eq!(did.get(), Some(TimerAction::Start));
+        // Mode chips from x = 60: Timer, Focus (124..184), Stopwatch.
+        click(&ui, 154.0, 71.0);
+        assert_eq!(mode.get(), Some(TimerMode::Focus));
+        ui.set_timer(None);
+        assert_eq!(
+            ui.tab(),
+            music::Tab::Shelf,
+            "an uninstalled timer leaves its tab"
+        );
+    }
+
+    #[test]
+    fn scrolling_the_ruler_changes_the_minutes() {
+        use slint::platform::WindowEvent;
+        let ui = open_panel_at(music::panel_height(music::Tab::Timer, 0, 0));
+        ui.set_timer(Some(&idle_timer()));
+        ui.set_tab(music::Tab::Timer);
+        let minutes = Rc::new(Cell::new(0));
+        let seen = minutes.clone();
+        ui.on_timer_minutes(move |m| seen.set(m));
+        // The ruler spans the card at y = 138..178.
+        let position = slint::LogicalPosition::new(300.0, 158.0);
+        let window = ui.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerScrolled {
+            position,
+            delta_x: 0.0,
+            delta_y: 40.0,
+        });
+        assert_eq!(minutes.get(), 11);
     }
 
     #[test]
