@@ -73,6 +73,7 @@ pub struct MusicView {
     pub playing: bool,
     pub can_previous: bool,
     pub can_next: bool,
+    pub can_seek: bool,
     pub position_ms: u64,
     pub duration_ms: u64,
     pub art: Option<Image>,
@@ -190,6 +191,8 @@ impl IslandUi {
             progress: music::progress(m.position_ms, m.duration_ms),
             elapsed: music::clock(m.position_ms).into(),
             total: music::clock(m.duration_ms).into(),
+            length_s: i32::try_from(m.duration_ms / 1000).unwrap_or(i32::MAX),
+            can_seek: m.can_seek,
             has_art: m.art.is_some(),
             art: m.art.clone().unwrap_or_default(),
         });
@@ -227,6 +230,12 @@ impl IslandUi {
                 _ => MediaButton::PlayPause,
             })
         });
+    }
+
+    /// How far into the track to jump, 0..1.
+    pub fn on_seek(&self, f: impl Fn(f32) + 'static) {
+        self.window
+            .on_seek(move |fraction| f(fraction.clamp(0.0, 1.0)));
     }
 
     #[cfg(test)]
@@ -426,6 +435,7 @@ mod tests {
             playing: true,
             can_previous: true,
             can_next: true,
+            can_seek: true,
             position_ms: 30_000,
             duration_ms: 120_000,
             art: None,
@@ -438,10 +448,16 @@ mod tests {
         let seen = pressed.clone();
         ui.on_media(move |button| seen.set(Some(button)));
         ui.set_tab(music::Tab::Music);
-        click(&ui, 484.0, 76.0);
+        click(&ui, 484.0, 90.0);
         assert_eq!(pressed.get(), Some(MediaButton::PlayPause));
-        click(&ui, 524.0, 76.0);
+        click(&ui, 524.0, 90.0);
         assert_eq!(pressed.get(), Some(MediaButton::Next));
+        let sought = Rc::new(Cell::new(-1.0));
+        let seen = sought.clone();
+        ui.on_seek(move |fraction| seen.set(fraction));
+        // The bar runs from x = 104, 392 wide, at y = 142.
+        click(&ui, 300.0, 142.0);
+        assert!((sought.get() - 0.5).abs() < 0.01, "got {}", sought.get());
         ui.set_music(None);
         assert!(!component.get_music_on());
     }

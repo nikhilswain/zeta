@@ -44,6 +44,9 @@ const THUMB_LIMIT: u64 = 20 * 1024 * 1024;
 const LINKS: usize = 20;
 /// How often the Music tab's clock moves on.
 const MUSIC_TICK: Duration = Duration::from_millis(500);
+/// After a jump, the timeline trusts where it was sent this long, while the
+/// app catches up with its own report.
+const SEEK_HOLD: Duration = Duration::from_millis(2000);
 
 /// What the windows' buttons reach besides the shelf: the media watcher and
 /// the links on show.
@@ -51,6 +54,8 @@ const MUSIC_TICK: Duration = Duration::from_millis(500);
 struct Extras {
     media: RefCell<Option<Media>>,
     links: RefCell<Vec<zeta_clipboard::links::Link>>,
+    /// A jump along the timeline, 0..1, waiting for the next beat.
+    seek: Cell<Option<f32>>,
 }
 
 pub struct IslandHost {
@@ -76,6 +81,8 @@ struct Inner {
     art: Option<Image>,
     music_seen: u64,
     music_gen: u64,
+    /// Where the last jump went, and when.
+    sought: Option<(u64, Instant)>,
 }
 
 struct Surface {
@@ -120,6 +127,7 @@ impl IslandHost {
             art: None,
             music_seen: 0,
             music_gen: 1,
+            sought: None,
         }));
         let timer = Rc::new(slint::Timer::default());
         let host = Self { inner, timer };
@@ -363,6 +371,8 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
             elog!("copy link: {err}");
         }
     });
+    let seeker = extras.clone();
+    ui.on_seek(move |fraction| seeker.seek.set(Some(fraction)));
     let media = extras.clone();
     ui.on_media(move |button| {
         if let Some(media) = media.media.borrow().as_ref() {
@@ -525,6 +535,7 @@ impl Inner {
             )
         };
         self.watch_music();
+        self.take_seek(now);
         self.thumbs
             .retain(|path, _| items.iter().any(|item| &item.path == path));
 
@@ -675,13 +686,39 @@ impl Inner {
                 ))
             });
         }
+        let same_track = match (&self.music, &now) {
+            (Some((old, _)), Some(new)) => old.title == new.title && old.app == new.app,
+            _ => false,
+        };
+        if !same_track {
+            self.sought = None;
+        }
         self.music = now.map(|n| (n, Instant::now()));
+    }
+
+    fn take_seek(&mut self, now: Instant) {
+        let Some(fraction) = self.extras.seek.take() else {
+            return;
+        };
+        let Some((playing, _)) = self.music.as_ref() else {
+            return;
+        };
+        let ms = (f64::from(fraction) * playing.duration_ms as f64) as u64;
+        if let Some(media) = self.extras.media.borrow().as_ref() {
+            media.send(Command::Seek(ms));
+        }
+        self.sought = Some((ms, now));
+        self.music_gen += 1;
     }
 
     /// What the Music tab shows now, its clock run on since the sample.
     fn music_view(&self, now: Instant) -> Option<MusicView> {
         let (playing, sampled) = self.music.as_ref()?;
-        let since = now.duration_since(*sampled).as_millis() as u64;
+        let (from, since) = match self.sought {
+            Some((ms, at)) if now.duration_since(at) < SEEK_HOLD => (ms, now.duration_since(at)),
+            _ => (playing.position_ms, now.duration_since(*sampled)),
+        };
+        let since = since.as_millis() as u64;
         Some(MusicView {
             title: playing.title.clone(),
             artist: playing.artist.clone(),
@@ -689,12 +726,8 @@ impl Inner {
             playing: playing.playing,
             can_previous: playing.can_previous,
             can_next: playing.can_next,
-            position_ms: music::position_now(
-                playing.position_ms,
-                playing.duration_ms,
-                playing.playing,
-                since,
-            ),
+            can_seek: playing.can_seek,
+            position_ms: music::position_now(from, playing.duration_ms, playing.playing, since),
             duration_ms: playing.duration_ms,
             art: self.art.clone(),
         })
@@ -929,6 +962,7 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         playing: true,
         can_previous: true,
         can_next: true,
+        can_seek: true,
         position_ms: 83_000,
         duration_ms: 214_000,
         art: items

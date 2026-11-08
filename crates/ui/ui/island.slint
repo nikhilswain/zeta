@@ -27,6 +27,8 @@ export struct MusicData {
     progress: float,
     elapsed: string,
     total: string,
+    length-s: int,
+    can-seek: bool,
     art: image,
     has-art: bool,
 }
@@ -281,6 +283,64 @@ component LinkRow inherits Rectangle {
     }
 }
 
+/// The song's timeline; press or drag along it to jump.
+component Timeline inherits Rectangle {
+    in property <MusicData> music;
+    callback seek(float);
+    /// "3:07" for a count of seconds.
+    pure function clock(secs: int) -> string {
+        floor(secs / 60) + ":" + (mod(secs, 60) < 10 ? "0" : "") + mod(secs, 60)
+    }
+    height: 20px;
+    property <bool> seeking: touch.pressed && root.music.can-seek;
+    property <float> aim: clamp((touch.mouse-x - 4px) / bar.width, 0, 1);
+    property <float> shown: root.seeking ? root.aim : clamp(root.music.progress, 0, 1);
+    Text {
+        x: 0;
+        y: 3px;
+        width: 40px;
+        text: root.seeking ? clock(round(root.aim * root.music.length-s)) : root.music.elapsed;
+        font-size: 11px;
+        color: #ffffff99;
+    }
+    bar := Rectangle {
+        x: 44px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width - 88px;
+        height: root.seeking || (touch.has-hover && root.music.can-seek) ? 6px : 4px;
+        border-radius: self.height / 2;
+        background: #ffffff26;
+        animate height { duration: Motion.fast; }
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            height: parent.height;
+            border-radius: parent.border-radius;
+            background: white;
+        }
+    }
+    Text {
+        x: parent.width - 40px;
+        y: 3px;
+        width: 40px;
+        text: root.music.total;
+        font-size: 11px;
+        color: #ffffff99;
+        horizontal-alignment: right;
+    }
+    touch := TouchArea {
+        x: bar.x - 4px;
+        width: bar.width + 8px;
+        enabled: root.music.can-seek;
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.seek(root.aim);
+            }
+        }
+    }
+}
+
 /// Three bars that dance while music plays.
 component Bars inherits Rectangle {
     in property <bool> moving;
@@ -336,6 +396,8 @@ export component Island inherits Window {
     callback copy-link(int);
     /// 0 previous, 1 play/pause, 2 next.
     callback media(int);
+    /// 0..1 through the track.
+    callback seek(float);
 
     property <bool> playing: root.music-on && root.music.playing;
 
@@ -551,14 +613,14 @@ export component Island inherits Window {
         }
         if root.tab == 2 && root.music-on: Rectangle {
             x: 20px;
-            y: 50px;
+            y: 52px;
             width: parent.width - 40px;
-            height: 76px;
+            height: 132px;
             Rectangle {
                 x: 0;
                 y: 0;
-                width: 76px;
-                height: 76px;
+                width: 64px;
+                height: 64px;
                 border-radius: 12px;
                 clip: true;
                 background: #ffffff1f;
@@ -570,16 +632,16 @@ export component Island inherits Window {
                 }
                 if !root.music.has-art: Icon {
                     text: "\u{E8D6}";
-                    font-size: 26px;
+                    font-size: 24px;
                     color: #ffffff99;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
             }
             Text {
-                x: 92px;
-                y: 2px;
-                width: parent.width - 92px - 132px;
+                x: 80px;
+                y: 10px;
+                width: parent.width - 80px - 136px;
                 text: root.music.title;
                 font-size: 14px;
                 font-weight: 600;
@@ -587,9 +649,9 @@ export component Island inherits Window {
                 overflow: elide;
             }
             Text {
-                x: 92px;
-                y: 22px;
-                width: parent.width - 92px - 132px;
+                x: 80px;
+                y: 32px;
+                width: parent.width - 80px - 136px;
                 text: root.music.artist != "" ? root.music.artist + " · " + root.music.app : root.music.app;
                 font-size: 12px;
                 color: #ffffff99;
@@ -597,7 +659,7 @@ export component Island inherits Window {
             }
             HorizontalLayout {
                 x: parent.width - 120px;
-                y: 0;
+                y: 12px;
                 width: 120px;
                 height: 40px;
                 alignment: end;
@@ -623,43 +685,12 @@ export component Island inherits Window {
                     clicked => { root.media(2); }
                 }
             }
-            if root.music.progress >= 0: Rectangle {
-                x: 92px;
-                y: 52px;
-                width: parent.width - 92px;
-                height: 20px;
-                Text {
-                    x: 0;
-                    y: 6px;
-                    width: 40px;
-                    text: root.music.elapsed;
-                    font-size: 11px;
-                    color: #ffffff99;
-                }
-                Rectangle {
-                    x: 44px;
-                    y: 12px;
-                    width: parent.width - 88px;
-                    height: 4px;
-                    border-radius: 2px;
-                    background: #ffffff26;
-                    Rectangle {
-                        x: 0;
-                        width: parent.width * clamp(root.music.progress, 0, 1);
-                        height: parent.height;
-                        border-radius: 2px;
-                        background: white;
-                    }
-                }
-                Text {
-                    x: parent.width - 40px;
-                    y: 6px;
-                    width: 40px;
-                    text: root.music.total;
-                    font-size: 11px;
-                    color: #ffffff99;
-                    horizontal-alignment: right;
-                }
+            if root.music.progress >= 0: Timeline {
+                x: 0;
+                y: 74px;
+                width: parent.width;
+                music: root.music;
+                seek(fraction) => { root.seek(fraction); }
             }
         }
     }

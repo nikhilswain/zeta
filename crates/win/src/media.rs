@@ -25,6 +25,8 @@ pub struct NowPlaying {
     pub playing: bool,
     pub can_previous: bool,
     pub can_next: bool,
+    /// The app takes a new position.
+    pub can_seek: bool,
     /// Where playback was when sampled, and the track length; 0 when unknown.
     pub position_ms: u64,
     pub duration_ms: u64,
@@ -42,6 +44,8 @@ pub enum Command {
     PlayPause,
     Next,
     Previous,
+    /// Jump to this far into the track.
+    Seek(u64),
 }
 
 /// A readable app name from an app user model ID.
@@ -196,6 +200,7 @@ impl Reader {
             Command::PlayPause => session.TryTogglePlayPauseAsync(),
             Command::Next => session.TrySkipNextAsync(),
             Command::Previous => session.TrySkipPreviousAsync(),
+            Command::Seek(ms) => seek(&session, ms),
         };
         if let Err(err) = sent.and_then(|op| op.get()) {
             eprintln!("media: {command:?} failed: {err}");
@@ -239,6 +244,7 @@ fn snapshot(session: &Session) -> windows::core::Result<NowPlaying> {
         playing,
         can_previous: controls.IsPreviousEnabled()?,
         can_next: controls.IsNextEnabled()?,
+        can_seek: controls.IsPlaybackPositionEnabled()? && duration > 0,
         position_ms: if duration > 0 {
             position.min(duration)
         } else {
@@ -247,6 +253,18 @@ fn snapshot(session: &Session) -> windows::core::Result<NowPlaying> {
         duration_ms: duration,
         art: None,
     })
+}
+
+fn seek(
+    session: &Session,
+    ms: u64,
+) -> windows::core::Result<windows::Foundation::IAsyncOperation<bool>> {
+    let start = session.GetTimelineProperties()?.StartTime()?.Duration;
+    session.TryChangePlaybackPositionAsync(start + ms_ticks(ms))
+}
+
+fn ms_ticks(ms: u64) -> i64 {
+    i64::try_from(ms).unwrap_or(i64::MAX / 10_000) * 10_000
 }
 
 /// Now in Windows' DateTime ticks (100 ns since 1601).
