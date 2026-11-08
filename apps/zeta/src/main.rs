@@ -31,6 +31,7 @@ mod island_host;
 mod lyrics;
 mod mic;
 mod mixer;
+mod monitor;
 mod runtime;
 #[allow(dead_code)]
 mod status;

@@ -33,7 +33,9 @@ use zeta_win::volume;
 
 use crate::lyrics::{Found, LyricsService};
 use crate::mixer::{Change, Mixer};
+use crate::monitor::Monitor;
 use zeta_lyrics::{Lyrics, Track};
+use zeta_ui::island::system::{self, BatteryInput, SystemInput};
 
 use crate::runtime::Runtime;
 
@@ -80,6 +82,8 @@ struct Extras {
     lyrics_retry: Cell<bool>,
     /// Started the first time the mixer is installed.
     mixer: RefCell<Option<Mixer>>,
+    /// Reads while a system measure is installed.
+    monitor: RefCell<Option<Monitor>>,
 }
 
 pub struct IslandHost {
@@ -151,6 +155,8 @@ struct Surface {
     lyrics_line: Option<usize>,
     /// The mixer reading last sent to this window.
     mixer_shown: Option<u64>,
+    /// The system reading last sent to this window.
+    cards_shown: Option<u64>,
 }
 
 impl IslandHost {
@@ -284,6 +290,7 @@ impl Surface {
             lyrics_shown: None,
             lyrics_line: None,
             mixer_shown: None,
+            cards_shown: None,
             dirty: true,
         })
     }
@@ -765,6 +772,7 @@ impl Inner {
             top.ui.set_mic_muted(mic_muted, mic_failed);
         }
         self.show_mixer(mixer_on, mic_muted);
+        self.show_system();
         let lyrics_open = self
             .top
             .as_ref()
@@ -930,6 +938,91 @@ impl Inner {
             self.sought = None;
         }
         self.music = now.map(|n| (n, Instant::now()));
+    }
+
+    /// Keep the monitor running while a measure is installed; fill the
+    /// System tab while it is open.
+    fn show_system(&mut self) {
+        let wanted = {
+            let runtime = self.runtime.borrow();
+            let settings = runtime.settings();
+            [
+                Feature::MonitorCPU,
+                Feature::MonitorGPU,
+                Feature::MonitorMemory,
+                Feature::MonitorNetwork,
+                Feature::MonitorDisk,
+                Feature::MonitorPower,
+            ]
+            .map(|feature| settings.is_installed(feature))
+        };
+        let any = wanted.iter().any(|on| *on);
+        let mut slot = self.extras.monitor.borrow_mut();
+        if !any {
+            *slot = None;
+        }
+        let Some(top) = self.top.as_mut() else {
+            return;
+        };
+        top.ui.set_system_on(any);
+        if !any {
+            return;
+        }
+        let monitor = slot.get_or_insert_with(Monitor::start);
+        if top.hidden || top.ui.tab() != Tab::System {
+            return;
+        }
+        let (reading, snapshot) = monitor.now();
+        let key = (reading << 6)
+            | wanted
+                .iter()
+                .fold(0, |bits, on| (bits << 1) | u64::from(*on));
+        if top.cards_shown == Some(key) {
+            return;
+        }
+        top.cards_shown = Some(key);
+        let [cpu, gpu, memory, network, disk, power] = wanted;
+        let now = &snapshot.reading;
+        let input = SystemInput {
+            cpu: cpu.then(|| (now.cpu, snapshot.cpu.clone())),
+            gpu: (gpu && now.gpu.is_some()).then(|| (now.gpu.unwrap_or(0.0), snapshot.gpu.clone())),
+            memory: (memory && now.memory_total > 0)
+                .then(|| (now.memory_used, now.memory_total, snapshot.memory.clone())),
+            network: network.then(|| {
+                (
+                    now.down_per_s,
+                    now.up_per_s,
+                    snapshot.down.clone(),
+                    snapshot.up.clone(),
+                )
+            }),
+            disk: (disk && now.disk_total > 0).then(|| {
+                (
+                    now.disk_free,
+                    now.disk_total,
+                    now.disk_per_s,
+                    snapshot.disk.clone(),
+                )
+            }),
+            battery: if power {
+                now.battery.map(|b| BatteryInput {
+                    percent: b.percent,
+                    charging: b.charging,
+                    plugged: b.plugged,
+                    left_s: b.left_s,
+                    history: snapshot.battery.clone(),
+                })
+            } else {
+                None
+            },
+        };
+        // Nothing read yet: the tab says it is reading.
+        let cards = if reading == 0 {
+            Vec::new()
+        } else {
+            system::cards(&input)
+        };
+        top.ui.set_cards(&cards);
     }
 
     /// Read the mixer while its tab is open, and show what changed.
@@ -1467,6 +1560,13 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             false,
         ),
         ("rest-mic", Pose::Rest { wide: true }, false),
+        (
+            "system",
+            Pose::Open {
+                height: panel_height(Tab::System, 0, 0),
+            },
+            false,
+        ),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -1617,6 +1717,41 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                     channel("system", "System sounds", 1.0, true, 0.0),
                 ],
             );
+        }
+        "system" => {
+            ui.set_system_on(true);
+            ui.set_tab(Tab::System);
+            let wave = |base: f32, swing: f32| {
+                let mut history = system::History::default();
+                for i in 0..system::HISTORY {
+                    history.push(base + swing * ((i as f32) / 5.0).sin());
+                }
+                history
+            };
+            ui.set_cards(&system::cards(&SystemInput {
+                cpu: Some((0.23, wave(0.25, 0.1))),
+                gpu: Some((0.91, wave(0.8, 0.12))),
+                memory: Some((9_610_000_000, 16_540_000_000, wave(0.58, 0.01))),
+                network: Some((
+                    1_258_291,
+                    40 * 1024,
+                    wave(900_000.0, 400_000.0),
+                    wave(40_000.0, 20_000.0),
+                )),
+                disk: Some((
+                    43_000_000_000,
+                    208_000_000_000,
+                    Some(12 << 20),
+                    wave(8_000_000.0, 6_000_000.0),
+                )),
+                battery: Some(BatteryInput {
+                    percent: 64,
+                    charging: false,
+                    plugged: false,
+                    left_s: Some(3 * 3600 + 5 * 60),
+                    history: wave(0.66, 0.01),
+                }),
+            }));
         }
         "music" | "music-outputs" | "music-lyrics" | "music-lyrics-ask" | "rest-playing" => {
             ui.set_tab(Tab::Music);

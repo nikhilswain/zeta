@@ -116,7 +116,13 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         | Feature::NotchLyrics
         | Feature::SoundOutputSwitcher
         | Feature::Mixer
-        | Feature::MicMute => Some(PageId::Island),
+        | Feature::MicMute
+        | Feature::MonitorCPU
+        | Feature::MonitorGPU
+        | Feature::MonitorMemory
+        | Feature::MonitorNetwork
+        | Feature::MonitorDisk
+        | Feature::MonitorPower => Some(PageId::Island),
         _ => None,
     }
 }

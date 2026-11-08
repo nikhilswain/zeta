@@ -74,6 +74,19 @@ export struct ChannelData {
     playing: bool,
 }
 
+export struct CardData {
+    title: string,
+    value: string,
+    detail: string,
+    /// The bar under the figure, 0..1; below 0 for none.
+    level: float,
+    alert: bool,
+    /// The last minute as path commands in a 100 by 28 box.
+    line: string,
+    area: string,
+    second-line: string,
+}
+
 export struct TimerData {
     /// 0 idle, 1 running, 2 paused, 3 finished.
     state: int,
@@ -799,6 +812,88 @@ component Fader inherits Rectangle {
     }
 }
 
+/// One measure on the System tab.
+component Gauge inherits Rectangle {
+    in property <CardData> card;
+    property <color> tint: root.card.alert ? #ff9f0a : #64d2ff;
+    border-radius: 12px;
+    background: #ffffff12;
+    clip: true;
+    if root.card.area != "": Path {
+        x: parent.width - 76px;
+        y: 8px;
+        width: 64px;
+        height: 18px;
+        viewbox-width: 100;
+        viewbox-height: 28;
+        commands: root.card.area;
+        fill: root.tint.with-alpha(0.18);
+    }
+    if root.card.line != "": Path {
+        x: parent.width - 76px;
+        y: 8px;
+        width: 64px;
+        height: 18px;
+        viewbox-width: 100;
+        viewbox-height: 28;
+        commands: root.card.line;
+        stroke: root.tint;
+        stroke-width: 1.5px;
+    }
+    if root.card.second-line != "": Path {
+        x: parent.width - 76px;
+        y: 8px;
+        width: 64px;
+        height: 18px;
+        viewbox-width: 100;
+        viewbox-height: 28;
+        commands: root.card.second-line;
+        stroke: #bf5af2;
+        stroke-width: 1.5px;
+    }
+    Text {
+        x: 12px;
+        y: 8px;
+        text: root.card.title;
+        font-size: 11px;
+        color: #ffffff99;
+    }
+    Text {
+        x: 12px;
+        y: 22px;
+        width: parent.width - 24px;
+        text: root.card.value;
+        font-size: 17px;
+        font-weight: 600;
+        color: root.card.alert ? #ff9f0a : white;
+        overflow: elide;
+    }
+    Text {
+        x: 12px;
+        y: 45px;
+        width: parent.width - 24px;
+        text: root.card.detail;
+        font-size: 11px;
+        color: #ffffff8c;
+        overflow: elide;
+    }
+    if root.card.level >= 0: Rectangle {
+        x: 12px;
+        y: parent.height - 9px;
+        width: parent.width - 24px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: #ffffff1f;
+        Rectangle {
+            x: 0;
+            width: parent.width * min(root.card.level, 1);
+            height: parent.height;
+            border-radius: parent.border-radius;
+            background: root.tint;
+        }
+    }
+}
+
 /// Three bars that dance while music plays.
 component Bars inherits Rectangle {
     in property <bool> moving;
@@ -848,6 +943,9 @@ export component Island inherits Window {
     in property <bool> timer-on;
     /// The mixer is installed.
     in property <bool> mixer-on;
+    /// A system measure is installed.
+    in property <bool> system-on;
+    in property <[CardData]> cards;
     in property <ChannelData> mixer-output;
     in property <ChannelData> mixer-mic;
     in property <[ChannelData]> mixer-apps;
@@ -1083,6 +1181,11 @@ export component Island inherits Window {
                 label: "Mixer";
                 selected: root.tab == 4;
                 clicked => { root.tab = 4; }
+            }
+            if root.tabs && root.system-on: TabChip {
+                label: "System";
+                selected: root.tab == 5;
+                clicked => { root.tab = 5; }
             }
             Rectangle { horizontal-stretch: 1; }
             if root.tab == 0 && root.count > 0: IslandButton {
@@ -1399,6 +1502,28 @@ export component Island inherits Window {
         }
 
         // Timer
+        if root.tab == 5 && root.system-on: Rectangle {
+            x: 20px;
+            y: 52px;
+            width: parent.width - 40px;
+            height: 158px;
+            if root.cards.length == 0: Text {
+                width: parent.width;
+                height: parent.height;
+                text: "Reading…";
+                font-size: 12px;
+                color: #ffffff80;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            for card[i] in root.cards: Gauge {
+                x: mod(i, 3) * 164px;
+                y: floor(i / 3) * 84px;
+                width: 152px;
+                height: 74px;
+                card: card;
+            }
+        }
         if root.tab == 4 && root.mixer-on: Rectangle {
             x: 20px;
             y: 52px;

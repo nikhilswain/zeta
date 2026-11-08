@@ -5,6 +5,7 @@ pub mod goo;
 pub mod motion;
 pub mod music;
 pub mod presence;
+pub mod system;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -366,6 +367,31 @@ impl IslandUi {
             self.mixer_apps
                 .set_vec(apps.iter().map(ChannelView::data).collect::<Vec<_>>());
         }
+    }
+
+    /// Offer the System tab; without it an open System tab goes back to Music.
+    pub fn set_system_on(&self, on: bool) {
+        self.window.set_system_on(on);
+        if !on && self.tab() == music::Tab::System {
+            self.set_tab(music::Tab::Music);
+        }
+    }
+
+    pub fn set_cards(&self, cards: &[system::CardView]) {
+        let cards: Vec<crate::CardData> = cards
+            .iter()
+            .map(|card| crate::CardData {
+                title: card.title.as_str().into(),
+                value: card.value.as_str().into(),
+                detail: card.detail.as_str().into(),
+                level: card.level.map_or(-1.0, |l| l.clamp(0.0, 1.0)),
+                alert: card.alert,
+                line: card.line.as_str().into(),
+                area: card.area.as_str().into(),
+                second_line: card.second_line.as_str().into(),
+            })
+            .collect();
+        self.window.set_cards(Rc::new(VecModel::from(cards)).into());
     }
 
     /// Every mic is held muted; `failed` when one would not mute.
