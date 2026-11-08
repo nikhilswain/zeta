@@ -19,8 +19,8 @@ use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin}
 use zeta_ui::island::music::{self, Tab, panel_height};
 use zeta_ui::island::presence::{PopupLife, Presence};
 use zeta_ui::island::{
-    IslandUi, LinkView, MediaButton, MusicView, OutputView, TimerAction, TimerMode, TimerState,
-    TimerView, tiles,
+    IslandUi, LinkView, LyricsState, MediaButton, MusicView, OutputView, TimerAction, TimerMode,
+    TimerState, TimerView, tiles,
 };
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::slint::{self, Image};
@@ -30,6 +30,9 @@ use zeta_win::fluent;
 use zeta_win::island as os;
 use zeta_win::media::{Command, Media, NowPlaying, Repeat};
 use zeta_win::volume;
+
+use crate::lyrics::{Found, LyricsService};
+use zeta_lyrics::{Lyrics, Track};
 
 use crate::runtime::Runtime;
 
@@ -58,6 +61,7 @@ const WHEEL_HOLD: Duration = Duration::from_millis(600);
 /// A timer that ran out longer ago than this (Zeta was closed) finishes
 /// without ringing.
 const RING_LATE: u64 = 60_000;
+const LYRICS_LEAD_MS: u64 = 200;
 
 /// What the windows' buttons reach besides the shelf: the media watcher and
 /// the links on show.
@@ -69,6 +73,8 @@ struct Extras {
     seek: Cell<Option<f32>>,
     /// The volume the wheel last asked for, and when.
     wheel: Cell<Option<(f32, Instant)>>,
+    /// Look the lyrics up again after a failure.
+    lyrics_retry: Cell<bool>,
 }
 
 pub struct IslandHost {
@@ -96,6 +102,10 @@ struct Inner {
     music_gen: u64,
     /// Where the last jump went, and when.
     sought: Option<(u64, Instant)>,
+    /// Started the first time lyrics are wanted.
+    lyrics: Option<LyricsService>,
+    lyrics_asked: Option<Track>,
+    lyrics_found: Option<(Track, Found)>,
 }
 
 struct Surface {
@@ -123,6 +133,9 @@ struct Surface {
     music_at: Option<Instant>,
     /// What the Timer tab last showed: None until the first push.
     timer_shown: Option<Option<TimerView>>,
+    /// The lyrics last sent to this window, and the line lit.
+    lyrics_shown: Option<(Track, LyricsState)>,
+    lyrics_line: Option<usize>,
 }
 
 impl IslandHost {
@@ -143,6 +156,9 @@ impl IslandHost {
             music_seen: 0,
             music_gen: 1,
             sought: None,
+            lyrics: None,
+            lyrics_asked: None,
+            lyrics_found: None,
         }));
         let timer = Rc::new(slint::Timer::default());
         let host = Self { inner, timer };
@@ -248,6 +264,8 @@ impl Surface {
             music_gen: 0,
             music_at: None,
             timer_shown: None,
+            lyrics_shown: None,
+            lyrics_line: None,
             dirty: true,
         })
     }
@@ -441,6 +459,14 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
             media.send(Command::Volume(level));
         }
     });
+    let consent = runtime.clone();
+    ui.on_lyrics_allow(move || {
+        consent
+            .borrow_mut()
+            .update(|settings| settings.island.lyrics_online = true);
+    });
+    let again = extras.clone();
+    ui.on_lyrics_retry(move || again.lyrics_retry.set(true));
     let mixer = extras.clone();
     ui.on_output(move |index| {
         if let Some(media) = mixer.media.borrow().as_ref()
@@ -671,6 +697,12 @@ impl Inner {
             .collect();
         let music = self.music_view(now);
         let playing = music.as_ref().is_some_and(|m| m.playing);
+        let lyrics_open = self
+            .top
+            .as_ref()
+            .is_some_and(|top| !top.hidden && top.ui.tab() == Tab::Music && top.ui.lyrics_open());
+        let online = self.runtime.borrow().settings().island.lyrics_online;
+        let sung = self.lyrics_now(lyrics_open, online, music.as_ref());
         let mut busy = down;
 
         if let Some(top) = self.top.as_mut() {
@@ -703,6 +735,18 @@ impl Inner {
                     top.ui.set_timer(timer.as_ref());
                     top.timer_shown = Some(timer.clone());
                 }
+                if let Some((track, state, current)) = &sung {
+                    let key = (track.clone(), *state);
+                    if top.lyrics_shown.as_ref() != Some(&key) {
+                        let lines = lyric_lines(self.lyrics_found.as_ref(), track);
+                        top.ui.set_lyrics(*state, &lines, *current);
+                        top.lyrics_shown = Some(key);
+                        top.lyrics_line = *current;
+                    } else if top.lyrics_line != *current {
+                        top.ui.set_lyrics_line(*current);
+                        top.lyrics_line = *current;
+                    }
+                }
                 let due = top
                     .music_at
                     .is_none_or(|at| now.duration_since(at) >= MUSIC_TICK);
@@ -718,12 +762,7 @@ impl Inner {
                 let inside = top.goo.hit(x, y);
                 let height = match top.ui.tab() {
                     Tab::Timer if timing => music::TIMER_RUNNING_HEIGHT,
-                    Tab::Music => music::music_height(music.as_ref().map(|m| {
-                        m.shuffle.is_some()
-                            || m.repeat.is_some()
-                            || m.volume.is_some()
-                            || m.switchable
-                    })),
+                    Tab::Music => music::music_height(music.is_some(), top.ui.lyrics_open()),
                     tab => panel_height(tab, items.len(), links.len()),
                 };
                 let wide = !items.is_empty() || playing || timing;
@@ -822,6 +861,65 @@ impl Inner {
             self.sought = None;
         }
         self.music = now.map(|n| (n, Instant::now()));
+    }
+
+    /// What the open lyrics show for the song playing now, asking the
+    /// service when the user has allowed it; None while they are closed.
+    fn lyrics_now(
+        &mut self,
+        open: bool,
+        online: bool,
+        music: Option<&MusicView>,
+    ) -> Option<(Track, LyricsState, Option<usize>)> {
+        if !open {
+            return None;
+        }
+        let shown = music?;
+        let (playing, _) = self.music.as_ref()?;
+        let track = Track {
+            title: playing.title.clone(),
+            artist: playing.artist.clone(),
+            album: playing.album.clone(),
+            duration_ms: playing.duration_ms,
+        };
+        if !online {
+            return Some((track, LyricsState::AskFirst, None));
+        }
+        if !track.is_searchable() {
+            return Some((track, LyricsState::Unsearchable, None));
+        }
+        if self.extras.lyrics_retry.take() {
+            self.lyrics_asked = None;
+            self.lyrics_found = None;
+        }
+        let service = self.lyrics.get_or_insert_with(LyricsService::start);
+        if self.lyrics_asked.as_ref() != Some(&track) {
+            service.ask(track.clone());
+            self.lyrics_asked = Some(track.clone());
+        }
+        if self.lyrics_found.as_ref().is_none_or(|(t, _)| *t != track)
+            && let Some(found) = service.answer(&track)
+        {
+            self.lyrics_found = Some((track.clone(), found));
+        }
+        let found = self
+            .lyrics_found
+            .as_ref()
+            .filter(|(t, _)| *t == track)
+            .map(|(_, found)| found);
+        // A little ahead, so a line lights as it starts rather than after.
+        let at = shown.position_ms + LYRICS_LEAD_MS;
+        let (state, current) = match found {
+            None => (LyricsState::Looking, None),
+            Some(Found::Lyrics(Lyrics::Synced(lines))) => {
+                (LyricsState::Timed, zeta_lyrics::current(lines, at))
+            }
+            Some(Found::Lyrics(Lyrics::Plain(_))) => (LyricsState::Plain, None),
+            Some(Found::Lyrics(Lyrics::Instrumental)) => (LyricsState::Instrumental, None),
+            Some(Found::Nothing) => (LyricsState::NoneFound, None),
+            Some(Found::Failed) => (LyricsState::Failed, None),
+        };
+        Some((track, state, current))
     }
 
     fn take_seek(&mut self, now: Instant) {
@@ -954,6 +1052,17 @@ fn forget(dir: &std::path::Path, paths: &[PathBuf]) {
     }
 }
 
+/// The lines of what was found for this track.
+fn lyric_lines(found: Option<&(Track, Found)>, track: &Track) -> Vec<String> {
+    match found.filter(|(t, _)| t == track).map(|(_, found)| found) {
+        Some(Found::Lyrics(Lyrics::Synced(lines))) => {
+            lines.iter().map(|line| line.text.clone()).collect()
+        }
+        Some(Found::Lyrics(Lyrics::Plain(lines))) => lines.clone(),
+        _ => Vec::new(),
+    }
+}
+
 /// The timer as the island shows it now.
 fn timer_view(timer: &zeta_timer::Timer, now_ms: i64) -> TimerView {
     use zeta_timer::{Mode, Run};
@@ -1075,6 +1184,20 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             "music-outputs",
             Pose::Open {
                 height: panel_height(Tab::Music, 0, 0),
+            },
+            false,
+        ),
+        (
+            "music-lyrics",
+            Pose::Open {
+                height: music::LYRICS_HEIGHT,
+            },
+            false,
+        ),
+        (
+            "music-lyrics-ask",
+            Pose::Open {
+                height: music::LYRICS_HEIGHT,
             },
             false,
         ),
@@ -1219,10 +1342,26 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
     match name {
         "links" => ui.set_tab(Tab::Links),
         "timer" | "timer-running" => ui.set_tab(Tab::Timer),
-        "music" | "music-outputs" | "rest-playing" => {
+        "music" | "music-outputs" | "music-lyrics" | "music-lyrics-ask" | "rest-playing" => {
             ui.set_tab(Tab::Music);
             ui.set_music(Some(&music));
             ui.set_outputs_open(name == "music-outputs");
+            ui.set_lyrics_open(name.starts_with("music-lyrics"));
+            let lines: Vec<String> = [
+                "When the night comes down",
+                "And the city lights glow",
+                "I keep a golden hour",
+                "Somewhere only we know",
+                "",
+                "Hold on, hold on",
+            ]
+            .map(String::from)
+            .into();
+            if name == "music-lyrics" {
+                ui.set_lyrics(LyricsState::Timed, &lines, Some(2));
+            } else {
+                ui.set_lyrics(LyricsState::AskFirst, &[], None);
+            }
         }
         _ => {
             ui.set_tab(Tab::Shelf);

@@ -42,15 +42,17 @@ pub fn panel_height(tab: Tab, shelf: usize, links: usize) -> f32 {
     }
 }
 
-/// The Music tab: shorter with nothing playing, or when the playing app
-/// offers no switches and there is no volume to show. `None`: nothing plays.
-pub fn music_height(extras: Option<bool>) -> f32 {
-    match extras {
-        None => 104.0,
-        Some(false) => 160.0,
-        Some(true) => panel_height(Tab::Music, 0, 0),
+/// The Music tab: short with nothing playing, tallest with lyrics open.
+pub fn music_height(playing: bool, lyrics: bool) -> f32 {
+    match (playing, lyrics) {
+        (false, _) => 104.0,
+        (true, false) => panel_height(Tab::Music, 0, 0),
+        (true, true) => LYRICS_HEIGHT,
     }
 }
+
+/// The Music tab with lyrics under the player.
+pub const LYRICS_HEIGHT: f32 = 250.0;
 
 /// The Timer tab while a timer runs: no mode chips or ruler, so shorter.
 pub const TIMER_RUNNING_HEIGHT: f32 = 154.0;

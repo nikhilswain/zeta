@@ -28,6 +28,7 @@ macro_rules! elog {
     }};
 }
 mod island_host;
+mod lyrics;
 mod runtime;
 #[allow(dead_code)]
 mod status;
@@ -57,6 +58,8 @@ USAGE:
     zeta --island-smoke        draw the island in each pose off-screen and save
                                a PNG of each under <data>\\ui-smoke
     zeta --media-probe         print what is playing (title, app, art size)
+    zeta --lyrics-probe TITLE ARTIST [ALBUM] [SECS]
+                               look one song up on lrclib.net and print it
     zeta --rules             list the cleaning rules (built-in and yours)
     zeta --rules-add TOKEN    add a name globally, or host|name for one site
     zeta --rules-disable TOKEN   switch a built-in name (or |utm_*) off
@@ -102,6 +105,7 @@ fn run() -> i32 {
         Some("--ui") => open_settings(args.get(1).map(String::as_str)),
         Some("--ui-smoke") => ui_smoke(),
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
+        Some("--lyrics-probe") => lyrics::probe(&args),
         Some("--media-probe") => match zeta_win::media::probe() {
             Some(now) => {
                 out!(

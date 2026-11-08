@@ -49,6 +49,13 @@ impl From<windows::core::Error> for WebError {
     }
 }
 
+/// Ready the calling worker thread for `get`; once, before the first.
+pub fn init_thread() {
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+    // SAFETY: the calling thread's own apartment.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+}
+
 /// GET `url` as text, at most `max_bytes`, within `timeout`.
 pub fn get(url: &str, max_bytes: u32, timeout: Duration) -> Result<Fetched, WebError> {
     if !url.starts_with("https://") {

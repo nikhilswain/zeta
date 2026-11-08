@@ -115,6 +115,21 @@ pub enum MediaButton {
     NextApp,
 }
 
+/// What the lyrics under the player show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LyricsState {
+    /// Looking up online is not allowed yet: ask.
+    AskFirst,
+    Looking,
+    Timed,
+    Plain,
+    Instrumental,
+    NoneFound,
+    Failed,
+    /// No title or artist to look up.
+    Unsearchable,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimerState {
     Idle,
@@ -380,6 +395,50 @@ impl IslandUi {
                 _ => MediaButton::PlayPause,
             })
         });
+    }
+
+    /// The lyrics' state and lines; `current` is the timed line being sung.
+    pub fn set_lyrics(&self, state: LyricsState, lines: &[String], current: Option<usize>) {
+        let lines: Vec<slint::SharedString> = lines.iter().map(|l| l.as_str().into()).collect();
+        self.window.set_lyrics(crate::LyricsData {
+            state: match state {
+                LyricsState::AskFirst => 0,
+                LyricsState::Looking => 1,
+                LyricsState::Timed => 2,
+                LyricsState::Plain => 3,
+                LyricsState::Instrumental => 4,
+                LyricsState::NoneFound => 5,
+                LyricsState::Failed => 6,
+                LyricsState::Unsearchable => 7,
+            },
+            lines: Rc::new(VecModel::from(lines)).into(),
+            current: current.map_or(-1, |i| i32::try_from(i).unwrap_or(i32::MAX)),
+        });
+    }
+
+    /// Move the highlight without sending the lines again.
+    pub fn set_lyrics_line(&self, current: Option<usize>) {
+        let mut lyrics = self.window.get_lyrics();
+        lyrics.current = current.map_or(-1, |i| i32::try_from(i).unwrap_or(i32::MAX));
+        self.window.set_lyrics(lyrics);
+    }
+
+    /// The lyrics are open under the player.
+    pub fn lyrics_open(&self) -> bool {
+        self.window.get_lyrics_open()
+    }
+
+    pub fn set_lyrics_open(&self, open: bool) {
+        self.window.set_lyrics_open(open);
+    }
+
+    /// The user allowed looking lyrics up online.
+    pub fn on_lyrics_allow(&self, f: impl Fn() + 'static) {
+        self.window.on_lyrics_allow(f);
+    }
+
+    pub fn on_lyrics_retry(&self, f: impl Fn() + 'static) {
+        self.window.on_lyrics_retry(f);
     }
 
     /// Open or close the list of sound outputs over the music card.
@@ -666,8 +725,8 @@ mod tests {
         ui.on_volume(move |v| seen.set(v));
         click(&ui, 382.0 + 118.0 * 0.75, 172.0);
         assert!((level.get() - 0.75).abs() < 0.01, "got {}", level.get());
-        // The app switch follows the two switches, from x = 124.
-        click(&ui, 150.0, 172.0);
+        // The app switch follows shuffle, repeat and lyrics, from x = 156.
+        click(&ui, 185.0, 172.0);
         assert_eq!(pressed.get(), Some(MediaButton::NextApp));
         // The output button at the far right opens the list over the card;
         // its second row is the headphones.
@@ -679,6 +738,16 @@ mod tests {
         click(&ui, 200.0, 117.0);
         assert_eq!(chosen.get(), Some(1));
         assert!(!component.get_outputs_open());
+        // Lyrics: the third switch, at x = 124; the first time it asks.
+        click(&ui, 138.0, 172.0);
+        assert!(ui.lyrics_open());
+        ui.set_lyrics(LyricsState::AskFirst, &[], None);
+        let allowed = Rc::new(Cell::new(false));
+        let seen = allowed.clone();
+        ui.on_lyrics_allow(move || seen.set(true));
+        // "Allow" leads the two buttons at the right of the lyrics, y = 116..142.
+        click(&ui, 400.0, 129.0);
+        assert!(allowed.get());
         ui.set_music(None);
         assert!(!component.get_music_on());
     }

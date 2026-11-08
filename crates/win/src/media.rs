@@ -25,6 +25,7 @@ pub struct NowPlaying {
     pub app: String,
     pub title: String,
     pub artist: String,
+    pub album: String,
     pub playing: bool,
     pub can_previous: bool,
     pub can_next: bool,
@@ -397,6 +398,10 @@ fn snapshot(session: &Session) -> windows::core::Result<NowPlaying> {
     Ok(NowPlaying {
         app: app_label(&session.SourceAppUserModelId()?.to_string()),
         title: props.Title()?.to_string(),
+        album: props
+            .AlbumTitle()
+            .map(|a| a.to_string())
+            .unwrap_or_default(),
         artist: props.Artist()?.to_string(),
         playing,
         can_previous: controls.IsPreviousEnabled()?,

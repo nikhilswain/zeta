@@ -5818,6 +5818,7 @@ dependencies = [
  "zeta-clipboard",
  "zeta-core",
  "zeta-layout",
+ "zeta-lyrics",
  "zeta-scroll",
  "zeta-settings",
  "zeta-shelf",
