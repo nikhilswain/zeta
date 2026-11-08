@@ -435,6 +435,14 @@ impl IslandUi {
         self.window.set_lyrics_open(open);
     }
 
+    /// Offer the lyrics button; without it the lyrics close.
+    pub fn set_lyrics_on(&self, on: bool) {
+        self.window.set_lyrics_on(on);
+        if !on {
+            self.window.set_lyrics_open(false);
+        }
+    }
+
     /// The user allowed looking lyrics up online.
     pub fn on_lyrics_allow(&self, f: impl Fn() + 'static) {
         self.window.on_lyrics_allow(f);

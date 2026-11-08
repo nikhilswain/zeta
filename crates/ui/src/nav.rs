@@ -110,7 +110,11 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         | Feature::ScrollHorizontal
         | Feature::SmoothScroll
         | Feature::LinearScroll => Some(PageId::Scrolling),
-        Feature::Notch | Feature::Shelf | Feature::NotchTimer => Some(PageId::Island),
+        Feature::Notch
+        | Feature::Shelf
+        | Feature::NotchTimer
+        | Feature::NotchLyrics
+        | Feature::SoundOutputSwitcher => Some(PageId::Island),
         _ => None,
     }
 }

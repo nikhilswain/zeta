@@ -715,6 +715,8 @@ export component Island inherits Window {
     callback output(string);
     /// The list of sound outputs is open over the music card.
     in-out property <bool> outputs-open;
+    /// The lyrics button is offered.
+    in property <bool> lyrics-on: true;
     /// Lyrics show under the player.
     in-out property <bool> lyrics-open;
     in property <LyricsData> lyrics;
@@ -1090,7 +1092,7 @@ export component Island inherits Window {
                     on: root.music.repeat > 0;
                     clicked => { root.media(4); }
                 }
-                Switch {
+                if root.lyrics-on: Switch {
                     icon: "\u{E90A}";
                     label: "Lyrics";
                     on: root.lyrics-open;

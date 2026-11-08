@@ -179,7 +179,7 @@ fn blurb_of(f: Feature) -> &'static str {
         Feature::PastePlain => "Paste copied text without its formatting.",
         Feature::Shelf => "Park files in a floating shelf while you move them around.",
         Feature::Mixer => "Control the volume of each app separately.",
-        Feature::SoundOutputSwitcher => "Cycle through sound outputs with a shortcut.",
+        Feature::SoundOutputSwitcher => "Pick where sound plays from the island's Music card.",
         Feature::AudioPriority => "Automatically use your preferred audio devices.",
         Feature::MicMute => "Mute the microphone from anywhere with a shortcut.",
         Feature::Brightness => "Change display brightness with shortcuts.",

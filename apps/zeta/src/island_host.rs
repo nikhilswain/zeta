@@ -707,11 +707,21 @@ impl Inner {
             .collect();
         let music = self.music_view(now);
         let playing = music.as_ref().is_some_and(|m| m.playing);
+        let (lyrics_on, online) = {
+            let runtime = self.runtime.borrow();
+            let settings = runtime.settings();
+            (
+                settings.is_installed(Feature::NotchLyrics),
+                settings.island.lyrics_online,
+            )
+        };
+        if let Some(top) = &self.top {
+            top.ui.set_lyrics_on(lyrics_on);
+        }
         let lyrics_open = self
             .top
             .as_ref()
             .is_some_and(|top| !top.hidden && top.ui.tab() == Tab::Music && top.ui.lyrics_open());
-        let online = self.runtime.borrow().settings().island.lyrics_online;
         let sung = self.lyrics_now(lyrics_open, online, music.as_ref(), now);
         let mut busy = down;
 
@@ -988,6 +998,12 @@ impl Inner {
             outputs: playing
                 .outputs
                 .iter()
+                .filter(|_| {
+                    self.runtime
+                        .borrow()
+                        .settings()
+                        .is_installed(Feature::SoundOutputSwitcher)
+                })
                 .map(|device| OutputView {
                     id: device.id.clone(),
                     name: device.name.clone(),

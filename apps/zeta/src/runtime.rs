@@ -244,6 +244,7 @@ impl<S: Services> Runtime<S> {
                 Feature::Notch => s.island != defaults.island,
                 Feature::Shelf => self.shelf_path().exists(),
                 Feature::NotchTimer => self.timer_path().exists(),
+                Feature::NotchLyrics => s.island.lyrics_online,
                 _ => false,
             })
             .collect()

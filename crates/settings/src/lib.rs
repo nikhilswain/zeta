@@ -20,12 +20,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use zeta_core::{Availability, Feature};
 
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 11] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 13] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -37,6 +37,8 @@ pub const IMPLEMENTED_FEATURES: [Feature; 11] = [
     Feature::Shelf,
     Feature::Notch,
     Feature::NotchTimer,
+    Feature::NotchLyrics,
+    Feature::SoundOutputSwitcher,
 ];
 
 /// The whole persisted state.
@@ -303,6 +305,15 @@ impl Settings {
                 }
             }
         }
+        // Schema 3 split lyrics and the output picker out of the island's
+        // Music card; whoever had the island keeps them.
+        if (2..3).contains(&loaded_schema) && self.is_installed(Feature::Notch) {
+            for feature in [Feature::NotchLyrics, Feature::SoundOutputSwitcher] {
+                if !self.is_installed(feature) {
+                    self.availability.push(feature.id().to_string());
+                }
+            }
+        }
         self.schema_version = SCHEMA_VERSION;
 
         let before = self.availability.len();
@@ -498,6 +509,25 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn schema_two_keeps_the_music_cards_extras_with_the_island() {
+        let mut settings = Settings {
+            schema_version: 2,
+            availability: vec![Feature::Notch.id().into()],
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert!(settings.is_installed(Feature::NotchLyrics));
+        assert!(settings.is_installed(Feature::SoundOutputSwitcher));
+        let mut without = Settings {
+            schema_version: 2,
+            availability: vec![Feature::KeepAwake.id().into()],
+            ..Settings::default()
+        };
+        without.sanitize();
+        assert!(!without.is_installed(Feature::NotchLyrics));
     }
 
     #[test]
