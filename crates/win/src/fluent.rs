@@ -202,6 +202,24 @@ pub fn open_folder(path: &std::path::Path) -> Result<()> {
     shell_open(&windows::core::HSTRING::from(path.as_os_str()), "Explorer")
 }
 
+/// Show a file selected in its folder in Explorer.
+pub fn reveal(path: &std::path::Path) -> Result<()> {
+    use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+
+    let wide = windows::core::HSTRING::from(path.as_os_str());
+    // SAFETY: the item list is made from a string that outlives the call and
+    // freed once after it.
+    unsafe {
+        let item = ILCreateFromPathW(&wide);
+        if item.is_null() {
+            return Err(Error::Unavailable("file"));
+        }
+        let shown = SHOpenFolderAndSelectItems(item, None, 0);
+        ILFree(Some(item));
+        shown.map_err(Error::Win)
+    }
+}
+
 /// Open a file with its default app.
 pub fn open_path(path: &std::path::Path) -> Result<()> {
     shell_open(&windows::core::HSTRING::from(path.as_os_str()), "file")

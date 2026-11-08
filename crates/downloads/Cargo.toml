@@ -1,0 +1,9 @@
+[package]
+name = "zeta-downloads"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "The island's Downloads tab: what is downloading into a folder and what just arrived"
+
+[dependencies]

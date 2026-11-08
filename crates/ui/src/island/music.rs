@@ -10,6 +10,7 @@ pub enum Tab {
     Timer,
     Mixer,
     System,
+    Downloads,
 }
 
 impl Tab {
@@ -21,6 +22,7 @@ impl Tab {
             Tab::Timer => 3,
             Tab::Mixer => 4,
             Tab::System => 5,
+            Tab::Downloads => 6,
         }
     }
 
@@ -31,6 +33,7 @@ impl Tab {
             3 => Tab::Timer,
             4 => Tab::Mixer,
             5 => Tab::System,
+            6 => Tab::Downloads,
             _ => Tab::Shelf,
         }
     }
@@ -47,6 +50,16 @@ pub fn panel_height(tab: Tab, shelf: usize, links: usize) -> f32 {
         Tab::Timer => 186.0,
         Tab::Mixer => 218.0,
         Tab::System => 224.0,
+        Tab::Downloads => downloads_height(ROWS_SHOWN),
+    }
+}
+
+/// The Downloads tab with this many rows, up to four shown at once.
+pub fn downloads_height(rows: usize) -> f32 {
+    if rows == 0 {
+        104.0
+    } else {
+        46.0 + rows.min(4) as f32 * 40.0 + 10.0
     }
 }
 

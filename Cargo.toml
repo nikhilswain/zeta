@@ -4,6 +4,7 @@ members = [
     "apps/zeta",
     "crates/clipboard",
     "crates/core",
+    "crates/downloads",
     "crates/layout",
     "crates/lyrics",
     "crates/scroll",
@@ -25,6 +26,7 @@ rust-version = "1.88"
 [workspace.dependencies]
 zeta-clipboard = { path = "crates/clipboard" }
 zeta-core = { path = "crates/core" }
+zeta-downloads = { path = "crates/downloads" }
 zeta-layout = { path = "crates/layout" }
 zeta-lyrics = { path = "crates/lyrics" }
 zeta-scroll = { path = "crates/scroll" }

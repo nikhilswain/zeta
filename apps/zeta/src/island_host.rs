@@ -31,10 +31,12 @@ use zeta_win::island as os;
 use zeta_win::media::{Command, Media, NowPlaying, Repeat};
 use zeta_win::volume;
 
+use crate::downloads::Watcher;
 use crate::lyrics::{Found, LyricsService};
 use crate::mixer::{Change, Mixer};
 use crate::monitor;
 use zeta_lyrics::{Lyrics, Track};
+use zeta_ui::island::downloads::{self, DownloadInput, SavedInput};
 use zeta_ui::island::system::{self, BatteryInput, DriveInput, GpuInput, SystemInput};
 
 use crate::runtime::Runtime;
@@ -82,6 +84,10 @@ struct Extras {
     lyrics_retry: Cell<bool>,
     /// Started the first time the mixer is installed.
     mixer: RefCell<Option<Mixer>>,
+    /// Runs while Island downloads is installed.
+    downloads: RefCell<Option<Watcher>>,
+    /// The files on the Downloads tab, in row order.
+    files: RefCell<Vec<PathBuf>>,
 }
 
 pub struct IslandHost {
@@ -155,6 +161,10 @@ struct Surface {
     mixer_shown: Option<u64>,
     /// The system reading last sent to this window.
     cards_shown: Option<u64>,
+    /// The Downloads tab's state last sent to this window.
+    files_shown: Option<u64>,
+    /// Something downloads, so the resting pill says so.
+    fetching: bool,
 }
 
 impl IslandHost {
@@ -289,6 +299,8 @@ impl Surface {
             lyrics_line: None,
             mixer_shown: None,
             cards_shown: None,
+            files_shown: None,
+            fetching: false,
             dirty: true,
         })
     }
@@ -440,6 +452,32 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
         clock
             .borrow_mut()
             .timer_adjust(|timer| timer.set_minutes(minutes));
+    });
+    let files = extras.clone();
+    ui.on_open_file(move |index| {
+        let path = files.files.borrow().get(index).cloned();
+        if let Some(path) = path
+            && let Err(err) = fluent::open_path(&path)
+        {
+            elog!("open {}: {err}", path.display());
+        }
+    });
+    let files = extras.clone();
+    ui.on_reveal_file(move |index| {
+        let path = files.files.borrow().get(index).cloned();
+        if let Some(path) = path
+            && let Err(err) = fluent::reveal(&path)
+        {
+            elog!("show {}: {err}", path.display());
+        }
+    });
+    ui.on_open_downloads(|| {
+        let opened = zeta_win::downloads_folder()
+            .ok_or(zeta_win::Error::Unavailable("Downloads folder"))
+            .and_then(|folder| fluent::open_folder(&folder));
+        if let Err(err) = opened {
+            elog!("open Downloads: {err}");
+        }
     });
     let links = extras.clone();
     ui.on_open_link(move |index| {
@@ -771,6 +809,7 @@ impl Inner {
         }
         self.show_mixer(mixer_on, mic_muted);
         self.show_system();
+        let fetching = self.show_downloads();
         let lyrics_open = self
             .top
             .as_ref()
@@ -838,9 +877,10 @@ impl Inner {
                 let height = match top.ui.tab() {
                     Tab::Timer if timing => music::TIMER_RUNNING_HEIGHT,
                     Tab::Music => music::music_height(music.is_some(), top.ui.lyrics_open()),
+                    Tab::Downloads => music::downloads_height(top.ui.file_count()),
                     tab => panel_height(tab, items.len(), links.len()),
                 };
-                let wide = !items.is_empty() || playing || timing || mic_muted;
+                let wide = !items.is_empty() || playing || timing || mic_muted || fetching;
                 let pose = top
                     .presence
                     .update(t_ms, inside, top.file_over.get(), wide, height);
@@ -982,6 +1022,70 @@ impl Inner {
             system::cards(&input)
         };
         top.ui.set_cards(&cards);
+    }
+
+    /// Watch the Downloads folder while the feature is installed and show
+    /// what changed; true while something downloads.
+    fn show_downloads(&mut self) -> bool {
+        let installed = self
+            .runtime
+            .borrow()
+            .settings()
+            .is_installed(Feature::NotchDownloads);
+        let mut slot = self.extras.downloads.borrow_mut();
+        if !installed {
+            *slot = None;
+            self.extras.files.borrow_mut().clear();
+            if let Some(top) = self.top.as_mut() {
+                top.ui.set_downloads_on(false);
+                top.files_shown = None;
+                top.fetching = false;
+            }
+            return false;
+        }
+        let watcher = slot.get_or_insert_with(Watcher::start);
+        let Some(top) = self.top.as_mut() else {
+            return false;
+        };
+        top.ui.set_downloads_on(true);
+        let count = watcher.count();
+        if top.files_shown != Some(count) {
+            top.files_shown = Some(count);
+            let status = watcher.now();
+            let active: Vec<DownloadInput> = status
+                .downloads
+                .iter()
+                .map(|d| DownloadInput {
+                    name: d.name.clone(),
+                    bytes: d.bytes,
+                    rate: d.rate,
+                    stalled: d.stalled,
+                })
+                .collect();
+            let saved: Vec<SavedInput> = status
+                .saved
+                .iter()
+                .map(|s| SavedInput {
+                    name: s.name.clone(),
+                    bytes: s.bytes,
+                    new: s.new,
+                })
+                .collect();
+            *self.extras.files.borrow_mut() = status
+                .downloads
+                .iter()
+                .map(|d| d.path.clone())
+                .chain(status.saved.iter().map(|s| s.path.clone()))
+                .collect();
+            let pill = downloads::pill(&active);
+            top.fetching = pill.is_some();
+            top.ui.set_downloads(
+                status.folder.is_some(),
+                &downloads::rows(&active, &saved),
+                pill.as_deref(),
+            );
+        }
+        top.fetching
     }
 
     /// Read the mixer while its tab is open, and show what changed.
@@ -1533,6 +1637,14 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             },
             false,
         ),
+        (
+            "downloads",
+            Pose::Open {
+                height: music::downloads_height(5),
+            },
+            false,
+        ),
+        ("rest-downloading", Pose::Rest { wide: true }, false),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -1682,6 +1794,49 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                     channel("browser", "Dia", 0.1, false, 0.0),
                     channel("system", "System sounds", 1.0, true, 0.0),
                 ],
+            );
+        }
+        "downloads" | "rest-downloading" => {
+            // Every tab offered, so the crowded header shows too.
+            ui.set_system_on(true);
+            ui.set_mixer_on(true);
+            ui.set_downloads_on(true);
+            ui.set_tab(Tab::Downloads);
+            let active = [
+                DownloadInput {
+                    name: Some("ubuntu-24.04-desktop-amd64.iso".into()),
+                    bytes: 1_342_177_280,
+                    rate: Some(12.4 * 1024.0 * 1024.0),
+                    stalled: false,
+                },
+                DownloadInput {
+                    name: None,
+                    bytes: 0,
+                    rate: None,
+                    stalled: false,
+                },
+            ];
+            let saved = [
+                SavedInput {
+                    name: "Quarterly report.pdf".into(),
+                    bytes: 2_411_724,
+                    new: true,
+                },
+                SavedInput {
+                    name: "photo_2026-11-08.jpg".into(),
+                    bytes: 812_000,
+                    new: false,
+                },
+                SavedInput {
+                    name: "setup.exe".into(),
+                    bytes: 94_371_840,
+                    new: false,
+                },
+            ];
+            ui.set_downloads(
+                true,
+                &downloads::rows(&active, &saved),
+                downloads::pill(&active).as_deref(),
             );
         }
         "system" | "system-drives" => {

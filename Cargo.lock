@@ -5819,6 +5819,7 @@ dependencies = [
  "serde_json",
  "zeta-clipboard",
  "zeta-core",
+ "zeta-downloads",
  "zeta-layout",
  "zeta-lyrics",
  "zeta-scroll",
@@ -5840,6 +5841,10 @@ dependencies = [
 
 [[package]]
 name = "zeta-core"
+version = "0.1.0"
+
+[[package]]
+name = "zeta-downloads"
 version = "0.1.0"
 
 [[package]]

@@ -212,7 +212,7 @@ fn blurb_of(f: Feature) -> &'static str {
         Feature::NotchLyrics => "Show synced lyrics for the song that is playing.",
         Feature::NotchQueue => "See and reorder what plays next.",
         Feature::NotchLiveEqualizer => "Show a live equalizer for what is playing.",
-        Feature::NotchDownloads => "Track file downloads in the island.",
+        Feature::NotchDownloads => "What is downloading and what just arrived, in the island.",
         Feature::NotchAgents => "Watch your coding agents and their status.",
         Feature::NotchWatch => "Get notified when a part of the screen changes.",
         Feature::MonitorCPU => "Watch processor usage.",

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The island: a liquid overlay at the top of the screen holding the shelf.
 
+pub mod downloads;
 pub mod goo;
 pub mod motion;
 pub mod music;
@@ -235,6 +236,7 @@ pub struct IslandUi {
     /// The System cards, changed in place so they are not rebuilt each second.
     cards: Rc<VecModel<crate::CardData>>,
     rows: Rc<VecModel<crate::RowData>>,
+    files: Rc<VecModel<crate::FileRowData>>,
 }
 
 impl IslandUi {
@@ -246,11 +248,14 @@ impl IslandUi {
         window.set_cards(cards.clone().into());
         let rows = Rc::new(VecModel::default());
         window.set_detail_rows(rows.clone().into());
+        let files = Rc::new(VecModel::default());
+        window.set_files(files.clone().into());
         Ok(Self {
             window,
             mixer_apps,
             cards,
             rows,
+            files,
         })
     }
 
@@ -451,6 +456,62 @@ impl IslandUi {
         } else {
             self.cards.set_vec(cards);
         }
+    }
+
+    /// Offer the Downloads tab; without it an open Downloads tab goes back
+    /// to the shelf.
+    pub fn set_downloads_on(&self, on: bool) {
+        self.window.set_downloads_on(on);
+        if !on {
+            self.window.set_downloads_pill("".into());
+            if self.tab() == music::Tab::Downloads {
+                self.set_tab(music::Tab::Shelf);
+            }
+        }
+    }
+
+    /// `ready`: the folder could be read; `pill`: what the resting pill says.
+    pub fn set_downloads(&self, ready: bool, rows: &[downloads::FileRowView], pill: Option<&str>) {
+        use slint::Model;
+        self.window.set_downloads_ready(ready);
+        self.window.set_downloads_pill(pill.unwrap_or("").into());
+        let rows: Vec<crate::FileRowData> = rows
+            .iter()
+            .map(|row| crate::FileRowData {
+                name: row.name.as_str().into(),
+                detail: row.detail.as_str().into(),
+                active: row.active,
+                new: row.new,
+            })
+            .collect();
+        if self.files.row_count() == rows.len() {
+            for (index, row) in rows.into_iter().enumerate() {
+                if self.files.row_data(index).as_ref() != Some(&row) {
+                    self.files.set_row_data(index, row);
+                }
+            }
+        } else {
+            self.files.set_vec(rows);
+        }
+    }
+
+    pub fn file_count(&self) -> usize {
+        use slint::Model;
+        self.files.row_count()
+    }
+
+    pub fn on_open_file(&self, f: impl Fn(usize) + 'static) {
+        self.window
+            .on_open_file(move |index| f(usize::try_from(index).unwrap_or(usize::MAX)));
+    }
+
+    pub fn on_reveal_file(&self, f: impl Fn(usize) + 'static) {
+        self.window
+            .on_reveal_file(move |index| f(usize::try_from(index).unwrap_or(usize::MAX)));
+    }
+
+    pub fn on_open_downloads(&self, f: impl Fn() + 'static) {
+        self.window.on_open_downloads(f);
     }
 
     /// Every mic is held muted; `failed` when one would not mute.

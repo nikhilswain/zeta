@@ -114,6 +114,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         | Feature::Shelf
         | Feature::NotchTimer
         | Feature::NotchLyrics
+        | Feature::NotchDownloads
         | Feature::SoundOutputSwitcher
         | Feature::Mixer
         | Feature::MicMute
