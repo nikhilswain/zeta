@@ -1080,7 +1080,8 @@ impl Inner {
             let pill = downloads::pill(&active);
             top.fetching = pill.is_some();
             top.ui.set_downloads(
-                status.folder.is_some(),
+                // Not looked yet: not a folder that can't be read.
+                count == 0 || status.folder.is_some(),
                 &downloads::rows(&active, &saved),
                 pill.as_deref(),
             );

@@ -493,7 +493,7 @@ component FileRow inherits Rectangle {
     animate background { duration: Motion.fast; }
     accessible-role: button;
     accessible-label: root.file.name;
-    accessible-action-default => { root.open(); }
+    accessible-action-default => { if !root.file.active { root.open(); } }
     touch := TouchArea {
         mouse-cursor: root.file.active ? default : pointer;
         clicked => { if !root.file.active { root.open(); } }

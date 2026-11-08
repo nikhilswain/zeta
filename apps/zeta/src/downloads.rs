@@ -37,12 +37,13 @@ impl Watcher {
         let spawned = std::thread::Builder::new()
             .name("zeta-downloads".into())
             .spawn(move || {
-                let folder = zeta_win::downloads_folder();
                 let mut tracker = Tracker::default();
                 while alive.load(Ordering::SeqCst) {
+                    // Asked each time, so a moved Downloads folder is followed.
+                    let folder = zeta_win::downloads_folder();
                     let status = look(folder.as_deref(), &mut tracker);
                     if let Ok(mut slot) = shared.lock()
-                        && slot.1 != status
+                        && (slot.0 == 0 || slot.1 != status)
                     {
                         slot.1 = status;
                         slot.0 += 1;
@@ -56,7 +57,7 @@ impl Watcher {
         Self { latest, running }
     }
 
-    /// Moves on each time what the tab shows changes.
+    /// Moves on each time what the tab shows changes; 0 before the first look.
     pub fn count(&self) -> u64 {
         self.latest.lock().map(|slot| slot.0).unwrap_or(0)
     }

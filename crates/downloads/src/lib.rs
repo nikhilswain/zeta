@@ -11,9 +11,6 @@ use std::time::{Duration, Instant, SystemTime};
 /// The names browsers give a file while it downloads: Chrome, Edge, Brave
 /// and Vivaldi; Firefox; Opera; Safari; old Edge.
 const PARTIAL: [&str; 5] = ["crdownload", "part", "opdownload", "download", "partial"];
-/// Finished files kept from a scan, newest first; a crowded folder lists
-/// only these.
-pub const NEWEST_KEPT: usize = 40;
 /// Downloads followed at once.
 pub const ACTIVE_KEPT: usize = 32;
 /// A partial file this long unchanged is shown as stalled.
@@ -59,8 +56,9 @@ fn extension(name: &str) -> Option<&str> {
     (dot > 0).then(|| &name[dot + 1..])
 }
 
-/// The folder's files (not folders, not hidden ones): every partial one and
-/// the newest finished ones.
+/// The folder's files (not folders, not hidden ones), downloads in progress
+/// first, then the rest newest first. Every finished file is kept, so one
+/// that slides into the newest few is never taken for a new arrival.
 pub fn scan(dir: &Path) -> std::io::Result<Vec<Entry>> {
     let mut partial = Vec::new();
     let mut finished = Vec::new();
@@ -90,7 +88,6 @@ pub fn scan(dir: &Path) -> std::io::Result<Vec<Entry>> {
     partial.sort_by(newest);
     partial.truncate(ACTIVE_KEPT);
     finished.sort_by(newest);
-    finished.truncate(NEWEST_KEPT);
     partial.extend(finished);
     Ok(partial)
 }
@@ -154,10 +151,11 @@ impl Tracker {
     pub fn update(&mut self, entries: &[Entry], now: Instant) -> Vec<PathBuf> {
         let pending: HashSet<&str> = entries.iter().filter_map(|e| final_name(&e.name)).collect();
         // Firefox makes the finished file empty at the start, beside its
-        // `.part`; it is not finished while that is there.
+        // `.part`; it is not finished while that is there. An older file of
+        // the same name, not empty, stays finished.
         let finished: HashSet<PathBuf> = entries
             .iter()
-            .filter(|e| !e.partial() && !pending.contains(e.name.as_str()))
+            .filter(|e| !e.partial() && !(e.bytes == 0 && pending.contains(e.name.as_str())))
             .map(|e| e.path.clone())
             .collect();
         let new: Vec<PathBuf> = match &self.finished {
@@ -227,20 +225,26 @@ impl Tracker {
             .collect()
     }
 
-    /// Finished files, newest first, at most `limit`.
+    /// Finished files, at most `limit`: the ones that just arrived first
+    /// (a browser can date a file by the server's copy, so it may not be the
+    /// newest), then the newest.
     pub fn saved(&self, entries: &[Entry], now: Instant, limit: usize) -> Vec<Saved> {
-        entries
-            .iter()
-            .filter(|e| self.is_finished(&e.path))
+        let is_new = |path: &Path| {
+            self.arrived
+                .iter()
+                .any(|(arrived, at)| arrived == path && now.duration_since(*at) < NEW_FOR)
+        };
+        let finished = entries.iter().filter(|e| self.is_finished(&e.path));
+        let (new, old): (Vec<&Entry>, Vec<&Entry>) = finished.partition(|e| is_new(&e.path));
+        new.into_iter()
+            .map(|e| (e, true))
+            .chain(old.into_iter().map(|e| (e, false)))
             .take(limit)
-            .map(|e| Saved {
+            .map(|(e, new)| Saved {
                 path: e.path.clone(),
                 name: e.name.clone(),
                 bytes: e.bytes,
-                new: self
-                    .arrived
-                    .iter()
-                    .any(|(path, at)| *path == e.path && now.duration_since(*at) < NEW_FOR),
+                new,
             })
             .collect()
     }
@@ -328,6 +332,35 @@ mod tests {
         assert!(tracker.saved(&scan, t0, 10).is_empty());
         let done = [entry("song.mp3", 900, 0)];
         assert_eq!(tracker.update(&done, t0 + Duration::from_secs(2)).len(), 1);
+    }
+
+    #[test]
+    fn an_old_file_is_not_new_and_a_new_old_dated_one_comes_first() {
+        let t0 = Instant::now();
+        let mut tracker = Tracker::default();
+        let scan = [entry("recent.txt", 5, 10), entry("movie.mp4", 900, 50)];
+        tracker.update(&scan, t0);
+        // A partial of the same name beside a real older file.
+        let busy = [
+            scan[0].clone(),
+            scan[1].clone(),
+            entry("movie.mp4.part", 9, 0),
+        ];
+        assert!(
+            tracker
+                .update(&busy, t0 + Duration::from_secs(1))
+                .is_empty()
+        );
+        // A download dated long ago still comes first.
+        let done = [
+            scan[0].clone(),
+            scan[1].clone(),
+            entry("paper.pdf", 70, 9_000),
+        ];
+        assert_eq!(tracker.update(&done, t0 + Duration::from_secs(2)).len(), 1);
+        let saved = tracker.saved(&done, t0 + Duration::from_secs(2), 2);
+        assert_eq!(saved[0].name, "paper.pdf");
+        assert!(saved[0].new);
     }
 
     #[test]
