@@ -64,6 +64,14 @@ pub struct LinkView {
     pub rest: String,
 }
 
+/// A sound output in the Music tab's picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputView {
+    pub name: String,
+    pub current: bool,
+    pub headphones: bool,
+}
+
 /// What is playing, as the Music tab shows it.
 #[derive(Debug, Clone)]
 pub struct MusicView {
@@ -82,6 +90,7 @@ pub struct MusicView {
     pub muted: bool,
     /// More than one app has something to play.
     pub switchable: bool,
+    pub outputs: Vec<OutputView>,
     pub position_ms: u64,
     pub duration_ms: u64,
     pub art: Option<Image>,
@@ -261,6 +270,18 @@ impl IslandUi {
             volume: m.volume.map_or(-1.0, |v| v.clamp(0.0, 1.0)),
             muted: m.muted,
             switchable: m.switchable,
+            on_headphones: m.outputs.iter().any(|o| o.current && o.headphones),
+            outputs: Rc::new(VecModel::from(
+                m.outputs
+                    .iter()
+                    .map(|o| crate::OutputData {
+                        name: o.name.as_str().into(),
+                        current: o.current,
+                        headphones: o.headphones,
+                    })
+                    .collect::<Vec<_>>(),
+            ))
+            .into(),
             has_art: m.art.is_some(),
             art: m.art.clone().unwrap_or_default(),
         });
@@ -359,6 +380,17 @@ impl IslandUi {
                 _ => MediaButton::PlayPause,
             })
         });
+    }
+
+    /// Open or close the list of sound outputs over the music card.
+    pub fn set_outputs_open(&self, open: bool) {
+        self.window.set_outputs_open(open);
+    }
+
+    /// Play to the output at this index of the music's `outputs`.
+    pub fn on_output(&self, f: impl Fn(usize) + 'static) {
+        self.window
+            .on_output(move |index| f(usize::try_from(index).unwrap_or(0)));
     }
 
     /// The system volume to set, 0..1.
@@ -584,6 +616,18 @@ mod tests {
             volume: Some(0.5),
             muted: false,
             switchable: true,
+            outputs: vec![
+                OutputView {
+                    name: "Speakers".into(),
+                    current: true,
+                    headphones: false,
+                },
+                OutputView {
+                    name: "Headphones".into(),
+                    current: false,
+                    headphones: true,
+                },
+            ],
             position_ms: 30_000,
             duration_ms: 120_000,
             art: None,
@@ -613,18 +657,28 @@ mod tests {
         assert_eq!(pressed.get(), Some(MediaButton::Shuffle));
         click(&ui, 106.0, 172.0);
         assert_eq!(pressed.get(), Some(MediaButton::Repeat));
-        // Volume: 190 wide at the right, so from x = 350; mute first, then
-        // a bar from 386, 148 wide.
-        click(&ui, 364.0, 172.0);
+        // Volume: 160 wide, left of the output button, so from x = 346;
+        // mute first, then a bar from 382, 118 wide.
+        click(&ui, 360.0, 172.0);
         assert_eq!(pressed.get(), Some(MediaButton::Mute));
         let level = Rc::new(Cell::new(-1.0));
         let seen = level.clone();
         ui.on_volume(move |v| seen.set(v));
-        click(&ui, 386.0 + 148.0 * 0.75, 172.0);
+        click(&ui, 382.0 + 118.0 * 0.75, 172.0);
         assert!((level.get() - 0.75).abs() < 0.01, "got {}", level.get());
         // The app switch follows the two switches, from x = 124.
         click(&ui, 150.0, 172.0);
         assert_eq!(pressed.get(), Some(MediaButton::NextApp));
+        // The output button at the far right opens the list over the card;
+        // its second row is the headphones.
+        let chosen = Rc::new(Cell::new(None));
+        let seen = chosen.clone();
+        ui.on_output(move |index| seen.set(Some(index)));
+        click(&ui, 526.0, 174.0);
+        assert!(component.get_outputs_open());
+        click(&ui, 200.0, 117.0);
+        assert_eq!(chosen.get(), Some(1));
+        assert!(!component.get_outputs_open());
         ui.set_music(None);
         assert!(!component.get_music_on());
     }

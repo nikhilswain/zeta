@@ -16,6 +16,12 @@ export struct LinkData {
     rest: string,
 }
 
+export struct OutputData {
+    name: string,
+    current: bool,
+    headphones: bool,
+}
+
 export struct MusicData {
     title: string,
     artist: string,
@@ -38,6 +44,10 @@ export struct MusicData {
     muted: bool,
     /// More than one app is playing, so the user can switch.
     switchable: bool,
+    /// The sound outputs; the picker shows when there are two or more.
+    outputs: [OutputData],
+    /// The current output is headphones.
+    on-headphones: bool,
     art: image,
     has-art: bool,
 }
@@ -597,6 +607,16 @@ export component Island inherits Window {
     callback media(int);
     /// The system volume, 0..1.
     callback volume(float);
+    /// Play to the output at this index of `music.outputs`.
+    callback output(int);
+    /// The list of sound outputs is open over the music card.
+    in-out property <bool> outputs-open;
+    changed tab => { root.outputs-open = false; }
+    changed content => {
+        if root.content < 0.05 {
+            root.outputs-open = false;
+        }
+    }
     /// Wheel notches over the volume, up positive.
     callback volume-wheel(int);
     /// 0 start, 1 pause, 2 resume, 3 reset, 4 move on from a finished phase.
@@ -955,15 +975,94 @@ export component Island inherits Window {
                     clicked => { root.media(6); }
                 }
             }
-            if root.music.volume >= 0: VolumeSlider {
+            if root.music.outputs.length > 1: Switch {
                 x: parent.width - self.width;
                 y: 102px;
-                width: 190px;
+                icon: root.music.on-headphones ? "\u{E7F6}" : "\u{E7F5}";
+                label: "Sound output";
+                on: root.outputs-open;
+                clicked => { root.outputs-open = !root.outputs-open; }
+            }
+            if root.music.volume >= 0: VolumeSlider {
+                x: parent.width - self.width - (root.music.outputs.length > 1 ? 34px : 0);
+                y: 102px;
+                width: root.music.outputs.length > 1 ? 160px : 190px;
                 value: root.music.volume;
                 muted: root.music.muted;
                 changed(level) => { root.volume(level); }
                 mute => { root.media(5); }
                 wheel(notches) => { root.volume-wheel(notches); }
+            }
+        }
+        if root.tab == 2 && root.music-on && root.outputs-open && root.music.outputs.length > 1: Rectangle {
+            x: 18px;
+            y: 48px;
+            width: parent.width - 36px;
+            height: 100px;
+            background: black;
+            // Swallow clicks meant for the player underneath.
+            TouchArea { }
+            Text {
+                x: 2px;
+                y: 4px;
+                height: 18px;
+                text: "Play to";
+                font-size: 12px;
+                color: #ffffff99;
+            }
+            Flickable {
+                x: 2px;
+                y: 24px;
+                width: parent.width - 4px;
+                height: parent.height - 24px;
+                content-height: root.music.outputs.length * 26px;
+                for device[index] in root.music.outputs: Rectangle {
+                    x: 0;
+                    y: index * 26px;
+                    width: parent.width;
+                    height: 26px;
+                    border-radius: 8px;
+                    background: row.has-hover ? #ffffff1a : transparent;
+                    accessible-role: button;
+                    accessible-label: device.name;
+                    accessible-action-default => {
+                        root.output(index);
+                        root.outputs-open = false;
+                    }
+                    Icon {
+                        x: 8px;
+                        width: 16px;
+                        text: device.headphones ? "\u{E7F6}" : "\u{E7F5}";
+                        font-size: 13px;
+                        color: white;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        x: 32px;
+                        width: parent.width - 32px - 32px;
+                        text: device.name;
+                        font-size: 12px;
+                        font-weight: device.current ? 600 : 400;
+                        color: device.current ? white : #ffffffcc;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if device.current: Icon {
+                        x: parent.width - 24px;
+                        width: 16px;
+                        text: "\u{E73E}";
+                        font-size: 12px;
+                        color: white;
+                        vertical-alignment: center;
+                    }
+                    row := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.output(index);
+                            root.outputs-open = false;
+                        }
+                    }
+                }
             }
         }
 

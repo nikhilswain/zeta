@@ -16,6 +16,7 @@ pub mod island;
 mod layout;
 pub mod media;
 mod monitors;
+pub mod outputs;
 pub mod scroll;
 pub mod sound;
 mod sys;

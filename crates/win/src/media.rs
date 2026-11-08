@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::outputs::{self, Device};
 use crate::volume::{Level, Output};
 
 /// Album art, decoded and scaled down for the island.
@@ -37,6 +38,8 @@ pub struct NowPlaying {
     pub volume: Option<Level>,
     /// Apps with a media session; above 1, the user can switch between them.
     pub sources: u32,
+    /// The sound outputs, refreshed every few seconds.
+    pub outputs: Vec<Device>,
     /// Where playback was when sampled, and the track length; 0 when unknown.
     pub position_ms: u64,
     pub duration_ms: u64,
@@ -69,7 +72,7 @@ impl Repeat {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     PlayPause,
     Next,
@@ -83,6 +86,8 @@ pub enum Command {
     Mute(bool),
     /// Follow the next app with a media session.
     NextSource,
+    /// Play to this sound output (its id) from now on.
+    Output(String),
 }
 
 /// A readable app name from an app user model ID.
@@ -205,6 +210,8 @@ struct Reader {
     output_age: u32,
     /// The app the user switched to, instead of the one Windows picks.
     chosen: Option<String>,
+    /// Listed whenever the output is reopened.
+    devices: Vec<Device>,
 }
 
 /// Polls between reopening the default output, to follow a new one.
@@ -262,6 +269,7 @@ impl Reader {
         };
         self.errors = 0;
         now.volume = self.level();
+        now.outputs = self.devices.clone();
         now.sources = u32::try_from(self.source_ids().len()).unwrap_or(u32::MAX);
         let same = self.last.as_ref().is_some_and(|last| last.same_track(&now));
         if !same {
@@ -291,6 +299,7 @@ impl Reader {
         if self.output.is_none() {
             self.output_age = 0;
             self.output = Output::open().ok();
+            self.devices = outputs::list().unwrap_or_default();
         }
         self.output.as_ref()
     }
@@ -304,10 +313,18 @@ impl Reader {
     }
 
     fn run(&mut self, command: Command) {
+        if let Command::Output(id) = &command {
+            if let Err(err) = outputs::choose(id) {
+                eprintln!("media: choosing an output failed: {err}");
+            }
+            // The volume follows the new default; reopen it and list again.
+            self.output = None;
+            return;
+        }
         if let Command::Volume(_) | Command::Mute(_) = command {
-            let done = match (self.output.as_ref(), command) {
-                (Some(output), Command::Volume(volume)) => output.set_volume(volume),
-                (Some(output), Command::Mute(muted)) => output.set_muted(muted),
+            let done = match (self.output.as_ref(), &command) {
+                (Some(output), Command::Volume(volume)) => output.set_volume(*volume),
+                (Some(output), Command::Mute(muted)) => output.set_muted(*muted),
                 _ => return,
             };
             if let Err(err) = done {
@@ -327,13 +344,15 @@ impl Reader {
             self.chosen = next_source(&self.source_ids(), &current);
             return;
         }
-        let sent = match command {
+        let sent = match &command {
             Command::PlayPause => session.TryTogglePlayPauseAsync(),
             Command::Next => session.TrySkipNextAsync(),
             Command::Previous => session.TrySkipPreviousAsync(),
-            Command::Seek(ms) => seek(&session, ms),
-            Command::Shuffle(on) => session.TryChangeShuffleActiveAsync(on),
-            Command::Volume(_) | Command::Mute(_) | Command::NextSource => return,
+            Command::Seek(ms) => seek(&session, *ms),
+            Command::Shuffle(on) => session.TryChangeShuffleActiveAsync(*on),
+            Command::Volume(_) | Command::Mute(_) | Command::NextSource | Command::Output(_) => {
+                return;
+            }
             Command::Repeat(mode) => session.TryChangeAutoRepeatModeAsync(match mode {
                 Repeat::Off => RepeatMode::None,
                 Repeat::All => RepeatMode::List,
@@ -411,6 +430,7 @@ fn snapshot(session: &Session) -> windows::core::Result<NowPlaying> {
         art: None,
         volume: None,
         sources: 1,
+        outputs: Vec::new(),
     })
 }
 

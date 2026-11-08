@@ -19,8 +19,8 @@ use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin}
 use zeta_ui::island::music::{self, Tab, panel_height};
 use zeta_ui::island::presence::{PopupLife, Presence};
 use zeta_ui::island::{
-    IslandUi, LinkView, MediaButton, MusicView, TimerAction, TimerMode, TimerState, TimerView,
-    tiles,
+    IslandUi, LinkView, MediaButton, MusicView, OutputView, TimerAction, TimerMode, TimerState,
+    TimerView, tiles,
 };
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::slint::{self, Image};
@@ -441,6 +441,16 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
             media.send(Command::Volume(level));
         }
     });
+    let mixer = extras.clone();
+    ui.on_output(move |index| {
+        if let Some(media) = mixer.media.borrow().as_ref()
+            && let Some(device) = media
+                .now()
+                .and_then(|now| now.outputs.into_iter().nth(index))
+        {
+            media.send(Command::Output(device.id));
+        }
+    });
     let seeker = extras.clone();
     ui.on_seek(move |fraction| seeker.seek.set(Some(fraction)));
     let media = extras.clone();
@@ -849,6 +859,15 @@ impl Inner {
             volume: playing.volume.map(|level| level.volume),
             muted: playing.volume.is_some_and(|level| level.muted),
             switchable: playing.sources > 1,
+            outputs: playing
+                .outputs
+                .iter()
+                .map(|device| OutputView {
+                    name: device.name.clone(),
+                    current: device.current,
+                    headphones: zeta_win::outputs::is_headphones(&device.name),
+                })
+                .collect(),
             repeat: playing.repeat.map(|mode| match mode {
                 Repeat::Off => RepeatView::Off,
                 Repeat::All => RepeatView::All,
@@ -1053,6 +1072,13 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             false,
         ),
         (
+            "music-outputs",
+            Pose::Open {
+                height: panel_height(Tab::Music, 0, 0),
+            },
+            false,
+        ),
+        (
             "timer",
             Pose::Open {
                 height: panel_height(Tab::Timer, 0, 0),
@@ -1142,6 +1168,18 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         volume: Some(0.6),
         muted: false,
         switchable: true,
+        outputs: vec![
+            OutputView {
+                name: "Speakers (Realtek Audio)".into(),
+                current: true,
+                headphones: false,
+            },
+            OutputView {
+                name: "Headphones (WH-1000XM4)".into(),
+                current: false,
+                headphones: true,
+            },
+        ],
         position_ms: 83_000,
         duration_ms: 214_000,
         art: items
@@ -1181,9 +1219,10 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
     match name {
         "links" => ui.set_tab(Tab::Links),
         "timer" | "timer-running" => ui.set_tab(Tab::Timer),
-        "music" | "rest-playing" => {
+        "music" | "music-outputs" | "rest-playing" => {
             ui.set_tab(Tab::Music);
             ui.set_music(Some(&music));
+            ui.set_outputs_open(name == "music-outputs");
         }
         _ => {
             ui.set_tab(Tab::Shelf);
