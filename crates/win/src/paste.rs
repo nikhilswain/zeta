@@ -8,6 +8,7 @@
 //! it; the original is put back only if nothing new was copied meanwhile.
 //! The one key press sent is Ctrl+V, into the window the user is typing in.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
@@ -33,18 +34,25 @@ const KEEP_AT_MOST: usize = 64 << 20;
 /// How long the app being pasted into gets to read the plain text.
 const READ_TIME: Duration = Duration::from_millis(500);
 /// How long to wait for the shortcut's keys to be let go.
-const RELEASE_TIME: Duration = Duration::from_millis(1000);
+const RELEASE_TIME: Duration = Duration::from_millis(2000);
+/// One paste at a time: a second one started while the first's stand-in is
+/// on the clipboard would take the stand-in for the original.
+static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// What happened, for the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pasted {
-    /// Pasted, and the original put back.
+    /// Pasted, and the original put back (its memory-block formats; a
+    /// metafile or other drawing handle that came with it is not).
     Restored,
     /// Pasted; the original was too big to keep, or something new was
     /// copied before it could go back.
     Plain,
     /// The clipboard holds no text.
     NoText,
+    /// The shortcut's keys were still held, or a paste was already running;
+    /// nothing was done.
+    Skipped,
 }
 
 /// The clipboard's text as plain text: invisible characters out, no-break
@@ -92,6 +100,19 @@ pub fn kept_aside(format: u32) -> bool {
 /// Paste the clipboard as plain text into the window in front. Blocks for
 /// about a second: call it off the UI thread.
 pub fn paste_plain() -> Result<Pasted> {
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return Ok(Pasted::Skipped);
+    }
+    let done = paste_once();
+    BUSY.store(false, Ordering::Release);
+    done
+}
+
+fn paste_once() -> Result<Pasted> {
+    // Ctrl+V sent while the user still holds keys would mix with them.
+    if !wait_for_release() {
+        return Ok(Pasted::Skipped);
+    }
     let original = copy_aside()?;
     let Some(text) = original
         .iter()
@@ -104,13 +125,13 @@ pub fn paste_plain() -> Result<Pasted> {
     put(&[(CF_UNICODETEXT, utf16_bytes(&text))], true)?;
     // SAFETY: plain query.
     let ours = unsafe { GetClipboardSequenceNumber() };
-    wait_for_release();
     press_ctrl_v();
     std::thread::sleep(READ_TIME);
     // SAFETY: plain query.
     let untouched = unsafe { GetClipboardSequenceNumber() } == ours;
     if keep && untouched && !original.is_empty() {
-        put(&original, false)?;
+        // Private too: clipboard history already has it.
+        put(&original, true)?;
         return Ok(Pasted::Restored);
     }
     Ok(Pasted::Plain)
@@ -132,10 +153,10 @@ fn copy_aside() -> Result<Vec<(u32, Vec<u8>)>> {
                 let global = HGLOBAL(handle.0);
                 let size = GlobalSize(global);
                 let pointer = GlobalLock(global) as *const u8;
-                if size > 0 && !pointer.is_null() {
+                if !pointer.is_null() {
                     total += size;
                     // Past the cap only the text is kept, to paste.
-                    if total <= KEEP_AT_MOST || format == CF_UNICODETEXT {
+                    if size > 0 && (total <= KEEP_AT_MOST || format == CF_UNICODETEXT) {
                         formats.push((format, std::slice::from_raw_parts(pointer, size).to_vec()));
                     }
                     let _ = GlobalUnlock(global);
@@ -228,7 +249,8 @@ fn utf16_bytes(text: &str) -> Vec<u8> {
         .collect()
 }
 
-const MODIFIERS: [VIRTUAL_KEY; 8] = [
+const SHORTCUT_KEYS: [VIRTUAL_KEY; 9] = [
+    VIRTUAL_KEY(0x56), // V
     VK_LSHIFT,
     VK_RSHIFT,
     VK_LCONTROL,
@@ -245,30 +267,18 @@ fn held(key: VIRTUAL_KEY) -> bool {
     state < 0
 }
 
-/// The shortcut's Ctrl, Alt and Shift are still down when it fires; Ctrl+V
-/// pressed then would arrive as Ctrl+Alt+Shift+V. Wait for them to be let
-/// go, and let go of any still held after that.
-fn wait_for_release() {
+/// The shortcut's keys are still down when it fires; Ctrl+V pressed then
+/// would arrive as Ctrl+Alt+V, and a held V would repeat into the app.
+/// Wait for them all to be let go; false if they are still held.
+fn wait_for_release() -> bool {
     let start = Instant::now();
-    while MODIFIERS.iter().any(|key| held(*key)) && start.elapsed() < RELEASE_TIME {
+    while SHORTCUT_KEYS.iter().any(|key| held(*key)) {
+        if start.elapsed() >= RELEASE_TIME {
+            return false;
+        }
         std::thread::sleep(Duration::from_millis(10));
     }
-    let still: Vec<VIRTUAL_KEY> = MODIFIERS.into_iter().filter(|key| held(*key)).collect();
-    if still.is_empty() {
-        return;
-    }
-    let mut keys = Vec::new();
-    // An Alt or Windows key let go on its own opens a menu; an unassigned
-    // key in between makes it a key combination instead.
-    if still
-        .iter()
-        .any(|key| matches!(*key, VK_LMENU | VK_RMENU | VK_LWIN | VK_RWIN))
-    {
-        keys.push(key(VIRTUAL_KEY(0xE8), false));
-        keys.push(key(VIRTUAL_KEY(0xE8), true));
-    }
-    keys.extend(still.into_iter().map(|held| key(held, true)));
-    send(&keys);
+    true
 }
 
 fn press_ctrl_v() {
