@@ -27,6 +27,10 @@ pub struct NowPlaying {
     pub can_next: bool,
     /// The app takes a new position.
     pub can_seek: bool,
+    /// None when the app has no shuffle switch.
+    pub shuffle: Option<bool>,
+    /// None when the app has no repeat switch.
+    pub repeat: Option<Repeat>,
     /// Where playback was when sampled, and the track length; 0 when unknown.
     pub position_ms: u64,
     pub duration_ms: u64,
@@ -40,12 +44,34 @@ impl NowPlaying {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Repeat {
+    Off,
+    /// The whole list or album.
+    All,
+    /// This one track.
+    One,
+}
+
+impl Repeat {
+    /// The next mode on a press, the order players cycle through.
+    pub fn next(self) -> Repeat {
+        match self {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     PlayPause,
     Next,
     Previous,
     /// Jump to this far into the track.
     Seek(u64),
+    Shuffle(bool),
+    Repeat(Repeat),
 }
 
 /// A readable app name from an app user model ID.
@@ -99,6 +125,11 @@ impl Media {
         (latest.0 != seen).then(|| latest.clone())
     }
 
+    /// The latest snapshot.
+    pub fn now(&self) -> Option<NowPlaying> {
+        self.latest.lock().ok()?.1.clone()
+    }
+
     pub fn send(&self, command: Command) {
         let _ = self.commands.send(Some(command));
     }
@@ -135,6 +166,7 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionManager as Manager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
+use windows::Media::MediaPlaybackAutoRepeatMode as RepeatMode;
 
 #[derive(Default)]
 struct Reader {
@@ -201,6 +233,12 @@ impl Reader {
             Command::Next => session.TrySkipNextAsync(),
             Command::Previous => session.TrySkipPreviousAsync(),
             Command::Seek(ms) => seek(&session, ms),
+            Command::Shuffle(on) => session.TryChangeShuffleActiveAsync(on),
+            Command::Repeat(mode) => session.TryChangeAutoRepeatModeAsync(match mode {
+                Repeat::Off => RepeatMode::None,
+                Repeat::All => RepeatMode::List,
+                Repeat::One => RepeatMode::Track,
+            }),
         };
         if let Err(err) = sent.and_then(|op| op.get()) {
             eprintln!("media: {command:?} failed: {err}");
@@ -245,6 +283,25 @@ fn snapshot(session: &Session) -> windows::core::Result<NowPlaying> {
         can_previous: controls.IsPreviousEnabled()?,
         can_next: controls.IsNextEnabled()?,
         can_seek: controls.IsPlaybackPositionEnabled()? && duration > 0,
+        shuffle: if controls.IsShuffleEnabled()? {
+            Some(
+                info.IsShuffleActive()
+                    .and_then(|on| on.Value())
+                    .unwrap_or(false),
+            )
+        } else {
+            None
+        },
+        repeat: if controls.IsRepeatEnabled()? {
+            let mode = info.AutoRepeatMode().and_then(|mode| mode.Value());
+            Some(match mode {
+                Ok(RepeatMode::List) => Repeat::All,
+                Ok(RepeatMode::Track) => Repeat::One,
+                _ => Repeat::Off,
+            })
+        } else {
+            None
+        },
         position_ms: if duration > 0 {
             position.min(duration)
         } else {
@@ -323,6 +380,13 @@ mod tests {
             !art_due(true, ART_TRIES),
             "a track without a cover stops asking"
         );
+    }
+
+    #[test]
+    fn repeat_cycles_like_a_player() {
+        assert_eq!(Repeat::Off.next(), Repeat::All);
+        assert_eq!(Repeat::All.next(), Repeat::One);
+        assert_eq!(Repeat::One.next(), Repeat::Off);
     }
 
     #[test]

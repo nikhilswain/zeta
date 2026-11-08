@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use zeta_core::Feature;
 use zeta_shelf::Item;
 use zeta_ui::flyout::Rect;
+use zeta_ui::island::Repeat as RepeatView;
 use zeta_ui::island::goo::{self, Goo, Pose};
 use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin};
 use zeta_ui::island::music::{self, Tab, panel_height};
@@ -24,7 +25,7 @@ use zeta_win::RECT;
 use zeta_win::drop::{self, DropEvent, Dropped};
 use zeta_win::fluent;
 use zeta_win::island as os;
-use zeta_win::media::{Command, Media, NowPlaying};
+use zeta_win::media::{Command, Media, NowPlaying, Repeat};
 
 use crate::runtime::Runtime;
 
@@ -380,6 +381,13 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
                 MediaButton::Previous => Command::Previous,
                 MediaButton::PlayPause => Command::PlayPause,
                 MediaButton::Next => Command::Next,
+                MediaButton::Shuffle | MediaButton::Repeat => {
+                    let Some(now) = media.now() else { return };
+                    match button {
+                        MediaButton::Shuffle => Command::Shuffle(!now.shuffle.unwrap_or(false)),
+                        _ => Command::Repeat(now.repeat.unwrap_or(Repeat::Off).next()),
+                    }
+                }
             });
         }
     });
@@ -727,6 +735,12 @@ impl Inner {
             can_previous: playing.can_previous,
             can_next: playing.can_next,
             can_seek: playing.can_seek,
+            shuffle: playing.shuffle,
+            repeat: playing.repeat.map(|mode| match mode {
+                Repeat::Off => RepeatView::Off,
+                Repeat::All => RepeatView::All,
+                Repeat::One => RepeatView::One,
+            }),
             position_ms: music::position_now(from, playing.duration_ms, playing.playing, since),
             duration_ms: playing.duration_ms,
             art: self.art.clone(),
@@ -963,6 +977,8 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         can_previous: true,
         can_next: true,
         can_seek: true,
+        shuffle: Some(true),
+        repeat: Some(RepeatView::All),
         position_ms: 83_000,
         duration_ms: 214_000,
         art: items

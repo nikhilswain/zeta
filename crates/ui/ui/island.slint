@@ -29,6 +29,10 @@ export struct MusicData {
     total: string,
     length-s: int,
     can-seek: bool,
+    /// -1 when the app has no shuffle switch, else 0 off, 1 on.
+    shuffle: int,
+    /// -1 when the app has no repeat switch, else 0 off, 1 all, 2 one.
+    repeat: int,
     art: image,
     has-art: bool,
 }
@@ -119,6 +123,34 @@ component RoundButton inherits Rectangle {
     }
     touch := TouchArea {
         enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// A small switch for the music controls, lit while on.
+component Switch inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> on;
+    callback clicked;
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background: root.on ? #ffffff2e : touch.has-hover ? #ffffff1a : transparent;
+    animate background { duration: Motion.fast; }
+    accessible-role: checkbox;
+    accessible-checked: root.on;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        text: root.icon;
+        font-size: 13px;
+        color: root.on ? white : #ffffff8c;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -394,7 +426,7 @@ export component Island inherits Window {
     callback open-item(int);
     callback open-link(int);
     callback copy-link(int);
-    /// 0 previous, 1 play/pause, 2 next.
+    /// 0 previous, 1 play/pause, 2 next, 3 shuffle, 4 repeat.
     callback media(int);
     /// 0..1 through the track.
     callback seek(float);
@@ -691,6 +723,24 @@ export component Island inherits Window {
                 width: parent.width;
                 music: root.music;
                 seek(fraction) => { root.seek(fraction); }
+            }
+            HorizontalLayout {
+                x: 0;
+                y: 102px;
+                height: 28px;
+                spacing: 4px;
+                if root.music.shuffle >= 0: Switch {
+                    icon: "\u{E8B1}";
+                    label: "Shuffle";
+                    on: root.music.shuffle == 1;
+                    clicked => { root.media(3); }
+                }
+                if root.music.repeat >= 0: Switch {
+                    icon: root.music.repeat == 2 ? "\u{E8ED}" : "\u{E8EE}";
+                    label: root.music.repeat == 2 ? "Repeat one" : "Repeat";
+                    on: root.music.repeat > 0;
+                    clicked => { root.media(4); }
+                }
             }
         }
     }

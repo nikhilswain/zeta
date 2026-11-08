@@ -74,9 +74,19 @@ pub struct MusicView {
     pub can_previous: bool,
     pub can_next: bool,
     pub can_seek: bool,
+    /// None when the app has no such switch.
+    pub shuffle: Option<bool>,
+    pub repeat: Option<Repeat>,
     pub position_ms: u64,
     pub duration_ms: u64,
     pub art: Option<Image>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Repeat {
+    Off,
+    All,
+    One,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +94,8 @@ pub enum MediaButton {
     Previous,
     PlayPause,
     Next,
+    Shuffle,
+    Repeat,
 }
 
 /// Logical height of the open panel.
@@ -193,6 +205,13 @@ impl IslandUi {
             total: music::clock(m.duration_ms).into(),
             length_s: i32::try_from(m.duration_ms / 1000).unwrap_or(i32::MAX),
             can_seek: m.can_seek,
+            shuffle: m.shuffle.map_or(-1, i32::from),
+            repeat: match m.repeat {
+                None => -1,
+                Some(Repeat::Off) => 0,
+                Some(Repeat::All) => 1,
+                Some(Repeat::One) => 2,
+            },
             has_art: m.art.is_some(),
             art: m.art.clone().unwrap_or_default(),
         });
@@ -227,6 +246,8 @@ impl IslandUi {
             f(match button {
                 0 => MediaButton::Previous,
                 2 => MediaButton::Next,
+                3 => MediaButton::Shuffle,
+                4 => MediaButton::Repeat,
                 _ => MediaButton::PlayPause,
             })
         });
@@ -380,9 +401,13 @@ mod tests {
     }
 
     fn open_panel() -> IslandUi {
+        open_panel_at(152.0)
+    }
+
+    fn open_panel_at(height: f32) -> IslandUi {
         i_slint_backend_testing::init_no_event_loop();
         let ui = IslandUi::new().expect("island");
-        let mut shape = Goo::new(goo::Pose::Open { height: 152.0 });
+        let mut shape = Goo::new(goo::Pose::Open { height });
         shape.snap();
         ui.set_frame(&shape);
         ui
@@ -427,7 +452,7 @@ mod tests {
 
     #[test]
     fn the_music_tab_plays_and_pauses() {
-        let ui = open_panel();
+        let ui = open_panel_at(music::panel_height(music::Tab::Music, 0, 0));
         ui.set_music(Some(&MusicView {
             title: "Song".into(),
             artist: "Band".into(),
@@ -436,6 +461,8 @@ mod tests {
             can_previous: true,
             can_next: true,
             can_seek: true,
+            shuffle: Some(false),
+            repeat: Some(Repeat::One),
             position_ms: 30_000,
             duration_ms: 120_000,
             art: None,
@@ -458,6 +485,13 @@ mod tests {
         // The bar runs from x = 104, 392 wide, at y = 142.
         click(&ui, 300.0, 142.0);
         assert!((sought.get() - 0.5).abs() < 0.01, "got {}", sought.get());
+        assert_eq!(component.get_music().shuffle, 0);
+        assert_eq!(component.get_music().repeat, 2);
+        // The switches sit under the cover: shuffle at x = 60, repeat at 92.
+        click(&ui, 74.0, 172.0);
+        assert_eq!(pressed.get(), Some(MediaButton::Shuffle));
+        click(&ui, 106.0, 172.0);
+        assert_eq!(pressed.get(), Some(MediaButton::Repeat));
         ui.set_music(None);
         assert!(!component.get_music_on());
     }

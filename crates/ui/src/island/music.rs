@@ -34,7 +34,7 @@ pub fn panel_height(tab: Tab, shelf: usize, links: usize) -> f32 {
         Tab::Shelf => super::open_height(shelf),
         Tab::Links if links == 0 => 104.0,
         Tab::Links => 46.0 + links.min(ROWS_SHOWN) as f32 * 34.0 + 12.0,
-        Tab::Music => 160.0,
+        Tab::Music => 196.0,
     }
 }
 
@@ -87,7 +87,7 @@ mod tests {
             panel_height(Tab::Links, 0, 40)
         );
         assert!(panel_height(Tab::Links, 0, 40) <= 220.0);
-        assert_eq!(panel_height(Tab::Music, 0, 0), 160.0);
+        assert_eq!(panel_height(Tab::Music, 0, 0), 196.0);
         for tab in [Tab::Shelf, Tab::Links, Tab::Music] {
             assert_eq!(Tab::from_index(tab.index()), tab);
         }
