@@ -23,11 +23,16 @@ struct Saved {
 }
 
 impl Saved {
-    fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+    /// The record, and whether it was there but could not be read: then
+    /// what Zeta muted is unknown.
+    fn load(path: &Path) -> (Self, bool) {
+        match std::fs::read_to_string(path) {
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(saved) => (saved, false),
+                Err(_) => (Self::default(), true),
+            },
+            Err(_) => (Self::default(), false),
+        }
     }
 
     fn save(&self, path: &Path) {
@@ -55,16 +60,17 @@ pub struct MicMute {
 
 impl MicMute {
     pub fn start(path: PathBuf) -> Self {
-        let saved = Saved::load(&path);
+        let (saved, damaged) = Saved::load(&path);
         let muting = Arc::new(AtomicBool::new(saved.muting));
         let failed = Arc::new(AtomicBool::new(false));
         let (orders, inbox) = mpsc::channel();
         let shared = failed.clone();
         let spawned = std::thread::Builder::new()
             .name("zeta-mic".into())
-            .spawn(move || serve(&inbox, saved, &path, &shared));
+            .spawn(move || serve(&inbox, saved, damaged, &path, &shared));
         if let Err(err) = spawned {
             elog!("mic: cannot start: {err}");
+            failed.store(true, Ordering::SeqCst);
         }
         Self {
             orders,
@@ -82,8 +88,13 @@ impl MicMute {
     }
 
     pub fn set(&self, muting: bool) {
-        self.muting.store(muting, Ordering::SeqCst);
-        let _ = self.orders.send(muting);
+        if self.orders.send(muting).is_ok() {
+            self.muting.store(muting, Ordering::SeqCst);
+        } else {
+            // Nothing is holding the mics: never claim they are muted.
+            self.muting.store(false, Ordering::SeqCst);
+            self.failed.store(true, Ordering::SeqCst);
+        }
     }
 
     pub fn toggle(&self) -> bool {
@@ -93,12 +104,20 @@ impl MicMute {
     }
 }
 
-fn serve(inbox: &Receiver<bool>, mut saved: Saved, path: &Path, failed: &AtomicBool) {
+fn serve(
+    inbox: &Receiver<bool>,
+    mut saved: Saved,
+    mut damaged: bool,
+    path: &Path,
+    failed: &AtomicBool,
+) {
     zeta_win::web::init_thread();
-    let mut asked = false;
+    // A mute carried over from the last run is put back at once.
+    let mut asked = saved.muting;
+    let mut wait = Duration::ZERO;
     loop {
         let before = saved.clone();
-        match inbox.recv_timeout(RECHECK) {
+        match inbox.recv_timeout(wait) {
             Ok(muting) => {
                 saved.muting = muting;
                 asked = true;
@@ -106,6 +125,7 @@ fn serve(inbox: &Receiver<bool>, mut saved: Saved, path: &Path, failed: &AtomicB
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
+        wait = RECHECK;
         // Nothing held and nothing asked: leave the mics alone.
         if !asked && !saved.muting && saved.claims.is_empty() {
             continue;
@@ -116,20 +136,29 @@ fn serve(inbox: &Receiver<bool>, mut saved: Saved, path: &Path, failed: &AtomicB
             }
             continue;
         };
-        let changes = if asked && !saved.muting && saved.claims.is_empty() {
-            // Unmute with no record of what was muted: give everything back.
+        let changes = if asked && !saved.muting && damaged {
+            // The record was lost: give everything back.
+            damaged = false;
             mic::release_all(&inputs)
         } else {
             mic::plan(saved.muting, &inputs, &mut saved.claims)
         };
         asked = false;
-        match mic::apply(&changes) {
-            Ok(took) => failed.store(!took, Ordering::SeqCst),
+        let refused = match mic::apply(&changes) {
+            Ok(refused) => refused,
             Err(err) => {
                 elog!("mic: {err}");
-                failed.store(true, Ordering::SeqCst);
+                changes.iter().map(|(id, _)| id.clone()).collect()
+            }
+        };
+        // A mic that would not unmute stays claimed, to be tried again.
+        for (id, mute) in &changes {
+            if !mute && refused.contains(id) && !saved.claims.contains(id) {
+                saved.claims.push(id.clone());
             }
         }
+        let short = !refused.is_empty() || (saved.muting && mic::any_out_of_reach(&inputs));
+        failed.store(short, Ordering::SeqCst);
         if saved != before {
             saved.save(path);
         }

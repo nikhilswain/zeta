@@ -761,10 +761,10 @@ component Fader inherits Rectangle {
             if e.delta-y == 0 {
                 return reject;
             }
-            root.held = clamp(round(root.shown * 50 + (e.delta-y > 0 ? 1 : -1)) / 50, 0, 1);
+            // From the real level, even while muted: raising it unmutes.
+            root.held = clamp(round((root.held >= 0 ? root.held : max(root.channel.level, 0)) * 50 + (e.delta-y > 0 ? 1 : -1)) / 50, 0, 1);
             root.changed(root.held);
-            settle.running = false;
-            settle.running = true;
+            settle.restart();
             accept
         }
     }

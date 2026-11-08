@@ -204,13 +204,17 @@ pub fn open_height(count: usize) -> f32 {
 /// The island window.
 pub struct IslandUi {
     window: crate::Island,
+    /// The app channels, changed row by row so a fader being dragged is
+    /// not rebuilt under the pointer.
+    mixer_apps: Rc<VecModel<crate::ChannelData>>,
 }
 
 impl IslandUi {
     pub fn new() -> Result<Self, slint::PlatformError> {
-        Ok(Self {
-            window: crate::Island::new()?,
-        })
+        let window = crate::Island::new()?;
+        let mixer_apps = Rc::new(VecModel::default());
+        window.set_mixer_apps(mixer_apps.clone().into());
+        Ok(Self { window, mixer_apps })
     }
 
     pub fn window(&self) -> &slint::Window {
@@ -344,9 +348,24 @@ impl IslandUi {
     pub fn set_mixer(&self, output: &ChannelView, mic: &ChannelView, apps: &[ChannelView]) {
         self.window.set_mixer_output(output.data());
         self.window.set_mixer_mic(mic.data());
-        let apps: Vec<crate::ChannelData> = apps.iter().map(ChannelView::data).collect();
-        self.window
-            .set_mixer_apps(Rc::new(VecModel::from(apps)).into());
+        use slint::Model;
+        let same_rows = self.mixer_apps.row_count() == apps.len()
+            && apps.iter().enumerate().all(|(i, app)| {
+                self.mixer_apps
+                    .row_data(i)
+                    .is_some_and(|row| row.key == app.key.as_str())
+            });
+        if same_rows {
+            for (i, app) in apps.iter().enumerate() {
+                let data = app.data();
+                if self.mixer_apps.row_data(i).as_ref() != Some(&data) {
+                    self.mixer_apps.set_row_data(i, data);
+                }
+            }
+        } else {
+            self.mixer_apps
+                .set_vec(apps.iter().map(ChannelView::data).collect::<Vec<_>>());
+        }
     }
 
     /// Every mic is held muted; `failed` when one would not mute.
@@ -712,6 +731,31 @@ mod tests {
         click(&ui, 260.0, 195.0);
         click(&ui, 172.0, 195.0);
         assert_eq!(*muted.borrow(), ["spotify", "mic"]);
+        // A new reading mid-drag leaves the fader under the pointer alone.
+        {
+            use slint::platform::{PointerEventButton, WindowEvent};
+            let button = PointerEventButton::Left;
+            let at = |y: f32| slint::LogicalPosition::new(260.0, y);
+            let window = ui.window();
+            levels.borrow_mut().clear();
+            window.dispatch_event(WindowEvent::PointerMoved {
+                position: at(121.0),
+            });
+            window.dispatch_event(WindowEvent::PointerPressed {
+                position: at(121.0),
+                button,
+            });
+            let mut louder = channel("spotify");
+            louder.peak = 0.8;
+            ui.set_mixer(&channel(""), &channel("mic"), &[louder]);
+            window.dispatch_event(WindowEvent::PointerMoved { position: at(90.0) });
+            window.dispatch_event(WindowEvent::PointerReleased {
+                position: at(90.0),
+                button,
+            });
+            let last = levels.borrow().last().cloned().expect("drag seen");
+            assert!(last.1 > 0.8, "{last:?}");
+        }
         // Without the feature the tab goes back to Music.
         ui.set_mixer_on(false);
         assert_eq!(ui.tab(), music::Tab::Music);

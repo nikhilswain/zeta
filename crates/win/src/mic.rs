@@ -18,7 +18,8 @@ use crate::volume::Level;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
     pub id: String,
-    pub muted: bool,
+    /// None when the mic has no mute Zeta can reach.
+    pub muted: Option<bool>,
 }
 
 /// What to change so the mics agree with `muting`: (id, mute) pairs. Updates
@@ -27,7 +28,7 @@ pub fn plan(muting: bool, inputs: &[Input], claims: &mut Vec<String>) -> Vec<(St
     let mut changes = Vec::new();
     if muting {
         for input in inputs {
-            if !input.muted {
+            if input.muted == Some(false) {
                 changes.push((input.id.clone(), true));
                 if !claims.contains(&input.id) {
                     claims.push(input.id.clone());
@@ -36,8 +37,8 @@ pub fn plan(muting: bool, inputs: &[Input], claims: &mut Vec<String>) -> Vec<(St
         }
     } else {
         for input in inputs {
-            if claims.contains(&input.id) {
-                if input.muted {
+            if claims.contains(&input.id) && input.muted.is_some() {
+                if input.muted == Some(true) {
                     changes.push((input.id.clone(), false));
                 }
                 claims.retain(|id| *id != input.id);
@@ -47,14 +48,19 @@ pub fn plan(muting: bool, inputs: &[Input], claims: &mut Vec<String>) -> Vec<(St
     changes
 }
 
-/// Unmuting with no record of what Zeta muted: everything comes back, since
-/// a mic stuck muted is the worse mistake.
+/// Unmuting when the record of what Zeta muted was lost (a damaged file):
+/// everything comes back, since a mic stuck muted is the worse mistake.
 pub fn release_all(inputs: &[Input]) -> Vec<(String, bool)> {
     inputs
         .iter()
-        .filter(|input| input.muted)
+        .filter(|input| input.muted == Some(true))
         .map(|input| (input.id.clone(), false))
         .collect()
+}
+
+/// A mic Zeta cannot mute is connected.
+pub fn any_out_of_reach(inputs: &[Input]) -> bool {
+    inputs.iter().any(|input| input.muted.is_none())
 }
 
 fn devices() -> windows::core::Result<Vec<(String, IMMDevice)>> {
@@ -87,29 +93,26 @@ pub fn inputs() -> windows::core::Result<Vec<Input>> {
     for (id, device) in devices()? {
         // SAFETY: as above.
         let muted = endpoint(&device).and_then(|v| unsafe { v.GetMute() });
-        if let Ok(muted) = muted {
-            found.push(Input {
-                id,
-                muted: muted.as_bool(),
-            });
-        }
+        found.push(Input {
+            id,
+            muted: muted.ok().map(|m| m.as_bool()),
+        });
     }
     Ok(found)
 }
 
-/// Apply `changes`; false when a mic did not take it (checked by reading
-/// it back, as some drivers say yes and do nothing).
-pub fn apply(changes: &[(String, bool)]) -> windows::core::Result<bool> {
+/// Apply `changes`; the ids of mics that did not take it (checked by
+/// reading it back, as some drivers say yes and do nothing).
+pub fn apply(changes: &[(String, bool)]) -> windows::core::Result<Vec<String>> {
+    let mut refused: Vec<String> = changes.iter().map(|(id, _)| id.clone()).collect();
     if changes.is_empty() {
-        return Ok(true);
+        return Ok(refused);
     }
-    let mut all = true;
     for (id, device) in devices()? {
         let Some((_, mute)) = changes.iter().find(|(wanted, _)| *wanted == id) else {
             continue;
         };
         let Ok(volume) = endpoint(&device) else {
-            all = false;
             continue;
         };
         // SAFETY: as above.
@@ -117,9 +120,11 @@ pub fn apply(changes: &[(String, bool)]) -> windows::core::Result<bool> {
             volume.SetMute(*mute, &GUID::zeroed()).is_ok()
                 && volume.GetMute().is_ok_and(|now| now.as_bool() == *mute)
         };
-        all &= took;
+        if took {
+            refused.retain(|other| *other != id);
+        }
     }
-    Ok(all)
+    Ok(refused)
 }
 
 /// The default mic's level, as Windows' sound settings show it.
@@ -166,8 +171,23 @@ mod tests {
     fn mic(id: &str, muted: bool) -> Input {
         Input {
             id: id.into(),
-            muted,
+            muted: Some(muted),
         }
+    }
+
+    #[test]
+    fn mics_already_muted_by_hand_are_never_claimed_or_unmuted() {
+        let mut claims = Vec::new();
+        let muted = [mic("desk", true), mic("headset", true)];
+        assert!(plan(true, &muted, &mut claims).is_empty());
+        assert!(claims.is_empty());
+        assert!(plan(false, &muted, &mut claims).is_empty());
+        // One without a mute Zeta can reach is flagged, not skipped quietly.
+        let odd = Input {
+            id: "virtual".into(),
+            muted: None,
+        };
+        assert!(any_out_of_reach(&[mic("desk", false), odd]));
     }
 
     #[test]

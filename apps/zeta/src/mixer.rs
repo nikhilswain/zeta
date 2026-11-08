@@ -24,11 +24,13 @@ pub struct Desk {
 
 pub enum Change {
     App(String, f32),
-    AppMute(String, bool),
     Output(f32),
-    OutputMute(bool),
     Mic(f32),
-    MicMute(bool),
+    /// Flip the mute, as it is now (not as the last reading had it).
+    ToggleApp(String),
+    ToggleOutput,
+    /// The default mic only; mic mute holds every mic instead.
+    ToggleMic,
 }
 
 type Latest = Arc<Mutex<(u64, Desk)>>;
@@ -102,6 +104,8 @@ fn serve(inbox: &Receiver<Change>, latest: &Latest, watching: &AtomicBool) {
             Err(RecvTimeoutError::Disconnected) => break,
         }
         if !watching.load(Ordering::SeqCst) {
+            // Opened again on the next look: the default may change meanwhile.
+            output = None;
             continue;
         }
         // The default output changes with headphones: reopen now and then.
@@ -110,10 +114,18 @@ fn serve(inbox: &Receiver<Change>, latest: &Latest, watching: &AtomicBool) {
             output = Output::open().ok();
             opened = 0;
         }
+        // A failed read keeps the last apps rather than showing none.
+        let apps = match mixer::list() {
+            Ok(apps) => apps,
+            Err(_) => latest
+                .lock()
+                .map(|slot| slot.1.apps.clone())
+                .unwrap_or_default(),
+        };
         let desk = Desk {
             output: output.as_ref().and_then(|o| o.level().ok()),
             mic: mic::level().ok(),
-            apps: mixer::list().unwrap_or_default(),
+            apps,
         };
         if let Ok(mut slot) = latest.lock()
             && slot.1 != desk
@@ -124,20 +136,21 @@ fn serve(inbox: &Receiver<Change>, latest: &Latest, watching: &AtomicBool) {
     }
 }
 
-/// A drag sends many levels for one control; only its last matters.
+/// A drag sends many levels in a row for one control; only the last of
+/// each run matters. Anything else keeps its place.
 fn latest_of_each(changes: Vec<Change>) -> Vec<Change> {
     let mut kept: Vec<Change> = Vec::new();
     for change in changes {
-        let same = |a: &Change| match (a, &change) {
-            (Change::App(x, _), Change::App(y, _)) => x == y,
-            (Change::Output(_), Change::Output(_)) | (Change::Mic(_), Change::Mic(_)) => true,
+        let same = match (kept.last(), &change) {
+            (Some(Change::App(x, _)), Change::App(y, _)) => x == y,
+            (Some(Change::Output(_)), Change::Output(_))
+            | (Some(Change::Mic(_)), Change::Mic(_)) => true,
             _ => false,
         };
-        if let Some(at) = kept.iter().position(same) {
-            kept[at] = change;
-        } else {
-            kept.push(change);
+        if same {
+            kept.pop();
         }
+        kept.push(change);
     }
     kept
 }
@@ -148,17 +161,17 @@ fn apply(change: &Change, output: &mut Option<Output>) {
     }
     let done = match change {
         Change::App(key, level) => mixer::set_volume(key, *level),
-        Change::AppMute(key, muted) => mixer::set_muted(key, *muted),
+        Change::ToggleApp(key) => mixer::toggle_muted(key),
         Change::Output(level) => match output {
             Some(o) => o.set_volume(*level),
             None => Ok(()),
         },
-        Change::OutputMute(muted) => match output {
-            Some(o) => o.set_muted(*muted),
+        Change::ToggleOutput => match output {
+            Some(o) => o.level().and_then(|now| o.set_muted(!now.muted)),
             None => Ok(()),
         },
         Change::Mic(level) => mic::set_level(*level),
-        Change::MicMute(muted) => mic::set_default_muted(*muted),
+        Change::ToggleMic => mic::level().and_then(|now| mic::set_default_muted(!now.muted)),
     };
     if let Err(err) = done {
         elog!("mixer: {err}");
@@ -173,10 +186,11 @@ mod tests {
     fn a_drag_keeps_only_its_last_level() {
         let kept = latest_of_each(vec![
             Change::App("a".into(), 0.1),
-            Change::Output(0.2),
             Change::App("a".into(), 0.3),
-            Change::App("b".into(), 0.4),
+            Change::Output(0.2),
             Change::Output(0.5),
+            Change::ToggleApp("a".into()),
+            Change::App("a".into(), 0.4),
         ]);
         let levels: Vec<f32> = kept
             .iter()
@@ -185,6 +199,7 @@ mod tests {
                 _ => -1.0,
             })
             .collect();
-        assert_eq!(levels, [0.3, 0.5, 0.4]);
+        // The mute stays between the levels it came between.
+        assert_eq!(levels, [0.3, 0.5, -1.0, 0.4]);
     }
 }

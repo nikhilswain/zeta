@@ -487,35 +487,23 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
     let desk = extras.clone();
     let mics = runtime.clone();
     ui.on_mixer_mute(move |key| {
-        let Some(mixer) = desk.mixer.borrow().as_ref().map(|m| m.now().1) else {
-            return;
-        };
         let send = |change| {
             if let Some(mixer) = desk.mixer.borrow().as_ref() {
                 mixer.send(change);
             }
         };
         match key.as_str() {
-            "" => send(Change::OutputMute(
-                !mixer.output.is_some_and(|level| level.muted),
-            )),
+            "" => send(Change::ToggleOutput),
             "mic" => {
                 let mut runtime = mics.borrow_mut();
                 // With mic mute installed the button holds every mic muted;
                 // otherwise it mutes the default one, as Windows' would.
                 let muting = runtime.mic_muting();
                 if !runtime.set_mic_muting(!muting) {
-                    send(Change::MicMute(!mixer.mic.is_some_and(|level| level.muted)));
+                    send(Change::ToggleMic);
                 }
             }
-            _ => {
-                let muted = mixer
-                    .apps
-                    .iter()
-                    .find(|app| app.key == key)
-                    .is_some_and(|app| app.muted);
-                send(Change::AppMute(key, !muted));
-            }
+            _ => send(Change::ToggleApp(key)),
         }
     });
     let consent = runtime.clone();

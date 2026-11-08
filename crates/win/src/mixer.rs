@@ -4,6 +4,8 @@
 //! they are one row here, keyed by the program's path. Owned by one
 //! thread; COM must be initialised there.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
@@ -14,7 +16,8 @@ use windows::Win32::Media::Audio::{
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
@@ -70,8 +73,8 @@ fn sessions() -> windows::core::Result<Vec<Session>> {
             let key = if system {
                 SYSTEM.to_string()
             } else {
-                match image_path(pid) {
-                    Some(path) => path.to_lowercase(),
+                match session_path(&control, pid) {
+                    Some(path) => path,
                     None => continue,
                 }
             };
@@ -81,8 +84,41 @@ fn sessions() -> windows::core::Result<Vec<Session>> {
     }
 }
 
-/// Every app with sound on the default output, one row each: playing ones
-/// first, then by name; Windows' own sounds last.
+thread_local! {
+    /// A session's program, by the session's own id (unique, unlike a pid
+    /// that Windows hands out again).
+    static PATHS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+    /// A program's name, by its path.
+    static NAMES: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
+
+/// The lower-cased program path behind a session, looked up once.
+fn session_path(control: &IAudioSessionControl2, pid: u32) -> Option<String> {
+    // SAFETY: the id string is copied, then freed with the allocator that
+    // made it.
+    let instance = unsafe {
+        let raw = control.GetSessionInstanceIdentifier().ok()?;
+        let text = raw.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(raw.0 as *const _));
+        text
+    };
+    if let Some(path) = PATHS.with(|paths| paths.borrow().get(&instance).cloned()) {
+        return Some(path);
+    }
+    let path = image_path(pid)?.to_lowercase();
+    PATHS.with(|paths| {
+        let mut paths = paths.borrow_mut();
+        if paths.len() > 512 {
+            paths.clear();
+        }
+        paths.insert(instance, path.clone());
+    });
+    Some(path)
+}
+
+/// Every app with sound on the default output, one row each, by name (a
+/// steady order, so rows do not jump as apps start and stop); Windows' own
+/// sounds last.
 pub fn list() -> windows::core::Result<Vec<AppAudio>> {
     let mut apps: Vec<AppAudio> = Vec::new();
     for session in sessions()? {
@@ -132,10 +168,10 @@ pub fn list() -> windows::core::Result<Vec<AppAudio>> {
         }
     }
     apps.sort_by(|a, b| {
-        (a.key == SYSTEM, !a.active, a.name.to_lowercase()).cmp(&(
+        (a.key == SYSTEM, a.name.to_lowercase(), &a.key).cmp(&(
             b.key == SYSTEM,
-            !b.active,
             b.name.to_lowercase(),
+            &b.key,
         ))
     });
     Ok(apps)
@@ -168,16 +204,35 @@ pub fn set_muted(key: &str, muted: bool) -> windows::core::Result<()> {
     })
 }
 
+/// Flip one app's mute, by how its first session is now.
+pub fn toggle_muted(key: &str) -> windows::core::Result<()> {
+    let now = sessions()?
+        .iter()
+        .filter(|s| s.key == key)
+        .find_map(|s| s.control.cast::<ISimpleAudioVolume>().ok())
+        // SAFETY: as above.
+        .map(|level| unsafe { level.GetMute() }.is_ok_and(|m| m.as_bool()));
+    match now {
+        Some(muted) => set_muted(key, !muted),
+        None => Ok(()),
+    }
+}
+
 fn each(
     key: &str,
     change: impl Fn(&ISimpleAudioVolume) -> windows::core::Result<()>,
 ) -> windows::core::Result<()> {
+    // Every session gets it, even past one that refuses.
+    let mut first = Ok(());
     for session in sessions()?.iter().filter(|s| s.key == key) {
-        if let Ok(level) = session.control.cast::<ISimpleAudioVolume>() {
-            change(&level)?;
+        if let Ok(level) = session.control.cast::<ISimpleAudioVolume>()
+            && let Err(err) = change(&level)
+            && first.is_ok()
+        {
+            first = Err(err);
         }
     }
-    Ok(())
+    first
 }
 
 fn image_path(pid: u32) -> Option<String> {
@@ -208,9 +263,14 @@ fn image_path(pid: u32) -> Option<String> {
 
 /// The program's own name ("Google Chrome"), else its file name.
 fn app_name(path: &str, _pid: u32) -> String {
-    description(path)
+    if let Some(name) = NAMES.with(|names| names.borrow().get(path).cloned()) {
+        return name;
+    }
+    let name = description(path)
         .filter(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| crate::media::app_label(path))
+        .unwrap_or_else(|| crate::media::app_label(path));
+    NAMES.with(|names| names.borrow_mut().insert(path.to_string(), name.clone()));
+    name
 }
 
 /// The FileDescription in the program's version resource.
@@ -223,7 +283,8 @@ fn description(path: &str) -> Option<String> {
         if size == 0 {
             return None;
         }
-        let mut data = vec![0u8; size as usize];
+        // u32s, so the u16 text read out of it is aligned.
+        let mut data = vec![0u32; (size as usize).div_ceil(4)];
         GetFileVersionInfoW(PCWSTR(path.as_ptr()), 0, size, data.as_mut_ptr().cast()).ok()?;
         // The first language the file lists.
         let mut table: *mut core::ffi::c_void = std::ptr::null_mut();
