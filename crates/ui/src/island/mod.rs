@@ -77,6 +77,9 @@ pub struct MusicView {
     /// None when the app has no such switch.
     pub shuffle: Option<bool>,
     pub repeat: Option<Repeat>,
+    /// The system output, 0..1; None when there is none.
+    pub volume: Option<f32>,
+    pub muted: bool,
     pub position_ms: u64,
     pub duration_ms: u64,
     pub art: Option<Image>,
@@ -96,6 +99,7 @@ pub enum MediaButton {
     Next,
     Shuffle,
     Repeat,
+    Mute,
 }
 
 /// Logical height of the open panel.
@@ -212,6 +216,8 @@ impl IslandUi {
                 Some(Repeat::All) => 1,
                 Some(Repeat::One) => 2,
             },
+            volume: m.volume.map_or(-1.0, |v| v.clamp(0.0, 1.0)),
+            muted: m.muted,
             has_art: m.art.is_some(),
             art: m.art.clone().unwrap_or_default(),
         });
@@ -248,9 +254,20 @@ impl IslandUi {
                 2 => MediaButton::Next,
                 3 => MediaButton::Shuffle,
                 4 => MediaButton::Repeat,
+                5 => MediaButton::Mute,
                 _ => MediaButton::PlayPause,
             })
         });
+    }
+
+    /// The system volume to set, 0..1.
+    pub fn on_volume(&self, f: impl Fn(f32) + 'static) {
+        self.window.on_volume(move |level| f(level.clamp(0.0, 1.0)));
+    }
+
+    /// Mouse wheel notches over the volume, up positive.
+    pub fn on_volume_wheel(&self, f: impl Fn(i32) + 'static) {
+        self.window.on_volume_wheel(f);
     }
 
     /// How far into the track to jump, 0..1.
@@ -463,6 +480,8 @@ mod tests {
             can_seek: true,
             shuffle: Some(false),
             repeat: Some(Repeat::One),
+            volume: Some(0.5),
+            muted: false,
             position_ms: 30_000,
             duration_ms: 120_000,
             art: None,
@@ -492,6 +511,15 @@ mod tests {
         assert_eq!(pressed.get(), Some(MediaButton::Shuffle));
         click(&ui, 106.0, 172.0);
         assert_eq!(pressed.get(), Some(MediaButton::Repeat));
+        // Volume: 190 wide at the right, so from x = 350; mute first, then
+        // a bar from 386, 148 wide.
+        click(&ui, 364.0, 172.0);
+        assert_eq!(pressed.get(), Some(MediaButton::Mute));
+        let level = Rc::new(Cell::new(-1.0));
+        let seen = level.clone();
+        ui.on_volume(move |v| seen.set(v));
+        click(&ui, 386.0 + 148.0 * 0.75, 172.0);
+        assert!((level.get() - 0.75).abs() < 0.01, "got {}", level.get());
         ui.set_music(None);
         assert!(!component.get_music_on());
     }

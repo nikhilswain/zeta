@@ -26,6 +26,7 @@ use zeta_win::drop::{self, DropEvent, Dropped};
 use zeta_win::fluent;
 use zeta_win::island as os;
 use zeta_win::media::{Command, Media, NowPlaying, Repeat};
+use zeta_win::volume;
 
 use crate::runtime::Runtime;
 
@@ -372,6 +373,20 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
             elog!("copy link: {err}");
         }
     });
+    let mixer = extras.clone();
+    ui.on_volume(move |level| {
+        if let Some(media) = mixer.media.borrow().as_ref() {
+            media.send(Command::Volume(level));
+        }
+    });
+    let mixer = extras.clone();
+    ui.on_volume_wheel(move |notches| {
+        if let Some(media) = mixer.media.borrow().as_ref()
+            && let Some(level) = media.now().and_then(|now| now.volume)
+        {
+            media.send(Command::Volume(volume::wheel(level.volume, notches as f32)));
+        }
+    });
     let seeker = extras.clone();
     ui.on_seek(move |fraction| seeker.seek.set(Some(fraction)));
     let media = extras.clone();
@@ -381,11 +396,14 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
                 MediaButton::Previous => Command::Previous,
                 MediaButton::PlayPause => Command::PlayPause,
                 MediaButton::Next => Command::Next,
-                MediaButton::Shuffle | MediaButton::Repeat => {
+                MediaButton::Shuffle | MediaButton::Repeat | MediaButton::Mute => {
                     let Some(now) = media.now() else { return };
                     match button {
                         MediaButton::Shuffle => Command::Shuffle(!now.shuffle.unwrap_or(false)),
-                        _ => Command::Repeat(now.repeat.unwrap_or(Repeat::Off).next()),
+                        MediaButton::Repeat => {
+                            Command::Repeat(now.repeat.unwrap_or(Repeat::Off).next())
+                        }
+                        _ => Command::Mute(!now.volume.is_some_and(|level| level.muted)),
                     }
                 }
             });
@@ -736,6 +754,8 @@ impl Inner {
             can_next: playing.can_next,
             can_seek: playing.can_seek,
             shuffle: playing.shuffle,
+            volume: playing.volume.map(|level| level.volume),
+            muted: playing.volume.is_some_and(|level| level.muted),
             repeat: playing.repeat.map(|mode| match mode {
                 Repeat::Off => RepeatView::Off,
                 Repeat::All => RepeatView::All,
@@ -979,6 +999,8 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         can_seek: true,
         shuffle: Some(true),
         repeat: Some(RepeatView::All),
+        volume: Some(0.6),
+        muted: false,
         position_ms: 83_000,
         duration_ms: 214_000,
         art: items

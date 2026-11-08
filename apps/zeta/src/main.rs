@@ -105,7 +105,7 @@ fn run() -> i32 {
         Some("--media-probe") => match zeta_win::media::probe() {
             Some(now) => {
                 out!(
-                    "{} - {} ({}) playing={} {}/{} ms art={}",
+                    "{} - {} ({}) playing={} {}/{} ms art={} seek={} shuffle={:?} repeat={:?} volume={:?}",
                     now.title,
                     now.artist,
                     now.app,
@@ -113,7 +113,11 @@ fn run() -> i32 {
                     now.position_ms,
                     now.duration_ms,
                     now.art
-                        .map_or("none".into(), |a| format!("{}x{}", a.width, a.height))
+                        .map_or("none".into(), |a| format!("{}x{}", a.width, a.height)),
+                    now.can_seek,
+                    now.shuffle,
+                    now.repeat,
+                    now.volume,
                 );
                 0
             }

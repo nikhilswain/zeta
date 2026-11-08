@@ -7,6 +7,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::volume::{Level, Output};
+
 /// Album art, decoded and scaled down for the island.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Art {
@@ -16,7 +18,7 @@ pub struct Art {
     pub rgba: Vec<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NowPlaying {
     /// The playing app, readable ("Spotify", "Chrome").
     pub app: String,
@@ -31,6 +33,8 @@ pub struct NowPlaying {
     pub shuffle: Option<bool>,
     /// None when the app has no repeat switch.
     pub repeat: Option<Repeat>,
+    /// The system output, shown with the player; None when there is none.
+    pub volume: Option<Level>,
     /// Where playback was when sampled, and the track length; 0 when unknown.
     pub position_ms: u64,
     pub duration_ms: u64,
@@ -63,7 +67,7 @@ impl Repeat {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Command {
     PlayPause,
     Next,
@@ -72,6 +76,9 @@ pub enum Command {
     Seek(u64),
     Shuffle(bool),
     Repeat(Repeat),
+    /// The system output's volume, 0..1.
+    Volume(f32),
+    Mute(bool),
 }
 
 /// A readable app name from an app user model ID.
@@ -144,6 +151,9 @@ impl Drop for Media {
 const POLL: Duration = Duration::from_millis(400);
 
 fn watch(inbox: &Receiver<Option<Command>>, latest: &Latest) {
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+    // SAFETY: this thread's own apartment, for the volume control.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let mut reader = Reader::default();
     loop {
         let now = reader.read();
@@ -154,7 +164,17 @@ fn watch(inbox: &Receiver<Option<Command>>, latest: &Latest) {
             slot.1 = now;
         }
         match inbox.recv_timeout(POLL) {
-            Ok(Some(command)) => reader.run(command),
+            Ok(Some(command)) => {
+                reader.run(command);
+                // A dragged slider sends many; take them all before reading.
+                loop {
+                    match inbox.try_recv() {
+                        Ok(Some(command)) => reader.run(command),
+                        Ok(None) | Err(mpsc::TryRecvError::Disconnected) => return,
+                        Err(mpsc::TryRecvError::Empty) => break,
+                    }
+                }
+            }
             Ok(None) | Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
         }
@@ -176,7 +196,13 @@ struct Reader {
     art_tries: u32,
     /// Reads that failed in a row while a session existed.
     errors: u32,
+    output: Option<Output>,
+    /// Polls since the output was opened.
+    output_age: u32,
 }
+
+/// Polls between reopening the default output, to follow a new one.
+const OUTPUT_POLLS: u32 = 12;
 
 impl Reader {
     fn session(&mut self) -> Option<Session> {
@@ -204,6 +230,7 @@ impl Reader {
             }
         };
         self.errors = 0;
+        now.volume = self.level();
         let same = self.last.as_ref().is_some_and(|last| last.same_track(&now));
         if !same {
             self.art_tries = 0;
@@ -224,7 +251,39 @@ impl Reader {
         Some(now)
     }
 
+    fn output(&mut self) -> Option<&Output> {
+        self.output_age += 1;
+        if self.output_age > OUTPUT_POLLS {
+            self.output = None;
+        }
+        if self.output.is_none() {
+            self.output_age = 0;
+            self.output = Output::open().ok();
+        }
+        self.output.as_ref()
+    }
+
+    fn level(&mut self) -> Option<Level> {
+        let level = self.output()?.level();
+        if level.is_err() {
+            self.output = None;
+        }
+        level.ok()
+    }
+
     fn run(&mut self, command: Command) {
+        if let Command::Volume(_) | Command::Mute(_) = command {
+            let done = match (self.output.as_ref(), command) {
+                (Some(output), Command::Volume(volume)) => output.set_volume(volume),
+                (Some(output), Command::Mute(muted)) => output.set_muted(muted),
+                _ => return,
+            };
+            if let Err(err) = done {
+                eprintln!("media: {command:?} failed: {err}");
+                self.output = None;
+            }
+            return;
+        }
         let Some(session) = self.session() else {
             return;
         };
@@ -234,6 +293,7 @@ impl Reader {
             Command::Previous => session.TrySkipPreviousAsync(),
             Command::Seek(ms) => seek(&session, ms),
             Command::Shuffle(on) => session.TryChangeShuffleActiveAsync(on),
+            Command::Volume(_) | Command::Mute(_) => return,
             Command::Repeat(mode) => session.TryChangeAutoRepeatModeAsync(match mode {
                 Repeat::Off => RepeatMode::None,
                 Repeat::All => RepeatMode::List,
@@ -309,6 +369,7 @@ fn snapshot(session: &Session) -> windows::core::Result<NowPlaying> {
         },
         duration_ms: duration,
         art: None,
+        volume: None,
     })
 }
 
@@ -360,6 +421,9 @@ fn art(session: &Session) -> Option<Art> {
 
 /// Print what is playing; a read-only check of this module on a real machine.
 pub fn probe() -> Option<NowPlaying> {
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+    // SAFETY: the calling thread's apartment, for the volume control.
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     Reader::default().read()
 }
 

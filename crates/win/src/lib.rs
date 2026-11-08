@@ -19,6 +19,7 @@ mod monitors;
 pub mod scroll;
 mod sys;
 mod tray;
+pub mod volume;
 mod window;
 
 pub use execution_state::{AwakeMode, KeepAwake, battery_discharging};
