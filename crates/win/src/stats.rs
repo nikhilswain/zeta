@@ -6,6 +6,8 @@
 //! Rates need two readings: a [`Sampler`] keeps the last one and turns the
 //! next into per-second figures.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use windows::Wdk::Graphics::Direct3D::{
@@ -20,6 +22,7 @@ use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::Storage::FileSystem::{
     GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
 };
+use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetThreadErrorMode};
 use windows::Win32::System::Performance::{
     PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_MORE_DATA, PdhAddEnglishCounterW,
     PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhGetFormattedCounterValue,
@@ -104,7 +107,10 @@ pub struct Sampler {
     /// Each adapter's byte counts by its id, and when they were read.
     net: Option<(Vec<Adapter>, Instant)>,
     counters: Option<Counters>,
-    drives: Vec<Drive>,
+    /// Filled by a short thread of its own: a sleeping USB disk can take
+    /// seconds to answer, and the other readings should not wait.
+    drives: Arc<Mutex<Vec<Drive>>>,
+    reading_drives: Arc<AtomicBool>,
     reads: u32,
 }
 
@@ -120,7 +126,8 @@ impl Sampler {
             cpu: None,
             net: None,
             counters: open_counters(),
-            drives: Vec::new(),
+            drives: Arc::default(),
+            reading_drives: Arc::default(),
             reads: 0,
         }
     }
@@ -133,7 +140,7 @@ impl Sampler {
         let engines = engines.unwrap_or_default();
         let gpu = (!engines.is_empty()).then(|| busiest_engine(&engines));
         if self.reads.is_multiple_of(DRIVES_EVERY) {
-            self.drives = drives();
+            self.read_drives();
         }
         self.reads = self.reads.wrapping_add(1);
         Reading {
@@ -149,7 +156,7 @@ impl Sampler {
             battery: battery(),
             cpu_temp,
             gpus: graphics_cards(&engines),
-            drives: self.drives.clone(),
+            drives: self.drives.lock().map(|d| d.clone()).unwrap_or_default(),
         }
     }
 
@@ -180,6 +187,30 @@ impl Sampler {
                 network_rates(&last, &adapters, secs)
             }
             None => (0, 0),
+        }
+    }
+
+    /// Start a drive reading unless the last one is still out.
+    fn read_drives(&self) {
+        if self.reading_drives.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let (slot, busy) = (self.drives.clone(), self.reading_drives.clone());
+        let spawned = std::thread::Builder::new()
+            .name("zeta-drives".into())
+            .spawn(move || {
+                // An empty card reader answers with an error, not a
+                // "no disk in the drive" box.
+                // SAFETY: this thread's own error mode.
+                let _ = unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, None) };
+                let found = drives();
+                if let Ok(mut slot) = slot.lock() {
+                    *slot = found;
+                }
+                busy.store(false, Ordering::SeqCst);
+            });
+        if spawned.is_err() {
+            self.reading_drives.store(false, Ordering::SeqCst);
         }
     }
 
