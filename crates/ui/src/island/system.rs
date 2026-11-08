@@ -52,6 +52,8 @@ pub struct CardView {
     pub level: Option<f32>,
     /// Running high (or low, for a battery): the card turns orange.
     pub alert: bool,
+    /// Clicking the card opens this list.
+    pub opens: Option<Detail>,
     /// The graph's line and the area under it, as path commands in the
     /// graph box; a second line for upload on the network card.
     pub line: String,
@@ -71,7 +73,66 @@ pub struct SystemInput {
     /// Free and total on the system drive, the transfer rate and its history.
     pub disk: Option<(u64, u64, Option<u64>, History)>,
     pub battery: Option<BatteryInput>,
+    /// °C, shown on the processor card.
+    pub cpu_temp: Option<f32>,
+    pub gpus: Vec<GpuInput>,
+    pub drives: Vec<DriveInput>,
 }
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GpuInput {
+    pub name: String,
+    pub share: Option<f32>,
+    pub temp: Option<f32>,
+    pub fan_rpm: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriveInput {
+    pub root: String,
+    pub label: String,
+    pub free: u64,
+    pub total: u64,
+    pub system: bool,
+    pub removable: bool,
+}
+
+/// A list a card opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Detail {
+    Graphics,
+    Drives,
+}
+
+impl Detail {
+    pub fn index(self) -> i32 {
+        match self {
+            Detail::Graphics => 0,
+            Detail::Drives => 1,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Option<Self> {
+        match index {
+            0 => Some(Detail::Graphics),
+            1 => Some(Detail::Drives),
+            _ => None,
+        }
+    }
+}
+
+/// One line of a list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowView {
+    pub name: String,
+    pub value: String,
+    pub detail: String,
+    pub level: Option<f32>,
+    pub alert: bool,
+}
+
+/// Running hot: the figure turns orange.
+const HOT: f32 = 90.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BatteryInput {
@@ -88,22 +149,30 @@ const ALERT: f32 = 0.85;
 pub fn cards(input: &SystemInput) -> Vec<CardView> {
     let mut cards = Vec::new();
     if let Some((share, history)) = &input.cpu {
-        cards.push(share_card(
-            Kind::Cpu,
-            "Processor",
-            *share,
-            history,
-            "of all cores",
-        ));
+        let mut card = share_card(Kind::Cpu, "Processor", *share, history, "of all cores");
+        if let Some(temp) = input.cpu_temp {
+            card.detail = format!("of all cores · {}", degrees(temp));
+            card.alert |= temp >= HOT;
+        }
+        cards.push(card);
     }
     if let Some((share, history)) = &input.gpu {
-        cards.push(share_card(
-            Kind::Gpu,
-            "Graphics",
-            *share,
-            history,
-            "busiest engine",
-        ));
+        let hottest = input
+            .gpus
+            .iter()
+            .filter_map(|gpu| gpu.temp)
+            .reduce(f32::max);
+        let chips = input.gpus.len();
+        let detail = match (chips > 1, hottest) {
+            (true, Some(temp)) => format!("{chips} chips · {}", degrees(temp)),
+            (false, Some(temp)) => degrees(temp),
+            (true, None) => format!("{chips} chips"),
+            (false, None) => "busiest engine".into(),
+        };
+        let mut card = share_card(Kind::Gpu, "Graphics", *share, history, &detail);
+        card.alert |= hottest.is_some_and(|temp| temp >= HOT);
+        card.opens = (!input.gpus.is_empty()).then_some(Detail::Graphics);
+        cards.push(card);
     }
     if let Some((used, total, history)) = &input.memory {
         let share = if *total > 0 {
@@ -125,6 +194,7 @@ pub fn cards(input: &SystemInput) -> Vec<CardView> {
             detail: format!("↑ {}", per_second(*up)),
             level: None,
             alert: false,
+            opens: None,
             line,
             area,
             second_line: graph(&ups.values(), ceiling).0,
@@ -141,13 +211,16 @@ pub fn cards(input: &SystemInput) -> Vec<CardView> {
             kind: Kind::Disk,
             title: "Disk".into(),
             value: format!("{} free", disk_bytes(*free)),
-            detail: match rate {
-                Some(rate) => format!("{} · {}", per_second(*rate), percent(used) + " used"),
-                None => format!("{} used", percent(used)),
+            detail: match (rate, input.drives.len()) {
+                (Some(rate), n) if n > 1 => format!("{} · {n} drives", per_second(*rate)),
+                (Some(rate), _) => format!("{} · {} used", per_second(*rate), percent(used)),
+                (None, n) if n > 1 => format!("{} used · {n} drives", percent(used)),
+                (None, _) => format!("{} used", percent(used)),
             },
             level: Some(used),
             // Under a tenth free.
             alert: used > 0.9,
+            opens: (!input.drives.is_empty()).then_some(Detail::Drives),
             line,
             area,
             second_line: String::new(),
@@ -163,6 +236,7 @@ pub fn cards(input: &SystemInput) -> Vec<CardView> {
             detail: battery_detail(battery),
             level: Some(share),
             alert: !battery.plugged && battery.percent <= 20,
+            opens: None,
             line,
             area,
             second_line: String::new(),
@@ -180,10 +254,78 @@ fn share_card(kind: Kind, title: &str, share: f32, history: &History, detail: &s
         detail: detail.into(),
         level: Some(share.clamp(0.0, 1.0)),
         alert: share >= ALERT,
+        opens: None,
         line,
         area,
         second_line: String::new(),
     }
+}
+
+/// The list a card opens, with its title.
+pub fn rows(detail: Detail, input: &SystemInput) -> (String, Vec<RowView>) {
+    match detail {
+        Detail::Graphics => (
+            "Graphics".into(),
+            input
+                .gpus
+                .iter()
+                .map(|gpu| {
+                    let mut said = Vec::new();
+                    if let Some(temp) = gpu.temp {
+                        said.push(degrees(temp));
+                    }
+                    if let Some(rpm) = gpu.fan_rpm {
+                        said.push(format!("fan {rpm} rpm"));
+                    }
+                    if said.is_empty() {
+                        said.push("No temperature reported".into());
+                    }
+                    RowView {
+                        name: gpu.name.clone(),
+                        value: gpu.share.map_or_else(|| "–".into(), percent),
+                        detail: said.join(" · "),
+                        level: gpu.share,
+                        alert: gpu.temp.is_some_and(|temp| temp >= HOT),
+                    }
+                })
+                .collect(),
+        ),
+        Detail::Drives => (
+            "Drives".into(),
+            input
+                .drives
+                .iter()
+                .map(|drive| {
+                    let used = if drive.total > 0 {
+                        1.0 - drive.free as f32 / drive.total as f32
+                    } else {
+                        0.0
+                    };
+                    let name = if !drive.label.is_empty() {
+                        drive.label.clone()
+                    } else if drive.system {
+                        "Windows".into()
+                    } else if drive.removable {
+                        "Removable".into()
+                    } else {
+                        "Local disk".into()
+                    };
+                    RowView {
+                        name: format!("{name} ({})", drive.root),
+                        value: format!("{} free", disk_bytes(drive.free)),
+                        detail: format!("{} used of {}", percent(used), disk_bytes(drive.total)),
+                        level: Some(used),
+                        alert: used > 0.9,
+                    }
+                })
+                .collect(),
+        ),
+    }
+}
+
+/// "54 °C".
+pub fn degrees(celsius: f32) -> String {
+    format!("{} °C", celsius.round() as i32)
 }
 
 fn battery_detail(battery: &BatteryInput) -> String {
@@ -311,6 +453,64 @@ mod tests {
         assert!(line.ends_with("L100.0 0.0"), "{line}");
         assert!(area.ends_with("Z"));
         assert_eq!(graph(&[0.5], 1.0), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn cards_open_the_drives_and_graphics_lists() {
+        let mut history = History::default();
+        history.push(0.1);
+        let drive = |root: &str, label: &str, free, system| DriveInput {
+            root: root.into(),
+            label: label.into(),
+            free,
+            total: 100_000_000_000,
+            system,
+            removable: false,
+        };
+        let input = SystemInput {
+            cpu: Some((0.1, history.clone())),
+            cpu_temp: Some(91.4),
+            gpu: Some((0.1, history.clone())),
+            gpus: vec![
+                GpuInput {
+                    name: "NVIDIA GeForce RTX 3060 Laptop GPU".into(),
+                    share: Some(0.0),
+                    temp: Some(53.4),
+                    fan_rpm: Some(1800),
+                },
+                GpuInput {
+                    name: "AMD Radeon(TM) Graphics".into(),
+                    share: Some(0.05),
+                    temp: None,
+                    fan_rpm: None,
+                },
+            ],
+            disk: Some((40_000_000_000, 100_000_000_000, Some(1024), history)),
+            drives: vec![
+                drive("C:", "", 40_000_000_000, true),
+                drive("E:", "New Volume", 5_000_000_000, false),
+            ],
+            ..SystemInput::default()
+        };
+        let cards = cards(&input);
+        assert_eq!(cards[0].detail, "of all cores · 91 °C");
+        assert!(cards[0].alert, "91 °C runs hot");
+        assert_eq!(cards[1].detail, "2 chips · 53 °C");
+        assert_eq!(cards[1].opens, Some(Detail::Graphics));
+        assert_eq!(cards[2].detail, "1.0 KB/s · 2 drives");
+        assert_eq!(cards[2].opens, Some(Detail::Drives));
+
+        let (title, drives) = rows(Detail::Drives, &input);
+        assert_eq!(title, "Drives");
+        assert_eq!(drives[0].name, "Windows (C:)");
+        assert_eq!(drives[1].name, "New Volume (E:)");
+        assert_eq!(drives[1].detail, "95% used of 100 GB");
+        assert!(drives[1].alert);
+
+        let (_, chips) = rows(Detail::Graphics, &input);
+        assert_eq!(chips[0].detail, "53 °C · fan 1800 rpm");
+        assert_eq!(chips[1].detail, "No temperature reported");
+        assert_eq!(chips[1].value, "5%");
     }
 
     #[test]

@@ -35,7 +35,7 @@ use crate::lyrics::{Found, LyricsService};
 use crate::mixer::{Change, Mixer};
 use crate::monitor::Monitor;
 use zeta_lyrics::{Lyrics, Track};
-use zeta_ui::island::system::{self, BatteryInput, SystemInput};
+use zeta_ui::island::system::{self, BatteryInput, DriveInput, GpuInput, SystemInput};
 
 use crate::runtime::Runtime;
 
@@ -972,7 +972,9 @@ impl Inner {
         if top.hidden || top.ui.tab() != Tab::System {
             return;
         }
-        let key = (monitor.count() << 6)
+        let detail = top.ui.system_detail();
+        let key = (monitor.count() << 8)
+            | (detail.map_or(0, |d| d.index() as u64 + 1) << 6)
             | wanted
                 .iter()
                 .fold(0, |bits, on| (bits << 1) | u64::from(*on));
@@ -1015,7 +1017,45 @@ impl Inner {
             } else {
                 None
             },
+            cpu_temp: cpu.then_some(now.cpu_temp).flatten(),
+            gpus: if gpu {
+                now.gpus
+                    .iter()
+                    .map(|chip| GpuInput {
+                        name: chip.name.clone(),
+                        share: chip.share,
+                        temp: chip.temp,
+                        fan_rpm: chip.fan_rpm,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            drives: if disk {
+                now.drives
+                    .iter()
+                    .map(|drive| DriveInput {
+                        root: drive.root.clone(),
+                        label: drive.label.clone(),
+                        free: drive.free,
+                        total: drive.total,
+                        system: drive.system,
+                        removable: drive.removable,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
         };
+        if let Some(detail) = detail {
+            let (title, rows) = system::rows(detail, &input);
+            // The feature behind an open list was uninstalled.
+            if rows.is_empty() && reading > 0 {
+                top.ui.set_system_detail(None);
+            } else {
+                top.ui.set_rows(&title, &rows);
+            }
+        }
         // Nothing read yet: the tab says it is reading.
         let cards = if reading == 0 {
             Vec::new()
@@ -1567,6 +1607,13 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             },
             false,
         ),
+        (
+            "system-drives",
+            Pose::Open {
+                height: panel_height(Tab::System, 0, 0),
+            },
+            false,
+        ),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -1718,7 +1765,7 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                 ],
             );
         }
-        "system" => {
+        "system" | "system-drives" => {
             ui.set_system_on(true);
             ui.set_tab(Tab::System);
             let wave = |base: f32, swing: f32| {
@@ -1728,7 +1775,7 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                 }
                 history
             };
-            ui.set_cards(&system::cards(&SystemInput {
+            let input = SystemInput {
                 cpu: Some((0.23, wave(0.25, 0.1))),
                 gpu: Some((0.91, wave(0.8, 0.12))),
                 memory: Some((9_610_000_000, 16_540_000_000, wave(0.58, 0.01))),
@@ -1751,7 +1798,53 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                     left_s: Some(3 * 3600 + 5 * 60),
                     history: wave(0.66, 0.01),
                 }),
-            }));
+                cpu_temp: Some(71.0),
+                gpus: vec![
+                    GpuInput {
+                        name: "NVIDIA GeForce RTX 3060 Laptop GPU".into(),
+                        share: Some(0.91),
+                        temp: Some(78.4),
+                        fan_rpm: Some(2100),
+                    },
+                    GpuInput {
+                        name: "AMD Radeon(TM) Graphics".into(),
+                        share: Some(0.05),
+                        temp: Some(52.7),
+                        fan_rpm: None,
+                    },
+                ],
+                drives: [
+                    ("C:", "", 43_000_000_000, 208_000_000_000, true, false),
+                    ("D:", "", 192_000_000_000, 195_000_000_000, false, false),
+                    (
+                        "E:",
+                        "New Volume",
+                        26_000_000_000,
+                        107_000_000_000,
+                        false,
+                        false,
+                    ),
+                    ("F:", "", 776_000_000_000, 1_000_000_000_000, false, false),
+                    ("G:", "SANDISK", 3_000_000_000, 32_000_000_000, false, true),
+                ]
+                .map(|(root, label, free, total, system, removable)| DriveInput {
+                    root: root.into(),
+                    label: label.into(),
+                    free,
+                    total,
+                    system,
+                    removable,
+                })
+                .into(),
+            };
+            ui.set_cards(&system::cards(&input));
+            if name == "system-drives" {
+                ui.set_system_detail(Some(system::Detail::Drives));
+                let (title, rows) = system::rows(system::Detail::Drives, &input);
+                ui.set_rows(&title, &rows);
+            } else {
+                ui.set_system_detail(None);
+            }
         }
         "music" | "music-outputs" | "music-lyrics" | "music-lyrics-ask" | "rest-playing" => {
             ui.set_tab(Tab::Music);

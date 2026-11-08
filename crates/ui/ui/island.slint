@@ -85,6 +85,18 @@ export struct CardData {
     line: string,
     area: string,
     second-line: string,
+    /// The list clicking it opens; below 0 for none.
+    opens: int,
+}
+
+/// One line of a list a System card opens.
+export struct RowData {
+    name: string,
+    value: string,
+    detail: string,
+    /// 0..1; below 0 for no bar.
+    level: float,
+    alert: bool,
 }
 
 export struct TimerData {
@@ -815,9 +827,10 @@ component Fader inherits Rectangle {
 /// One measure on the System tab.
 component Gauge inherits Rectangle {
     in property <CardData> card;
+    callback clicked;
     property <color> tint: root.card.alert ? #ff9f0a : #64d2ff;
     border-radius: 12px;
-    background: #ffffff12;
+    background: touch.has-hover && root.card.opens >= 0 ? #ffffff1f : #ffffff12;
     clip: true;
     if root.card.area != "": Path {
         x: parent.width - 76px;
@@ -854,7 +867,7 @@ component Gauge inherits Rectangle {
     Text {
         x: 12px;
         y: 8px;
-        text: root.card.title;
+        text: root.card.opens >= 0 ? root.card.title + "  ›" : root.card.title;
         font-size: 11px;
         color: #ffffff99;
     }
@@ -887,6 +900,63 @@ component Gauge inherits Rectangle {
         Rectangle {
             x: 0;
             width: parent.width * min(root.card.level, 1);
+            height: parent.height;
+            border-radius: parent.border-radius;
+            background: root.tint;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.card.opens >= 0;
+        mouse-cursor: root.card.opens >= 0 ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// One drive or graphics chip in a System list.
+component ListRow inherits Rectangle {
+    in property <RowData> item;
+    property <color> tint: root.item.alert ? #ff9f0a : #64d2ff;
+    border-radius: 10px;
+    background: #ffffff12;
+    Text {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 100px;
+        text: root.item.name;
+        font-size: 11px;
+        color: #ffffffb3;
+        overflow: elide;
+    }
+    Text {
+        x: parent.width - 88px;
+        y: 6px;
+        width: 76px;
+        text: root.item.value;
+        font-size: 13px;
+        font-weight: 600;
+        color: root.item.alert ? #ff9f0a : white;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    Text {
+        x: 12px;
+        y: 26px;
+        width: parent.width - 24px;
+        text: root.item.detail;
+        font-size: 11px;
+        color: #ffffff8c;
+        overflow: elide;
+    }
+    if root.item.level >= 0: Rectangle {
+        x: 12px;
+        y: parent.height - 9px;
+        width: parent.width - 24px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: #ffffff1f;
+        Rectangle {
+            x: 0;
+            width: parent.width * min(root.item.level, 1);
             height: parent.height;
             border-radius: parent.border-radius;
             background: root.tint;
@@ -946,6 +1016,10 @@ export component Island inherits Window {
     /// A system measure is installed.
     in property <bool> system-on;
     in property <[CardData]> cards;
+    /// The list open on the System tab; below 0 for the cards.
+    in-out property <int> system-detail: -1;
+    in property <string> detail-title;
+    in property <[RowData]> detail-rows;
     in property <ChannelData> mixer-output;
     in property <ChannelData> mixer-mic;
     in property <[ChannelData]> mixer-apps;
@@ -1185,7 +1259,10 @@ export component Island inherits Window {
             if root.tabs && root.system-on: TabChip {
                 label: "System";
                 selected: root.tab == 5;
-                clicked => { root.tab = 5; }
+                clicked => {
+                    root.tab = 5;
+                    root.system-detail = -1;
+                }
             }
             Rectangle { horizontal-stretch: 1; }
             if root.tab == 0 && root.count > 0: IslandButton {
@@ -1507,7 +1584,7 @@ export component Island inherits Window {
             y: 52px;
             width: parent.width - 40px;
             height: 158px;
-            if root.cards.length == 0: Text {
+            if root.system-detail < 0 && root.cards.length == 0: Text {
                 width: parent.width;
                 height: parent.height;
                 text: "Reading…";
@@ -1516,12 +1593,45 @@ export component Island inherits Window {
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-            for card[i] in root.cards: Gauge {
-                x: mod(i, 3) * 164px;
-                y: floor(i / 3) * 84px;
-                width: 152px;
-                height: 74px;
-                card: card;
+            if root.system-detail < 0: Rectangle {
+                for card[i] in root.cards: Gauge {
+                    x: mod(i, 3) * 164px;
+                    y: floor(i / 3) * 84px;
+                    width: 152px;
+                    height: 74px;
+                    card: card;
+                    clicked => { root.system-detail = card.opens; }
+                }
+            }
+            if root.system-detail >= 0: Rectangle {
+                back := TouchArea {
+                    x: 0;
+                    y: 0;
+                    width: 120px;
+                    height: 22px;
+                    mouse-cursor: pointer;
+                    clicked => { root.system-detail = -1; }
+                }
+                Text {
+                    x: 2px;
+                    y: 2px;
+                    text: "‹  " + root.detail-title;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: back.has-hover ? white : #ffffffcc;
+                }
+                Flickable {
+                    y: 28px;
+                    height: parent.height - 28px;
+                    content-height: ceil(root.detail-rows.length / 2) * 62px;
+                    for row[i] in root.detail-rows: ListRow {
+                        x: mod(i, 2) * (parent.width + 8px) / 2;
+                        y: floor(i / 2) * 62px;
+                        width: (parent.width - 8px) / 2;
+                        height: 54px;
+                        item: row;
+                    }
+                }
             }
         }
         if root.tab == 4 && root.mixer-on: Rectangle {

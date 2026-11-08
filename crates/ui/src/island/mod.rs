@@ -210,6 +210,7 @@ pub struct IslandUi {
     mixer_apps: Rc<VecModel<crate::ChannelData>>,
     /// The System cards, changed in place so they are not rebuilt each second.
     cards: Rc<VecModel<crate::CardData>>,
+    rows: Rc<VecModel<crate::RowData>>,
 }
 
 impl IslandUi {
@@ -219,10 +220,13 @@ impl IslandUi {
         window.set_mixer_apps(mixer_apps.clone().into());
         let cards = Rc::new(VecModel::default());
         window.set_cards(cards.clone().into());
+        let rows = Rc::new(VecModel::default());
+        window.set_detail_rows(rows.clone().into());
         Ok(Self {
             window,
             mixer_apps,
             cards,
+            rows,
         })
     }
 
@@ -382,6 +386,41 @@ impl IslandUi {
         self.window.set_system_on(on);
         if !on && self.tab() == music::Tab::System {
             self.set_tab(music::Tab::Music);
+            self.window.set_system_detail(-1);
+        }
+    }
+
+    /// The list open on the System tab, if any.
+    pub fn system_detail(&self) -> Option<system::Detail> {
+        system::Detail::from_index(self.window.get_system_detail())
+    }
+
+    pub fn set_system_detail(&self, detail: Option<system::Detail>) {
+        self.window
+            .set_system_detail(detail.map_or(-1, system::Detail::index));
+    }
+
+    pub fn set_rows(&self, title: &str, rows: &[system::RowView]) {
+        use slint::Model;
+        self.window.set_detail_title(title.into());
+        let rows: Vec<crate::RowData> = rows
+            .iter()
+            .map(|row| crate::RowData {
+                name: row.name.as_str().into(),
+                value: row.value.as_str().into(),
+                detail: row.detail.as_str().into(),
+                level: row.level.map_or(-1.0, |l| l.clamp(0.0, 1.0)),
+                alert: row.alert,
+            })
+            .collect();
+        if self.rows.row_count() == rows.len() {
+            for (index, row) in rows.into_iter().enumerate() {
+                if self.rows.row_data(index).as_ref() != Some(&row) {
+                    self.rows.set_row_data(index, row);
+                }
+            }
+        } else {
+            self.rows.set_vec(rows);
         }
     }
 
@@ -397,6 +436,7 @@ impl IslandUi {
                 line: card.line.as_str().into(),
                 area: card.area.as_str().into(),
                 second_line: card.second_line.as_str().into(),
+                opens: card.opens.map_or(-1, system::Detail::index),
             })
             .collect();
         use slint::Model;
@@ -802,6 +842,46 @@ mod tests {
         // Without the feature the tab goes back to Music.
         ui.set_mixer_on(false);
         assert_eq!(ui.tab(), music::Tab::Music);
+    }
+
+    #[test]
+    fn the_disk_card_opens_every_drive_and_comes_back() {
+        let ui = open_panel_at(music::panel_height(music::Tab::System, 0, 0));
+        ui.set_system_on(true);
+        ui.set_tab(music::Tab::System);
+        let mut history = system::History::default();
+        history.push(0.1);
+        history.push(0.2);
+        let drive = |root: &str| system::DriveInput {
+            root: root.into(),
+            label: String::new(),
+            free: 1 << 30,
+            total: 4 << 30,
+            system: root == "C:",
+            removable: false,
+        };
+        let input = system::SystemInput {
+            cpu: Some((0.1, history.clone())),
+            gpu: Some((0.1, history.clone())),
+            memory: Some((1 << 30, 4 << 30, history.clone())),
+            network: Some((0, 0, history.clone(), history.clone())),
+            disk: Some((1 << 30, 4 << 30, None, history)),
+            drives: vec![drive("C:"), drive("D:")],
+            ..system::SystemInput::default()
+        };
+        ui.set_cards(&system::cards(&input));
+        // The Disk card is the second of the second row of 152 by 74 cards,
+        // 164 and 84 apart from (60, 52).
+        click(&ui, 300.0, 175.0);
+        assert_eq!(ui.system_detail(), Some(system::Detail::Drives));
+        // The Processor card opens nothing.
+        ui.set_system_detail(None);
+        click(&ui, 136.0, 89.0);
+        assert_eq!(ui.system_detail(), None);
+        click(&ui, 300.0, 175.0);
+        // "‹ Drives" goes back.
+        click(&ui, 80.0, 62.0);
+        assert_eq!(ui.system_detail(), None);
     }
 
     fn open_panel_at(height: f32) -> IslandUi {
