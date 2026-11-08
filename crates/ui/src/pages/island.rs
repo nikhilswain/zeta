@@ -9,6 +9,7 @@ pub struct IslandView {
     pub shelf_installed: bool,
     pub shelf_count: usize,
     pub shake: bool,
+    pub lyrics_online: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +17,7 @@ pub enum IslandChange {
     On(bool),
     HideFullscreen(bool),
     Shake(bool),
+    LyricsOnline(bool),
     ClearShelf,
 }
 

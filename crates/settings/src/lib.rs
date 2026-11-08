@@ -69,6 +69,9 @@ pub struct IslandSettings {
     pub hide_fullscreen: bool,
     /// Shaking the mouse during a drag opens the shelf at the cursor.
     pub shake: bool,
+    /// The user allowed looking up lyrics on lrclib.net. Off until they say
+    /// so, from the island or from this page.
+    pub lyrics_online: bool,
 }
 
 impl Default for IslandSettings {
@@ -77,6 +80,7 @@ impl Default for IslandSettings {
             enabled: true,
             hide_fullscreen: true,
             shake: true,
+            lyrics_online: false,
         }
     }
 }

@@ -22,6 +22,7 @@ pub mod sound;
 mod sys;
 mod tray;
 pub mod volume;
+pub mod web;
 mod window;
 
 pub use execution_state::{AwakeMode, KeepAwake, battery_discharging};

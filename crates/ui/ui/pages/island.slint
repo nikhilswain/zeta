@@ -11,7 +11,9 @@ export global Notch {
     in property <string> shelf-status;
     in property <bool> shelf-empty;
     in-out property <bool> shake;
+    in-out property <bool> lyrics-online;
     callback on-toggled(bool);
+    callback lyrics-online-toggled(bool);
     callback hide-fullscreen-toggled(bool);
     callback shake-toggled(bool);
     callback clear-shelf();
@@ -45,6 +47,16 @@ export component IslandPage inherits VerticalLayout {
                 checked <=> Notch.hide-fullscreen;
                 label: "Hide when an app is fullscreen";
                 toggled(on) => { Notch.hide-fullscreen-toggled(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Look up lyrics online";
+            description: "When you open lyrics, sends the song's title, artist, album and length to lrclib.net";
+            OnOffSwitch {
+                checked <=> Notch.lyrics-online;
+                label: "Look up lyrics online";
+                toggled(on) => { Notch.lyrics-online-toggled(on); }
             }
         }
     }

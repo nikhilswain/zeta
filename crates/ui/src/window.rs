@@ -638,6 +638,7 @@ impl SettingsUi {
         notch.set_shelf_status(shelf_status(view.shelf_count).into());
         notch.set_shelf_empty(view.shelf_count == 0);
         notch.set_shake(view.shake);
+        notch.set_lyrics_online(view.lyrics_online);
     }
 
     pub fn on_island(&self, f: impl Fn(IslandChange) + 'static) {
@@ -650,6 +651,7 @@ impl SettingsUi {
         notch.on_on_toggled(send(IslandChange::On));
         notch.on_hide_fullscreen_toggled(send(IslandChange::HideFullscreen));
         notch.on_shake_toggled(send(IslandChange::Shake));
+        notch.on_lyrics_online_toggled(send(IslandChange::LyricsOnline));
         notch.on_clear_shelf(move || f(IslandChange::ClearShelf));
     }
 
@@ -989,8 +991,10 @@ mod tests {
             shelf_installed: true,
             shelf_count: 2,
             shake: true,
+            lyrics_online: true,
         });
         let notch = ui.window.global::<Notch>();
+        assert!(notch.get_lyrics_online());
         assert!(notch.get_island_installed() && notch.get_on());
         assert!(!notch.get_hide_fullscreen());
         assert_eq!(notch.get_shelf_status(), "2 items on the shelf");
@@ -1002,6 +1006,7 @@ mod tests {
         notch.invoke_on_toggled(false);
         notch.invoke_hide_fullscreen_toggled(true);
         notch.invoke_shake_toggled(false);
+        notch.invoke_lyrics_online_toggled(false);
         notch.invoke_clear_shelf();
         assert_eq!(
             *seen.borrow(),
@@ -1009,6 +1014,7 @@ mod tests {
                 IslandChange::On(false),
                 IslandChange::HideFullscreen(true),
                 IslandChange::Shake(false),
+                IslandChange::LyricsOnline(false),
                 IslandChange::ClearShelf,
             ]
         );

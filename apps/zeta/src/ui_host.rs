@@ -455,6 +455,7 @@ impl UiHost {
                     runtime.update(|s| s.island.hide_fullscreen = on)
                 }
                 IslandChange::Shake(on) => runtime.update(|s| s.island.shake = on),
+                IslandChange::LyricsOnline(on) => runtime.update(|s| s.island.lyrics_online = on),
                 IslandChange::ClearShelf => {
                     runtime.shelf_edit(|shelf| {
                         let had = !shelf.items.is_empty();
@@ -574,6 +575,7 @@ fn island_view(runtime: &Runtime) -> IslandView {
         shelf_installed: settings.is_installed(Feature::Shelf),
         shelf_count: runtime.shelf().map_or(0, |shelf| shelf.items.len()),
         shake: settings.island.shake,
+        lyrics_online: settings.island.lyrics_online,
     }
 }
 
