@@ -15,6 +15,7 @@ pub mod hotkeys;
 pub mod island;
 mod layout;
 pub mod media;
+pub mod mic;
 pub mod mixer;
 mod monitors;
 pub mod outputs;
