@@ -738,13 +738,17 @@ component Fader inherits Rectangle {
         border-radius: 1.5px;
         background: #ffffff0d;
         visible: root.channel.peak > 0.005;
+        clip: true;
+        // One animated level, so the bar's top and height never disagree
+        // and it stays inside its track.
+        property <float> level: clamp(root.channel.peak * root.shown, 0, 1);
+        animate level { duration: 90ms; }
         Rectangle {
-            y: parent.height * (1 - min(root.channel.peak * root.shown, 1));
+            y: parent.height * (1 - parent.level);
             width: parent.width;
-            height: parent.height - self.y;
+            height: parent.height * parent.level;
             border-radius: parent.border-radius;
             background: #30d158;
-            animate y, height { duration: 90ms; }
         }
     }
     Rectangle {

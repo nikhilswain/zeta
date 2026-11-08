@@ -22,6 +22,7 @@
 - 19:50 — Fixed (System tab review): network no longer jumps to tens of GB/s when Wi-Fi reconnects or a dock is plugged in; graphics on a laptop with two graphics chips is the busier chip, not both added; figures never read "1024 KB/s" or "1000 GB"; the Graphics card no longer blinks out when an app starts; cards update in place instead of being rebuilt each second.
 - 20:26 — Added: the System tab shows every drive and every graphics chip. Click the Disk card for each drive's free space, or the Graphics card for each chip's use, temperature and fan speed (when the driver gives it); ‹ goes back. The Processor card shows its temperature. All read from Windows itself: no admin, no driver, no other app.
 - 20:30 — Fixed (review): drives are read on a thread of their own, so a sleeping USB disk no longer freezes the other System readings, and an empty card reader never pops up a 'no disk in the drive' box.
+- 22:19 — Fixed: the mixer's green level meter no longer overshoots below its track while it moves; its top and height now follow one animated level.
 
 ## Decided
 
