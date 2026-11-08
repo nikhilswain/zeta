@@ -80,6 +80,8 @@ pub struct MusicView {
     /// The system output, 0..1; None when there is none.
     pub volume: Option<f32>,
     pub muted: bool,
+    /// More than one app has something to play.
+    pub switchable: bool,
     pub position_ms: u64,
     pub duration_ms: u64,
     pub art: Option<Image>,
@@ -100,6 +102,8 @@ pub enum MediaButton {
     Shuffle,
     Repeat,
     Mute,
+    /// Show the next app that is playing.
+    NextApp,
 }
 
 /// Logical height of the open panel.
@@ -218,6 +222,7 @@ impl IslandUi {
             },
             volume: m.volume.map_or(-1.0, |v| v.clamp(0.0, 1.0)),
             muted: m.muted,
+            switchable: m.switchable,
             has_art: m.art.is_some(),
             art: m.art.clone().unwrap_or_default(),
         });
@@ -255,6 +260,7 @@ impl IslandUi {
                 3 => MediaButton::Shuffle,
                 4 => MediaButton::Repeat,
                 5 => MediaButton::Mute,
+                6 => MediaButton::NextApp,
                 _ => MediaButton::PlayPause,
             })
         });
@@ -482,6 +488,7 @@ mod tests {
             repeat: Some(Repeat::One),
             volume: Some(0.5),
             muted: false,
+            switchable: true,
             position_ms: 30_000,
             duration_ms: 120_000,
             art: None,
@@ -520,6 +527,9 @@ mod tests {
         ui.on_volume(move |v| seen.set(v));
         click(&ui, 386.0 + 148.0 * 0.75, 172.0);
         assert!((level.get() - 0.75).abs() < 0.01, "got {}", level.get());
+        // The app switch follows the two switches, from x = 124.
+        click(&ui, 150.0, 172.0);
+        assert_eq!(pressed.get(), Some(MediaButton::NextApp));
         ui.set_music(None);
         assert!(!component.get_music_on());
     }

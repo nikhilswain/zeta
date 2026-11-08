@@ -35,6 +35,8 @@ pub struct NowPlaying {
     pub repeat: Option<Repeat>,
     /// The system output, shown with the player; None when there is none.
     pub volume: Option<Level>,
+    /// Apps with a media session; above 1, the user can switch between them.
+    pub sources: u32,
     /// Where playback was when sampled, and the track length; 0 when unknown.
     pub position_ms: u64,
     pub duration_ms: u64,
@@ -79,6 +81,8 @@ pub enum Command {
     /// The system output's volume, 0..1.
     Volume(f32),
     Mute(bool),
+    /// Follow the next app with a media session.
+    NextSource,
 }
 
 /// A readable app name from an app user model ID.
@@ -199,6 +203,8 @@ struct Reader {
     output: Option<Output>,
     /// Polls since the output was opened.
     output_age: u32,
+    /// The app the user switched to, instead of the one Windows picks.
+    chosen: Option<String>,
 }
 
 /// Polls between reopening the default output, to follow a new one.
@@ -209,7 +215,32 @@ impl Reader {
         if self.manager.is_none() {
             self.manager = Manager::RequestAsync().and_then(|op| op.get()).ok();
         }
-        self.manager.as_ref()?.GetCurrentSession().ok()
+        let manager = self.manager.as_ref()?;
+        if let Some(chosen) = &self.chosen {
+            let found = manager.GetSessions().ok().and_then(|sessions| {
+                sessions.into_iter().find(|session| {
+                    session
+                        .SourceAppUserModelId()
+                        .is_ok_and(|id| id == chosen.as_str())
+                })
+            });
+            if found.is_some() {
+                return found;
+            }
+            self.chosen = None;
+        }
+        manager.GetCurrentSession().ok()
+    }
+
+    fn source_ids(&self) -> Vec<String> {
+        let Some(sessions) = self.manager.as_ref().and_then(|m| m.GetSessions().ok()) else {
+            return Vec::new();
+        };
+        sessions
+            .into_iter()
+            .filter_map(|session| session.SourceAppUserModelId().ok())
+            .map(|id| id.to_string())
+            .collect()
     }
 
     fn read(&mut self) -> Option<NowPlaying> {
@@ -231,6 +262,7 @@ impl Reader {
         };
         self.errors = 0;
         now.volume = self.level();
+        now.sources = u32::try_from(self.source_ids().len()).unwrap_or(u32::MAX);
         let same = self.last.as_ref().is_some_and(|last| last.same_track(&now));
         if !same {
             self.art_tries = 0;
@@ -287,13 +319,21 @@ impl Reader {
         let Some(session) = self.session() else {
             return;
         };
+        if command == Command::NextSource {
+            let current = session
+                .SourceAppUserModelId()
+                .map(|id| id.to_string())
+                .unwrap_or_default();
+            self.chosen = next_source(&self.source_ids(), &current);
+            return;
+        }
         let sent = match command {
             Command::PlayPause => session.TryTogglePlayPauseAsync(),
             Command::Next => session.TrySkipNextAsync(),
             Command::Previous => session.TrySkipPreviousAsync(),
             Command::Seek(ms) => seek(&session, ms),
             Command::Shuffle(on) => session.TryChangeShuffleActiveAsync(on),
-            Command::Volume(_) | Command::Mute(_) => return,
+            Command::Volume(_) | Command::Mute(_) | Command::NextSource => return,
             Command::Repeat(mode) => session.TryChangeAutoRepeatModeAsync(match mode {
                 Repeat::Off => RepeatMode::None,
                 Repeat::All => RepeatMode::List,
@@ -370,7 +410,15 @@ fn snapshot(session: &Session) -> windows::core::Result<NowPlaying> {
         duration_ms: duration,
         art: None,
         volume: None,
+        sources: 1,
     })
+}
+
+/// The app after `current` among those with a session, wrapping round.
+fn next_source(ids: &[String], current: &str) -> Option<String> {
+    let at = ids.iter().position(|id| id == current);
+    let next = at.map_or(0, |at| (at + 1) % ids.len().max(1));
+    ids.get(next).cloned()
 }
 
 fn seek(
@@ -444,6 +492,21 @@ mod tests {
             !art_due(true, ART_TRIES),
             "a track without a cover stops asking"
         );
+    }
+
+    #[test]
+    fn switching_apps_goes_round_them_all() {
+        let ids: Vec<String> = ["Spotify.exe", "Arc.exe", "vlc.exe"]
+            .map(String::from)
+            .into();
+        assert_eq!(next_source(&ids, "Spotify.exe").as_deref(), Some("Arc.exe"));
+        assert_eq!(next_source(&ids, "vlc.exe").as_deref(), Some("Spotify.exe"));
+        assert_eq!(
+            next_source(&ids, "gone.exe").as_deref(),
+            Some("Spotify.exe"),
+            "an app that went away starts the round again"
+        );
+        assert_eq!(next_source(&[], "Spotify.exe"), None);
     }
 
     #[test]

@@ -396,6 +396,7 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
                 MediaButton::Previous => Command::Previous,
                 MediaButton::PlayPause => Command::PlayPause,
                 MediaButton::Next => Command::Next,
+                MediaButton::NextApp => Command::NextSource,
                 MediaButton::Shuffle | MediaButton::Repeat | MediaButton::Mute => {
                     let Some(now) = media.now() else { return };
                     match button {
@@ -756,6 +757,7 @@ impl Inner {
             shuffle: playing.shuffle,
             volume: playing.volume.map(|level| level.volume),
             muted: playing.volume.is_some_and(|level| level.muted),
+            switchable: playing.sources > 1,
             repeat: playing.repeat.map(|mode| match mode {
                 Repeat::Off => RepeatView::Off,
                 Repeat::All => RepeatView::All,
@@ -1001,6 +1003,7 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         repeat: Some(RepeatView::All),
         volume: Some(0.6),
         muted: false,
+        switchable: true,
         position_ms: 83_000,
         duration_ms: 214_000,
         art: items

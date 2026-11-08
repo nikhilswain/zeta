@@ -36,6 +36,8 @@ export struct MusicData {
     /// The system output, 0..1, or -1 when there is none.
     volume: float,
     muted: bool,
+    /// More than one app is playing, so the user can switch.
+    switchable: bool,
     art: image,
     has-art: bool,
 }
@@ -506,7 +508,8 @@ export component Island inherits Window {
     callback open-item(int);
     callback open-link(int);
     callback copy-link(int);
-    /// 0 previous, 1 play/pause, 2 next, 3 shuffle, 4 repeat, 5 mute.
+    /// 0 previous, 1 play/pause, 2 next, 3 shuffle, 4 repeat, 5 mute,
+    /// 6 the next app.
     callback media(int);
     /// The system volume, 0..1.
     callback volume(float);
@@ -811,8 +814,10 @@ export component Island inherits Window {
             HorizontalLayout {
                 x: 0;
                 y: 102px;
+                width: parent.width - 200px;
                 height: 28px;
                 spacing: 4px;
+                alignment: start;
                 if root.music.shuffle >= 0: Switch {
                     icon: "\u{E8B1}";
                     label: "Shuffle";
@@ -824,6 +829,12 @@ export component Island inherits Window {
                     label: root.music.repeat == 2 ? "Repeat one" : "Repeat";
                     on: root.music.repeat > 0;
                     clicked => { root.media(4); }
+                }
+                if root.music.switchable: IslandButton {
+                    y: 1px;
+                    icon: "\u{E8AB}";
+                    label: root.music.app;
+                    clicked => { root.media(6); }
                 }
             }
             if root.music.volume >= 0: VolumeSlider {

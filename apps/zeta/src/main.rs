@@ -105,7 +105,7 @@ fn run() -> i32 {
         Some("--media-probe") => match zeta_win::media::probe() {
             Some(now) => {
                 out!(
-                    "{} - {} ({}) playing={} {}/{} ms art={} seek={} shuffle={:?} repeat={:?} volume={:?}",
+                    "{} - {} ({}) playing={} {}/{} ms art={} seek={} shuffle={:?} repeat={:?} volume={:?} apps={}",
                     now.title,
                     now.artist,
                     now.app,
@@ -118,6 +118,7 @@ fn run() -> i32 {
                     now.shuffle,
                     now.repeat,
                     now.volume,
+                    now.sources,
                 );
                 0
             }
