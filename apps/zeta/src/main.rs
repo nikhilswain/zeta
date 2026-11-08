@@ -58,6 +58,7 @@ USAGE:
     zeta --island-smoke        draw the island in each pose off-screen and save
                                a PNG of each under <data>\\ui-smoke
     zeta --media-probe         print what is playing (title, app, art size)
+    zeta --mixer-probe         list each app's volume on the default output
     zeta --lyrics-probe TITLE ARTIST [ALBUM] [SECS]
                                look one song up on lrclib.net and print it
     zeta --rules             list the cleaning rules (built-in and yours)
@@ -106,6 +107,29 @@ fn run() -> i32 {
         Some("--ui-smoke") => ui_smoke(),
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
         Some("--lyrics-probe") => lyrics::probe(&args),
+        Some("--mixer-probe") => {
+            zeta_win::web::init_thread();
+            match zeta_win::mixer::list() {
+                Ok(apps) => {
+                    for app in &apps {
+                        out!(
+                            "{:<28} {:>4.0}%{} {}{}",
+                            app.name,
+                            app.volume * 100.0,
+                            if app.muted { " muted" } else { "" },
+                            if app.active { "playing" } else { "idle" },
+                            if app.peak > 0.0 { format!(" peak {:.2}", app.peak) } else { String::new() }
+                        );
+                    }
+                    out!("{} app(s)", apps.len());
+                    0
+                }
+                Err(err) => {
+                    elog!("mixer: {err}");
+                    1
+                }
+            }
+        }
         Some("--media-probe") => match zeta_win::media::probe() {
             Some(now) => {
                 out!(
