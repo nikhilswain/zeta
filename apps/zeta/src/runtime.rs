@@ -378,6 +378,12 @@ impl<S: Services> Runtime<S> {
         true
     }
 
+    /// Change the timer without saving: the minutes while the ruler is
+    /// dragged. The next saved change writes them too.
+    pub fn timer_adjust(&mut self, edit: impl FnOnce(&mut zeta_timer::Timer) -> bool) -> bool {
+        self.timer.as_mut().is_some_and(edit)
+    }
+
     /// Pin, delete or clear from the Clipboard page. Copy needs the OS
     /// clipboard, so the caller does it with `clipboard_entry`.
     pub fn clipboard_action(&mut self, action: ClipboardAction) {

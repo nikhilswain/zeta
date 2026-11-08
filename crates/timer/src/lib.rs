@@ -161,18 +161,18 @@ impl Timer {
         self.ready();
     }
 
-    /// Mark a countdown that reached zero as finished. True only on the
-    /// call that finishes it, so the caller alerts once.
-    pub fn finish_if_due(&mut self, now: i64) -> bool {
+    /// Mark a countdown that reached zero as finished. Some only on the call
+    /// that finishes it, so the caller alerts once: how long ago it ran out.
+    pub fn finish_if_due(&mut self, now: i64) -> Option<u64> {
         match self.run {
             Run::Running { anchor } if self.counts_down() && now >= anchor => {
                 self.run = Run::Finished;
                 if self.phase == Phase::Focus {
                     self.focus_done += 1;
                 }
-                true
+                Some(ms_u64(now - anchor))
             }
-            _ => false,
+            _ => None,
         }
     }
 
@@ -273,10 +273,16 @@ impl Timer {
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
         timer.minutes = timer.minutes.clamp(MIN_MINUTES, MAX_MINUTES);
-        if timer.run == Run::Idle {
+        timer.length_ms = timer.length_ms.min(u64::from(MAX_MINUTES) * MINUTE);
+        let fits = match timer.phase {
+            Phase::Stopwatch => timer.mode == Mode::Stopwatch,
+            Phase::Timer => timer.mode == Mode::Timer && timer.length_ms > 0,
+            _ => timer.mode == Mode::Focus && timer.length_ms > 0,
+        };
+        if timer.run == Run::Idle || !fits {
+            timer.run = Run::Idle;
             timer.ready();
         }
-        timer.length_ms = timer.length_ms.min(u64::from(MAX_MINUTES) * MINUTE);
         timer
     }
 
@@ -331,9 +337,9 @@ mod tests {
             "paused time stands still"
         );
         timer.resume(T0 + 100_000);
-        assert!(!timer.finish_if_due(T0 + 159_999));
-        assert!(timer.finish_if_due(T0 + 160_000));
-        assert!(!timer.finish_if_due(T0 + 170_000), "alerts once");
+        assert_eq!(timer.finish_if_due(T0 + 159_999), None);
+        assert_eq!(timer.finish_if_due(T0 + 160_250), Some(250), "how late");
+        assert_eq!(timer.finish_if_due(T0 + 170_000), None, "alerts once");
         assert_eq!(timer.clock(T0 + 170_000), "0:00");
         assert_eq!(timer.next_label(), "Done");
         timer.next(T0 + 170_000);
@@ -362,7 +368,7 @@ mod tests {
         timer.set_mode(Mode::Stopwatch);
         timer.start(T0);
         assert_eq!(timer.clock(T0 + 1_999), "0:01", "never rounds up");
-        assert!(!timer.finish_if_due(T0 + 10 * 3_600_000));
+        assert_eq!(timer.finish_if_due(T0 + 10 * 3_600_000), None);
         assert_eq!(timer.clock(T0 + 3_729_000), "1:02:09");
         assert_eq!(timer.progress(T0 + 5_000), -1.0);
         timer.pause(T0 + 5_000);
@@ -381,7 +387,7 @@ mod tests {
             assert_eq!(timer.phase, Phase::Focus);
             assert_eq!(timer.label(), format!("Focus {round} of 4"));
             now += i64::from(FOCUS_MINUTES) * 60_000;
-            assert!(timer.finish_if_due(now));
+            assert!(timer.finish_if_due(now).is_some());
             assert_eq!(
                 timer.label(),
                 format!("Focus {round} of 4"),
@@ -393,7 +399,7 @@ mod tests {
             timer.next(now);
             breaks.push(timer.phase);
             now += ms_i64(timer.length_ms);
-            assert!(timer.finish_if_due(now));
+            assert!(timer.finish_if_due(now).is_some());
             assert_eq!(timer.next_label(), "Start focus");
             timer.next(now);
         }
@@ -421,7 +427,11 @@ mod tests {
         timer.save(&path).expect("save");
         let mut loaded = Timer::load(&path);
         assert_eq!(loaded, timer);
-        assert!(loaded.finish_if_due(T0 + 3_600_000));
+        assert_eq!(
+            loaded.finish_if_due(T0 + 3_600_000),
+            Some(3_300_000),
+            "ran out 55 minutes ago"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -437,6 +447,27 @@ mod tests {
         assert_eq!(timer.minutes, MAX_MINUTES);
         assert_eq!(timer.phase, Phase::Focus);
         assert_eq!(timer.length_ms, u64::from(FOCUS_MINUTES) * MINUTE);
+        fs::write(
+            &path,
+            r#"{"mode": "timer", "phase": "timer", "lengthMs": 0, "length_ms": 0, "run": {"state": "running", "anchor": 5}}"#,
+        )
+        .expect("write");
+        let timer = Timer::load(&path);
+        assert_eq!(
+            timer.run,
+            Run::Idle,
+            "a countdown of nothing is not running"
+        );
+        fs::write(
+            &path,
+            r#"{"mode": "timer", "phase": "stopwatch", "run": {"state": "paused", "reading": 5}}"#,
+        )
+        .expect("write");
+        assert_eq!(
+            Timer::load(&path).run,
+            Run::Idle,
+            "a phase from another mode"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

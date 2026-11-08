@@ -52,6 +52,12 @@ const MUSIC_TICK: Duration = Duration::from_millis(500);
 /// After a jump, the timeline trusts where it was sent this long, while the
 /// app catches up with its own report.
 const SEEK_HOLD: Duration = Duration::from_millis(2000);
+/// Wheel notches this close together build on each other, not on a reading
+/// that has not caught up yet.
+const WHEEL_HOLD: Duration = Duration::from_millis(600);
+/// A timer that ran out longer ago than this (Zeta was closed) finishes
+/// without ringing.
+const RING_LATE: u64 = 60_000;
 
 /// What the windows' buttons reach besides the shelf: the media watcher and
 /// the links on show.
@@ -61,6 +67,8 @@ struct Extras {
     links: RefCell<Vec<zeta_clipboard::links::Link>>,
     /// A jump along the timeline, 0..1, waiting for the next beat.
     seek: Cell<Option<f32>>,
+    /// The volume the wheel last asked for, and when.
+    wheel: Cell<Option<(f32, Instant)>>,
 }
 
 pub struct IslandHost {
@@ -365,6 +373,7 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
     ui.on_timer_action(move |action| {
         let now = unix_ms();
         clock.borrow_mut().timer_edit(|timer| {
+            let before = timer.clone();
             match action {
                 TimerAction::Start => timer.start(now),
                 TimerAction::Pause => timer.pause(now),
@@ -372,7 +381,7 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
                 TimerAction::Reset => timer.reset(),
                 TimerAction::Next => timer.next(now),
             }
-            true
+            *timer != before
         });
     });
     let clock = runtime.clone();
@@ -389,7 +398,7 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
     ui.on_timer_minutes(move |minutes| {
         clock
             .borrow_mut()
-            .timer_edit(|timer| timer.set_minutes(minutes));
+            .timer_adjust(|timer| timer.set_minutes(minutes));
     });
     let links = extras.clone();
     ui.on_open_link(move |index| {
@@ -417,10 +426,19 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
     });
     let mixer = extras.clone();
     ui.on_volume_wheel(move |notches| {
-        if let Some(media) = mixer.media.borrow().as_ref()
-            && let Some(level) = media.now().and_then(|now| now.volume)
-        {
-            media.send(Command::Volume(volume::wheel(level.volume, notches as f32)));
+        let Some(media) = mixer.media.borrow().as_ref().map(|m| m.now()) else {
+            return;
+        };
+        let read = media.and_then(|now| now.volume).map(|level| level.volume);
+        let base = match mixer.wheel.get() {
+            Some((level, at)) if at.elapsed() < WHEEL_HOLD => Some(level),
+            _ => read,
+        };
+        let Some(base) = base else { return };
+        let level = volume::wheel(base, notches as f32);
+        mixer.wheel.set(Some((level, Instant::now())));
+        if let Some(media) = mixer.media.borrow().as_ref() {
+            media.send(Command::Volume(level));
         }
     });
     let seeker = extras.clone();
@@ -603,13 +621,19 @@ impl Inner {
             .retain(|path, _| items.iter().any(|item| &item.path == path));
 
         let now_ms = unix_ms();
-        let finished = self
-            .runtime
-            .borrow_mut()
-            .timer_edit(|timer| timer.finish_if_due(now_ms));
-        if finished {
-            zeta_win::sound::alarm();
-            if let Some(top) = self.top.as_ref() {
+        let mut late = None;
+        self.runtime.borrow_mut().timer_edit(|timer| {
+            late = timer.finish_if_due(now_ms);
+            late.is_some()
+        });
+        if let Some(late) = late {
+            if late < RING_LATE {
+                zeta_win::sound::alarm();
+            }
+            // Only a closed island turns to the timer; an open one is in use.
+            if let Some(top) = self.top.as_ref()
+                && !top.presence.is_open()
+            {
                 top.ui.set_tab(Tab::Timer);
             }
         }
@@ -684,6 +708,12 @@ impl Inner {
                 let inside = top.goo.hit(x, y);
                 let height = match top.ui.tab() {
                     Tab::Timer if timing => music::TIMER_RUNNING_HEIGHT,
+                    Tab::Music => music::music_height(music.as_ref().map(|m| {
+                        m.shuffle.is_some()
+                            || m.repeat.is_some()
+                            || m.volume.is_some()
+                            || m.switchable
+                    })),
                     tab => panel_height(tab, items.len(), links.len()),
                 };
                 let wide = !items.is_empty() || playing || timing;
