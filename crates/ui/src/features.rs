@@ -202,7 +202,7 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         Feature::ScreenRecorder => "Record your screen to a video file.",
         Feature::Wallpaper => "Change and schedule your desktop wallpaper.",
         Feature::KillProcess => "Find and force-quit a stuck process.",
-        Feature::PortManager => "See which apps use which network ports.",
+        Feature::PortManager => "See which apps listen on which network ports.",
         Feature::Notch => "A small floating island at the top of the screen.",
         Feature::NotchCalendar => "Show your next events in the island.",
         Feature::NotchNotifications => "Show incoming notifications in the island.",

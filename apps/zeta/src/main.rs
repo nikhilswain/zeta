@@ -1342,7 +1342,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 15] = [
+const SMOKE_PAGES: [&str; 18] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1358,6 +1358,9 @@ const SMOKE_PAGES: [&str; 15] = [
     "dynamicIsland",
     "island",
     "monitor",
+    "sound",
+    "tools",
+    "ports",
 ];
 
 /// `zeta --ui-smoke`: every settings page, shown without focus, saved as PNG.

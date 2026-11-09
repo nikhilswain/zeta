@@ -20,6 +20,7 @@ use zeta_ui::pages::clipboard::{ClipboardAction, Thumbnail, dib_thumbnail};
 use zeta_ui::pages::island::{IslandChange, IslandView};
 use zeta_ui::pages::keep_awake::{KeepAwakeChange, KeepAwakeView, remaining_text};
 use zeta_ui::pages::monitor::MonitorView;
+use zeta_ui::pages::ports::PortInput;
 use zeta_ui::pages::scrolling::{
     ScrollChange, ScrollView, add_excluded, join_excluded, master_state, parse_excluded,
     scroll_sections,
@@ -27,7 +28,7 @@ use zeta_ui::pages::scrolling::{
 use zeta_ui::pages::window_layout::{WindowLayoutChange, WindowLayoutView, shortcut_rows};
 use zeta_ui::slint;
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
-use zeta_ui::window::SettingsUi;
+use zeta_ui::window::{PortsAction, SettingsUi};
 use zeta_win::fluent::{self, Backdrop, Material};
 use zeta_win::{Tray, TrayEvent};
 
@@ -397,6 +398,20 @@ impl UiHost {
             }
         });
 
+        let weak = Rc::downgrade(&ui);
+        ui.on_ports(move |action| match action {
+            PortsAction::Refresh => {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_ports(read_ports());
+                }
+            }
+            PortsAction::Copy(text) => {
+                if let Err(err) = zeta_win::clipboard::write_text(&text) {
+                    elog!("copy port: {err}");
+                }
+            }
+        });
+
         let (weak, runtime, tray) = (Rc::downgrade(&ui), self.runtime.clone(), self.tray.clone());
         ui.on_clean_url(move |change| {
             let Some(ui) = weak.upgrade() else { return };
@@ -563,6 +578,9 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_scroll(&scroll_view(runtime));
     ui.set_island(&island_view(runtime));
     ui.set_monitor(&monitor_view(runtime));
+    if ui.showing(PageId::Ports) && runtime.settings().is_installed(Feature::PortManager) {
+        ui.set_ports(read_ports());
+    }
     ui.set_clipboard_parts(
         runtime.settings().is_installed(Feature::ClipboardHistory),
         runtime.settings().is_installed(Feature::PastePlain),
@@ -571,6 +589,26 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_clipboard(runtime.history(), unix_now(), &|meta| {
         thumbnail(&images, meta.hash, &meta.file)
     });
+}
+
+fn read_ports() -> Option<Vec<PortInput>> {
+    match zeta_win::ports::listening() {
+        Ok(listeners) => Some(
+            listeners
+                .into_iter()
+                .map(|l| PortInput {
+                    port: l.port,
+                    address: l.address,
+                    pid: l.pid,
+                    process: l.process,
+                })
+                .collect(),
+        ),
+        Err(err) => {
+            elog!("ports: {err}");
+            None
+        }
+    }
 }
 
 fn monitor_view(runtime: &Runtime) -> MonitorView {
@@ -860,6 +898,7 @@ impl StatusSource for Runtime {
                 "Cleans links as you copy them".into()
             }
             PageId::CleanUrl => "Cleans the copied link when you press the shortcut".into(),
+            PageId::Ports => "See which apps listen on which ports".into(),
             PageId::Island => {
                 let shelf = match self.shelf().map(|shelf| shelf.items.len()) {
                     Some(1) => "1 item on the shelf".to_string(),

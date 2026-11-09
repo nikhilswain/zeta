@@ -20,6 +20,7 @@ use crate::pages::keep_awake::{
     duration_options,
 };
 use crate::pages::monitor::MonitorView;
+use crate::pages::ports::{PortInput, PortRow, port_rows, summary};
 use crate::pages::scrolling::{
     ScrollChange, ScrollSection, ScrollView, frames_value, modifier_at, modifier_options,
 };
@@ -30,8 +31,8 @@ use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
     Awake, CleanUrl, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features, Gauges,
     General, GroupFeatureData, Home, HomeCardData, MeasureData, Motion, Nav, NavEntry, Notch,
-    PickerParamData, ReleaseData, RuleGroupData, RuleRowData, SearchRow, SettingsWindow,
-    ShortcutData, Wheel, WindowLayout,
+    PickerParamData, PortRowData, Ports, ReleaseData, RuleGroupData, RuleRowData, SearchRow,
+    SettingsWindow, ShortcutData, Wheel, WindowLayout,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -47,6 +48,9 @@ struct State {
     clip_rows: Vec<ClipRow>,
     clip_total: usize,
     on_clip_search: Option<Rc<dyn Fn()>>,
+    /// The last read of the listening ports; `None` when it failed.
+    ports: Option<Vec<PortInput>>,
+    port_rows: Vec<PortRow>,
     url_groups: Vec<RuleGroupView>,
     url_group_model: Option<Rc<VecModel<RuleGroupData>>>,
     picker: Option<LinkPicker>,
@@ -458,6 +462,41 @@ impl SettingsUi {
             let hook = state.borrow().on_clip_search.clone();
             if let Some(hook) = hook {
                 hook();
+            }
+        });
+    }
+
+    /// The page shown is `page`.
+    pub fn showing(&self, page: PageId) -> bool {
+        self.window.global::<Nav>().get_current() == Page::Feature(page).key()
+    }
+
+    /// A new read of the listening ports, `None` when it failed.
+    pub fn set_ports(&self, listeners: Option<Vec<PortInput>>) {
+        self.state.borrow_mut().ports = listeners;
+        show_ports(&self.window, &self.state);
+    }
+
+    pub fn on_ports(&self, f: impl Fn(PortsAction) + 'static) {
+        let f = Rc::new(f);
+        let ports = self.window.global::<Ports>();
+        ports.on_refresh({
+            let f = f.clone();
+            move || f(PortsAction::Refresh)
+        });
+        let state = self.state.clone();
+        ports.on_copy(move |index| {
+            let port = usize::try_from(index)
+                .ok()
+                .and_then(|i| state.borrow().port_rows.get(i).map(|row| row.port));
+            if let Some(port) = port {
+                f(PortsAction::Copy(port.to_string()));
+            }
+        });
+        let (weak, state) = (self.window.as_weak(), self.state.clone());
+        ports.on_search(move |_| {
+            if let Some(window) = weak.upgrade() {
+                show_ports(&window, &state);
             }
         });
     }
@@ -969,6 +1008,44 @@ fn in_place<T: Clone + PartialEq + 'static>(
     Some(ModelRc::new(VecModel::from(items)))
 }
 
+/// What the Port manager page asks of the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PortsAction {
+    Refresh,
+    /// Put this text on the clipboard.
+    Copy(String),
+}
+
+fn show_ports(window: &SettingsWindow, state: &Rc<RefCell<State>>) {
+    let ports = window.global::<Ports>();
+    let query = ports.get_query().to_string();
+    let mut state = state.borrow_mut();
+    let Some(listeners) = state.ports.as_ref() else {
+        ports.set_failed(true);
+        ports.set_rows(model(Vec::new()));
+        state.port_rows.clear();
+        return;
+    };
+    ports.set_failed(false);
+    let total = port_rows(listeners, "").len();
+    let rows = port_rows(listeners, &query);
+    ports.set_summary(summary(total).into());
+    if rows != state.port_rows {
+        ports.set_rows(model(
+            rows.iter()
+                .map(|row| PortRowData {
+                    port: i32::from(row.port),
+                    process: row.process.as_str().into(),
+                    pid: i32::try_from(row.pid).unwrap_or(i32::MAX),
+                    reach: row.reach.as_str().into(),
+                    open: row.open,
+                })
+                .collect(),
+        ));
+        state.port_rows = rows;
+    }
+}
+
 /// Built features whose settings page sits in another group (the sound
 /// features live on the Island page), so their own group's page would
 /// otherwise be empty: a switch for each there. Monitor has its own page.
@@ -1097,6 +1174,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::CleanUrl => "\u{E71B}",
         PageId::Scrolling => "\u{E962}",
         PageId::Island => "\u{E8BD}",
+        PageId::Ports => "\u{E968}",
     }
 }
 

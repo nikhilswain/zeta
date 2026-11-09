@@ -10,11 +10,12 @@ import { ClipboardPage, Clips, ClipRowData } from "pages/clipboard.slint";
 import { ScrollingPage, Wheel } from "pages/scrolling.slint";
 import { IslandPage, Notch } from "pages/island.slint";
 import { MonitorPage, Gauges, MeasureData } from "pages/monitor.slint";
+import { PortsPage, Ports, PortRowData } from "pages/ports.slint";
 import { CleanUrlPage, CleanUrl, PickerParamData, RuleRowData, RuleGroupData } from "pages/clean-url.slint";
 
 export { Flyout, TileData } from "flyout.slint";
 export { Island, ShelfTileData, LinkData, MusicData, OutputData, LyricsData, TimerData, ChannelData, CardData, RowData } from "island.slint";
-export { Wheel, Notch, CleanUrl, PickerParamData, RuleRowData, RuleGroupData, Nav, NavEntry, Crumb, SearchRow, Motion, Home, HomeCardData, ReleaseData, Features, FeatureRowData, FeatureGroupData, Gauges, MeasureData, General, Awake, WindowLayout, ShortcutData, Clips, ClipRowData }
+export { Ports, PortRowData, Wheel, Notch, CleanUrl, PickerParamData, RuleRowData, RuleGroupData, Nav, NavEntry, Crumb, SearchRow, Motion, Home, HomeCardData, ReleaseData, Features, FeatureRowData, FeatureGroupData, Gauges, MeasureData, General, Awake, WindowLayout, ShortcutData, Clips, ClipRowData }
 
 export component SettingsWindow inherits Window {
     /// False when Windows gives us no Mica (transparency off, high contrast, Windows 10).
@@ -46,13 +47,14 @@ export component SettingsWindow inherits Window {
         if Nav.current == "clean-url": CleanUrlPage { }
         if Nav.current == "scrolling": ScrollingPage { }
         if Nav.current == "island": IslandPage { }
+        if Nav.current == "ports": PortsPage { }
         // The Monitor group has one page of its own, not a list of pages.
         if Nav.current == "monitor": MonitorPage { }
         // Every other key is a sidebar group (windowsDock, mouseKeyboard, ...).
         if Nav.current != "home" && Nav.current != "features" && Nav.current != "general"
             && Nav.current != "keep-awake" && Nav.current != "window-layout"
             && Nav.current != "clipboard" && Nav.current != "clean-url"
-            && Nav.current != "scrolling" && Nav.current != "island"
+            && Nav.current != "scrolling" && Nav.current != "island" && Nav.current != "ports"
             && Nav.current != "monitor": GroupPage { group: Nav.current; }
     }
 }

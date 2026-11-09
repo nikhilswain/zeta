@@ -1,0 +1,113 @@
+// Port manager: the ports apps listen on.
+
+import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { CardGroup, InfoBar, Icon, SettingCard, Tone, Motion } from "../controls.slint";
+
+export struct PortRowData {
+    port: int,
+    process: string,
+    pid: int,
+    /// "All interfaces", "This PC only" or the addresses.
+    reach: string,
+    /// Other devices on the network may connect.
+    open: bool,
+}
+
+export global Ports {
+    in-out property <string> query;
+    in property <[PortRowData]> rows;
+    in property <string> summary;
+    /// The list could not be read.
+    in property <bool> failed;
+    callback search(string);
+    callback refresh();
+    /// A row's index in `rows`.
+    callback copy(int);
+}
+
+component CopyButton inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background: touch.pressed ? Tone.subtle-selected : touch.has-hover ? Tone.subtle-hover : transparent;
+    animate background { duration: Motion.fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    Icon {
+        text: "\u{E8C8}";
+        font-size: 14px;
+        color: Palette.foreground;
+    }
+}
+
+component PortCard inherits SettingCard {
+    in property <PortRowData> item;
+    callback copy;
+    title: root.item.port + "  ·  " + root.item.process;
+    description: "PID " + root.item.pid + "  ·  " + root.item.reach;
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        if root.item.open: Rectangle {
+            width: open-text.preferred-width + 16px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 11px;
+            background: #f7630c26;
+            open-text := Text {
+                text: "Network";
+                font-size: 11px;
+                color: #f7630c;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        CopyButton {
+            y: (parent.height - self.height) / 2;
+            label: "Copy port " + root.item.port;
+            clicked => { root.copy(); }
+        }
+    }
+}
+
+export component PortsPage inherits VerticalLayout {
+    spacing: 8px;
+
+    InfoBar {
+        message: "\"Network\" marks a port other devices on your network may be able to reach.";
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        LineEdit {
+            placeholder-text: "Filter by port, app or PID";
+            accessible-label: "Filter by port, app or PID";
+            text <=> Ports.query;
+            edited(text) => { Ports.search(text); }
+        }
+        Button {
+            text: "Refresh";
+            clicked => { Ports.refresh(); }
+        }
+    }
+    Text {
+        text: Ports.failed ? "Could not read the listening ports. Try Refresh." : Ports.summary;
+        font-size: 12px;
+        color: Ports.failed ? #f7630c : Tone.secondary-text;
+    }
+    if !Ports.failed && Ports.rows.length == 0: Text {
+        text: Ports.query == "" ? "No app is listening on a port" : "No port matches";
+        color: Tone.secondary-text;
+    }
+    CardGroup {
+        for item[index] in Ports.rows: PortCard {
+            item: item;
+            copy => { Ports.copy(index); }
+        }
+    }
+}
