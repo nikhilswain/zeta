@@ -5,6 +5,7 @@
 
 pub mod calendar;
 pub mod clock;
+pub mod markdown;
 pub mod notes;
 pub mod store;
 pub mod tasks;
