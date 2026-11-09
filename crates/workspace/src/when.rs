@@ -16,6 +16,58 @@ pub struct Due {
     pub timed: bool,
 }
 
+/// A typed task: its title, when it is due, its #tags and whether a `!`
+/// marked it important.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Parsed {
+    pub title: String,
+    pub due: Option<Due>,
+    pub tags: Vec<String>,
+    pub high: bool,
+}
+
+/// [`parse`], also taking out `#tags` and a lone or trailing `!`.
+pub fn parse_task(text: &str, now: Now) -> Parsed {
+    let mut tags = Vec::new();
+    let mut high = false;
+    let mut kept = Vec::new();
+    for word in text.split_whitespace() {
+        if let Some(tag) = word.strip_prefix('#')
+            && !tag.is_empty()
+            && tag
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+        {
+            let tag = tag.to_lowercase();
+            if !tags.contains(&tag) {
+                tags.push(tag);
+            }
+        } else if word == "!" {
+            high = true;
+        } else if let Some(body) = word.strip_suffix('!')
+            && !body.is_empty()
+            && !body.ends_with('!')
+        {
+            high = true;
+            kept.push(body);
+        } else {
+            kept.push(word);
+        }
+    }
+    let rest = kept.join(" ");
+    let (title, due) = if rest.is_empty() {
+        (text.trim().to_string(), None)
+    } else {
+        parse(&rest, now)
+    };
+    Parsed {
+        title,
+        due,
+        tags,
+        high,
+    }
+}
+
 /// The title with the time words taken out, and the due time they set.
 pub fn parse(text: &str, now: Now) -> (String, Option<Due>) {
     let words: Vec<&str> = text.split_whitespace().collect();
@@ -43,7 +95,7 @@ pub fn parse(text: &str, now: Now) -> (String, Option<Due>) {
                     time.get_or_insert(20 * 3600);
                     Some(today)
                 }
-                "tomorrow" | "tmr" | "tmrw" => Some(today.add_days(1)),
+                "tomorrow" | "tom" | "tmr" | "tmrw" => Some(today.add_days(1)),
                 _ => weekday(word).map(|wd| {
                     let ahead = (i64::from(wd) - i64::from(today.weekday())).rem_euclid(7);
                     today.add_days(if ahead == 0 { 7 } else { ahead })
@@ -323,5 +375,29 @@ mod tests {
         assert_eq!(title, "Read chapter");
         assert!(due.is_some());
         assert_eq!(parse("tomorrow", now()).0, "tomorrow");
+    }
+
+    #[test]
+    fn tom_is_tomorrow() {
+        let (title, due) = parse("call tom 5pm", now());
+        assert_eq!(title, "call");
+        assert_eq!(due, Some(at(Date::new(2026, 11, 10), 17, 0)));
+    }
+
+    #[test]
+    fn tags_and_bang() {
+        let task = parse_task("pay bill #home !", now());
+        assert_eq!(task.title, "pay bill");
+        assert_eq!(task.tags, ["home"]);
+        assert!(task.high);
+        assert_eq!(task.due, None);
+        let task = parse_task("ship it! #work #q4 fri", now());
+        assert_eq!(task.title, "ship it");
+        assert_eq!(task.tags, ["work", "q4"]);
+        assert!(task.high);
+        assert!(task.due.is_some());
+        let task = parse_task("C# notes", now());
+        assert_eq!(task.title, "C# notes");
+        assert!(task.tags.is_empty() && !task.high);
     }
 }

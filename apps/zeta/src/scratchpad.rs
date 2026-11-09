@@ -120,7 +120,7 @@ fn pad(runtime: &Runtime) -> Option<Rc<Pad>> {
     let weak = Rc::downgrade(&pad);
     ui.on_close(move |id| {
         if let Some(pad) = weak.upgrade() {
-            edit(&pad, |ws| ws.notes.remove(id));
+            edit(&pad, |ws| ws.notes.delete(id, workspace::now().unix));
         }
     });
     let weak = Rc::downgrade(&pad);
@@ -175,11 +175,15 @@ fn draw(pad: &Pad) {
             .iter()
             .map(|p| (p.id, p.name.clone()))
             .collect();
-        let selected = ws.notes.selected();
+        let (selected, text) = ws
+            .notes
+            .selected()
+            .map(|p| (p.id, p.text.clone()))
+            .unwrap_or_default();
         (
             tabs,
-            selected.id,
-            selected.text.clone(),
+            selected,
+            text,
             ws.notes.pads.len() < MAX_PADS,
             ws.save_failed,
             ws.generation,

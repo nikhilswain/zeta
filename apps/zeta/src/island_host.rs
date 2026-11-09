@@ -30,6 +30,7 @@ use zeta_win::fluent;
 use zeta_win::island as os;
 use zeta_win::media::{Command, Media, NowPlaying, Repeat};
 use zeta_win::volume;
+use zeta_workspace::notes::Template;
 
 use crate::downloads::Watcher;
 use crate::lyrics::{Found, LyricsService};
@@ -1669,15 +1670,18 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
     });
     ui.on_note_add(move |line| {
         crate::workspace::with(&dir, |ws| {
-            let pad = ws.notes.selected();
-            let (id, mut text) = (pad.id, pad.text.clone());
+            let now = crate::workspace::now().unix;
+            let id = match ws.notes.selected() {
+                Some(pad) => pad.id,
+                None => ws.notes.add_from(Template::Note, now).unwrap_or(0),
+            };
+            let mut text = ws.notes.get(id).map(|p| p.text.clone()).unwrap_or_default();
             if !text.is_empty() && !text.ends_with('\n') {
                 text.push('\n');
             }
             text.push_str(&line);
-            if ws.notes.set_text(id, &text, crate::workspace::now().unix) {
-                ws.notes_changed();
-            }
+            ws.notes.set_text(id, &text, now);
+            ws.notes_changed();
         });
     });
     let opener = runtime.clone();

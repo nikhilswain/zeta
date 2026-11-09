@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Tasks with an optional due time, done or not.
+//! Tasks on a day, at a time or not, or in the Inbox with no day; done or not.
 
 use serde::{Deserialize, Serialize};
 
@@ -8,6 +8,13 @@ use crate::when::{self, Due};
 
 /// Done tasks older than this many days are dropped on load.
 pub const KEEP_DONE_DAYS: i64 = 30;
+
+/// A task that mirrors a checkbox line in a note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LineLink {
+    pub pad: u64,
+    pub key: u64,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Task {
@@ -20,6 +27,18 @@ pub struct Task {
     /// Its due time came and the user was told.
     #[serde(default)]
     pub reminded: bool,
+    #[serde(default)]
+    pub high: bool,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Place among the untimed tasks of its day.
+    #[serde(default)]
+    pub order: i64,
+    #[serde(default)]
+    pub line: Option<LineLink>,
+    /// No day yet: it waits in the Inbox.
+    #[serde(default)]
+    pub inbox: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,32 +55,215 @@ impl TaskList {
         let limit = KEEP_DONE_DAYS * crate::clock::DAY;
         self.tasks
             .retain(|t| t.done.is_none_or(|done| now.unix - done < limit));
+        // Older files kept undated tasks on every day; they belong to the
+        // day they were made.
+        for task in &mut self.tasks {
+            if task.due.is_none() && !task.inbox {
+                task.due = Some(Due {
+                    unix: now.unix_at(now.split(task.created).0, 0),
+                    timed: false,
+                });
+            }
+        }
     }
 
-    /// A task from what was typed ("Call mom tomorrow 5pm"); `None` for
-    /// blank text.
+    pub fn get(&self, id: u64) -> Option<&Task> {
+        self.tasks.iter().find(|t| t.id == id)
+    }
+
+    fn get_mut(&mut self, id: u64) -> Option<&mut Task> {
+        self.tasks.iter_mut().find(|t| t.id == id)
+    }
+
+    /// A task for today from what was typed.
     pub fn add(&mut self, text: &str, now: Now) -> Option<u64> {
+        self.add_on(text, Some(now.today()), now)
+    }
+
+    /// A task from what was typed ("Call mom tom 5pm #home !"). Without a
+    /// date in the text it goes on `day`, or in the Inbox for `None`.
+    /// `None` for blank text.
+    pub fn add_on(&mut self, text: &str, day: Option<Date>, now: Now) -> Option<u64> {
         if text.trim().is_empty() {
             return None;
         }
-        let (title, due) = when::parse(text, now);
+        let parsed = when::parse_task(text, now);
+        let due = parsed.due.or_else(|| {
+            day.map(|day| Due {
+                unix: now.unix_at(day, 0),
+                timed: false,
+            })
+        });
         self.next_id = self.next_id.max(1);
         let id = self.next_id;
         self.next_id += 1;
+        let order = self.tasks.iter().map(|t| t.order).max().unwrap_or(0) + 1;
         self.tasks.push(Task {
             id,
-            title: title.chars().take(200).collect(),
+            title: parsed.title.chars().take(200).collect(),
             // A time already past is not a reminder waiting to fire.
             reminded: due.is_some_and(|d| d.timed && d.unix <= now.unix),
             due,
             done: None,
             created: now.unix,
+            high: parsed.high,
+            tags: parsed.tags,
+            order,
+            line: None,
+            inbox: due.is_none(),
         });
         Some(id)
     }
 
+    /// Change a task to what was typed; with no date in the text it keeps
+    /// its day.
+    pub fn edit(&mut self, id: u64, text: &str, now: Now) -> bool {
+        if text.trim().is_empty() {
+            return false;
+        }
+        let parsed = when::parse_task(text, now);
+        let Some(task) = self.get_mut(id) else {
+            return false;
+        };
+        task.title = parsed.title.chars().take(200).collect();
+        task.tags = parsed.tags;
+        task.high = parsed.high;
+        if let Some(due) = parsed.due {
+            task.due = Some(due);
+            task.inbox = false;
+            task.reminded = due.timed && due.unix <= now.unix;
+        }
+        true
+    }
+
+    /// What to show in the field when a task is edited.
+    pub fn edit_text(task: &Task) -> String {
+        let mut text = task.title.clone();
+        for tag in &task.tags {
+            text.push_str(" #");
+            text.push_str(tag);
+        }
+        if task.high {
+            text.push_str(" !");
+        }
+        text
+    }
+
+    /// Move a task to a day, keeping its time of day; `None` puts it in the
+    /// Inbox.
+    pub fn set_day(&mut self, id: u64, day: Option<Date>, now: Now) -> bool {
+        let order = self.tasks.iter().map(|t| t.order).max().unwrap_or(0) + 1;
+        let Some(task) = self.get_mut(id) else {
+            return false;
+        };
+        match day {
+            None => {
+                task.due = None;
+                task.inbox = true;
+                task.reminded = false;
+            }
+            Some(day) => {
+                let due = match task.due {
+                    Some(due) if due.timed => Due {
+                        unix: now.unix_at(day, now.split(due.unix).1),
+                        timed: true,
+                    },
+                    _ => Due {
+                        unix: now.unix_at(day, 0),
+                        timed: false,
+                    },
+                };
+                task.due = Some(due);
+                task.inbox = false;
+                task.reminded = due.timed && due.unix <= now.unix;
+            }
+        }
+        task.order = order;
+        true
+    }
+
+    pub fn set_high(&mut self, id: u64, high: bool) -> bool {
+        match self.get_mut(id) {
+            Some(task) => {
+                task.high = high;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Put a task at `to` in the list it is shown in (its day or the Inbox).
+    pub fn reorder(&mut self, id: u64, to: usize, now: Now) {
+        let Some(task) = self.get(id) else {
+            return;
+        };
+        let mut ids: Vec<u64> = match (task.inbox, task.due) {
+            (true, _) => self.inbox().iter().map(|t| t.id).collect(),
+            (false, Some(due)) => self
+                .day(now.split(due.unix).0, now)
+                .iter()
+                .map(|t| t.id)
+                .collect(),
+            (false, None) => return,
+        };
+        ids.retain(|&other| other != id);
+        ids.insert(to.min(ids.len()), id);
+        for (place, other) in ids.iter().enumerate() {
+            if let Some(task) = self.get_mut(*other) {
+                task.order = place as i64;
+            }
+        }
+    }
+
+    /// Undone tasks with no day, in order.
+    pub fn inbox(&self) -> Vec<&Task> {
+        let mut list: Vec<&Task> = self
+            .tasks
+            .iter()
+            .filter(|t| t.done.is_none() && t.inbox)
+            .collect();
+        list.sort_by_key(|t| (t.order, t.id));
+        list
+    }
+
+    /// Undone tasks on `date`: timed ones by time, then the rest in order.
+    pub fn day(&self, date: Date, now: Now) -> Vec<&Task> {
+        let mut list: Vec<&Task> = self
+            .tasks
+            .iter()
+            .filter(|t| t.done.is_none() && !t.inbox)
+            .filter(|t| t.due.is_some_and(|d| now.split(d.unix).0 == date))
+            .collect();
+        sort_day(&mut list);
+        list
+    }
+
+    /// Undone tasks from days before `today`, oldest first.
+    pub fn leftovers(&self, today: Date, now: Now) -> Vec<&Task> {
+        let mut list: Vec<&Task> = self
+            .tasks
+            .iter()
+            .filter(|t| t.done.is_none() && !t.inbox)
+            .filter(|t| t.due.is_some_and(|d| now.split(d.unix).0 < today))
+            .collect();
+        list.sort_by_key(|t| (t.due.map(|d| d.unix), t.order, t.id));
+        list
+    }
+
+    /// What is left to do on `date`; on today also the leftovers when they
+    /// carry over.
+    pub fn to_do(&self, date: Date, now: Now, carry: bool) -> Vec<&Task> {
+        let mut list = if carry && date == now.today() {
+            self.leftovers(date, now)
+        } else {
+            Vec::new()
+        };
+        list.extend(self.day(date, now));
+        list
+    }
+
     pub fn toggle(&mut self, id: u64, now: Now) -> bool {
-        match self.tasks.iter_mut().find(|t| t.id == id) {
+        match self.get_mut(id) {
             Some(task) => {
                 task.done = match task.done {
                     Some(_) => None,
@@ -79,24 +281,12 @@ impl TaskList {
         self.tasks.len() != before
     }
 
-    /// What is left to do on `date`: due that day; on today also anything
-    /// overdue and anything with no date. Soonest first, undated last.
-    pub fn to_do(&self, date: Date, now: Now) -> Vec<&Task> {
-        let today = now.today();
-        let mut list: Vec<&Task> = self
-            .tasks
-            .iter()
-            .filter(|t| t.done.is_none())
-            .filter(|t| match t.due {
-                Some(due) => {
-                    let day = now.split(due.unix).0;
-                    day == date || (date == today && day < today)
-                }
-                None => date == today,
-            })
-            .collect();
-        list.sort_by_key(|t| (t.due.is_none(), t.due.map(|d| d.unix), t.id));
-        list
+    /// Put back a removed task (Undo).
+    pub fn restore(&mut self, task: Task) {
+        if self.get(task.id).is_none() {
+            self.next_id = self.next_id.max(task.id + 1);
+            self.tasks.push(task);
+        }
     }
 
     /// Ticked off on `date`, latest first.
@@ -148,6 +338,22 @@ impl TaskList {
     }
 }
 
+fn sort_day(list: &mut [&Task]) {
+    list.sort_by_key(|t| {
+        let timed = t.due.is_some_and(|d| d.timed);
+        (
+            !timed,
+            if timed {
+                t.due.map_or(0, |d| d.unix)
+            } else {
+                0
+            },
+            t.order,
+            t.id,
+        )
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,14 +383,19 @@ mod tests {
             done: None,
             created: 0,
             reminded: true,
+            high: false,
+            tags: Vec::new(),
+            order: 0,
+            line: None,
+            inbox: false,
         });
         let today: Vec<&str> = list
-            .to_do(now.today(), now)
+            .to_do(now.today(), now, true)
             .iter()
             .map(|t| t.title.as_str())
             .collect();
         assert_eq!(today, ["Late", "Call mom", "Buy milk"]);
-        let tomorrow = list.to_do(now.today().add_days(1), now);
+        let tomorrow = list.to_do(now.today().add_days(1), now, true);
         assert_eq!(tomorrow.len(), 1);
         assert_eq!(tomorrow[0].title, "Report");
     }
@@ -199,12 +410,143 @@ mod tests {
         assert_eq!(list.take_due(now).len(), 1);
         assert!(list.take_due(now).is_empty());
         assert!(list.toggle(id, now));
-        assert!(list.to_do(now.today(), now).is_empty());
+        assert!(list.to_do(now.today(), now, true).is_empty());
         assert_eq!(list.done_on(now.today(), now).len(), 1);
         let week = list.week(now.today(), 7, now);
         assert_eq!(week.len(), 7);
         assert_eq!(week[6].1, 1);
         assert!(list.remove(id));
+    }
+
+    fn titles(list: Vec<&Task>) -> Vec<String> {
+        list.iter().map(|t| t.title.clone()).collect()
+    }
+
+    #[test]
+    fn added_on_day_gets_that_day() {
+        let mut list = TaskList::default();
+        let now = now();
+        let day = now.today().add_days(2);
+        let id = list.add_on("Pack #trip !", Some(day), now).unwrap();
+        let task = list.get(id).unwrap();
+        assert_eq!(
+            task.due,
+            Some(Due {
+                unix: now.unix_at(day, 0),
+                timed: false
+            })
+        );
+        assert_eq!(task.tags, ["trip"]);
+        assert!(task.high && !task.inbox);
+        let id = list.add_on("Call tom 5pm", Some(day), now).unwrap();
+        let due = list.get(id).unwrap().due.unwrap();
+        assert!(due.timed, "a date typed wins over the shown day");
+        assert_eq!(now.split(due.unix).0, now.today().add_days(1));
+    }
+
+    #[test]
+    fn inbox_only_when_none() {
+        let mut list = TaskList::default();
+        let now = now();
+        list.add_on("Someday", None, now);
+        list.add_on("Water plants", Some(now.today()), now);
+        assert_eq!(titles(list.inbox()), ["Someday"]);
+        assert_eq!(titles(list.to_do(now.today(), now, true)), ["Water plants"]);
+    }
+
+    #[test]
+    fn move_and_reorder_bounds() {
+        let mut list = TaskList::default();
+        let now = now();
+        let only = list.add_on("Call at 5pm", Some(now.today()), now).unwrap();
+        list.reorder(only, 99, now);
+        let next = now.today().add_days(3);
+        assert!(list.set_day(only, Some(next), now));
+        let due = list.get(only).unwrap().due.unwrap();
+        assert_eq!(now.split(due.unix), (next, 17 * 3600));
+        assert!(list.set_day(only, None, now));
+        assert!(list.get(only).unwrap().inbox);
+        assert!(list.set_day(only, Some(next), now));
+        assert!(!list.get(only).unwrap().inbox);
+        assert!(
+            !list.get(only).unwrap().due.unwrap().timed,
+            "from the Inbox it has no time"
+        );
+        let a = list.add_on("A", Some(next), now).unwrap();
+        let b = list.add_on("B", Some(next), now).unwrap();
+        list.reorder(b, 0, now);
+        assert_eq!(titles(list.day(next, now)), ["B", "Call", "A"]);
+        list.reorder(a, 0, now);
+        assert_eq!(titles(list.day(next, now)), ["A", "B", "Call"]);
+        assert!(!list.set_day(12345, None, now));
+    }
+
+    #[test]
+    fn timed_first_then_order() {
+        let mut list = TaskList::default();
+        let now = now();
+        let today = Some(now.today());
+        list.add_on("Plain", today, now);
+        list.add_on("Late 6pm", today, now);
+        list.add_on("Early 3pm", today, now);
+        assert_eq!(
+            titles(list.day(now.today(), now)),
+            ["Early", "Late", "Plain"]
+        );
+    }
+
+    #[test]
+    fn leftovers_carry() {
+        let mut list = TaskList::default();
+        let now = now();
+        list.add_on("Old", Some(now.today().add_days(-1)), now);
+        list.add_on("New", Some(now.today()), now);
+        assert_eq!(titles(list.leftovers(now.today(), now)), ["Old"]);
+        assert_eq!(titles(list.to_do(now.today(), now, true)), ["Old", "New"]);
+        assert_eq!(titles(list.to_do(now.today(), now, false)), ["New"]);
+    }
+
+    #[test]
+    fn edit_reparses() {
+        let mut list = TaskList::default();
+        let now = now();
+        let id = list.add_on("Draft", Some(now.today()), now).unwrap();
+        assert!(list.edit(id, "Draft v2 #work fri", now));
+        let task = list.get(id).unwrap();
+        assert_eq!(task.title, "Draft v2");
+        assert_eq!(task.tags, ["work"]);
+        let friday = now.split(task.due.unwrap().unix).0;
+        assert_ne!(friday, now.today());
+        assert!(list.edit(id, "No date now", now));
+        let task = list.get(id).unwrap();
+        assert_eq!(task.title, "No date now");
+        assert_eq!(
+            now.split(task.due.unwrap().unix).0,
+            friday,
+            "no date typed keeps the day"
+        );
+        assert!(list.set_high(id, true));
+        assert!(list.get(id).unwrap().high);
+    }
+
+    #[test]
+    fn old_files_load() {
+        let now = now();
+        let json = format!(
+            r#"{{"tasks":[{{"id":3,"title":"Old","due":null,"done":null,"created":{}}}],"next_id":4}}"#,
+            now.unix - 2 * DAY
+        );
+        let mut list: TaskList = serde_json::from_str(&json).unwrap();
+        list.repair(now);
+        let task = list.get(3).unwrap();
+        assert_eq!(
+            task.due,
+            Some(Due {
+                unix: now.unix_at(now.today().add_days(-2), 0),
+                timed: false
+            })
+        );
+        assert!(task.tags.is_empty() && !task.high && !task.inbox);
     }
 
     #[test]

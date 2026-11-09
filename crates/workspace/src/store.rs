@@ -76,7 +76,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(OLD_SCRATCHPAD), "call the bank").unwrap();
         let mut book = load_notes(&dir);
-        assert_eq!(book.selected().text, "call the bank");
+        assert_eq!(book.selected().unwrap().text, "call the bank");
         book.add();
         save_notes(&dir, &book).unwrap();
         assert_eq!(load_notes(&dir), book);

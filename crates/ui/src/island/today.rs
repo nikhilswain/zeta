@@ -248,7 +248,7 @@ fn event_time(o: &Occurrence, now: Now) -> String {
 /// Today's tasks still to do, then the ones done today; the selected note.
 pub fn view(tasks: &TaskList, book: &Notebook, now: Now, save_failed: bool) -> TodayView {
     let today = now.today();
-    let to_do = tasks.to_do(today, now);
+    let to_do = tasks.to_do(today, now, true);
     let done = tasks.done_on(today, now);
     let rows = to_do
         .iter()
@@ -260,9 +260,11 @@ pub fn view(tasks: &TaskList, book: &Notebook, now: Now, save_failed: bool) -> T
         date: clock::date_text(today),
         left: to_do.len(),
         done: done.len(),
-        note_name: pad.name.clone(),
-        note_text: pad.text.chars().take(NOTE_SHOWN).collect(),
-        note_words: notes::words(&pad.text),
+        note_name: pad.map(|p| p.name.clone()).unwrap_or_default(),
+        note_text: pad
+            .map(|p| p.text.chars().take(NOTE_SHOWN).collect())
+            .unwrap_or_default(),
+        note_words: pad.map_or(0, |p| notes::words(&p.text)),
         problem: if save_failed {
             "Could not save".into()
         } else {
