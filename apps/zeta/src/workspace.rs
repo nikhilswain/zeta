@@ -7,6 +7,8 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use zeta_settings::{Settings, TodayCard};
+use zeta_ui::island::today::{self, CardChoice, CardKind};
 use zeta_ui::slint;
 use zeta_workspace::clock::Now;
 use zeta_workspace::notes::Notebook;
@@ -106,6 +108,38 @@ impl State {
             self.generation += 1;
         }
     }
+}
+
+/// The Today cards as arranged, or the default arrangement.
+pub fn card_choices(settings: &Settings) -> Vec<CardChoice> {
+    let saved = &settings.workspace.cards;
+    if saved.is_empty() {
+        return today::default_choices(!settings.workspace.calendars.is_empty());
+    }
+    today::complete(
+        saved
+            .iter()
+            .filter_map(|card| {
+                Some(CardChoice {
+                    kind: CardKind::from_key(&card.kind)?,
+                    on: card.on,
+                    wide: card.wide,
+                })
+            })
+            .collect(),
+    )
+}
+
+/// The arrangement as it is saved.
+pub fn saved_cards(choices: &[CardChoice]) -> Vec<TodayCard> {
+    choices
+        .iter()
+        .map(|c| TodayCard {
+            kind: c.kind.key().into(),
+            on: c.on,
+            wide: c.wide,
+        })
+        .collect()
 }
 
 /// Write what changed now (the save timer, and at quit).

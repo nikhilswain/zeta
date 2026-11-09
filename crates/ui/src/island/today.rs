@@ -17,7 +17,112 @@ pub enum CardKind {
     Calendar,
 }
 
+/// Every card, in the order offered.
+pub const ALL_CARDS: [CardKind; 4] = [
+    CardKind::Tasks,
+    CardKind::Calendar,
+    CardKind::Notes,
+    CardKind::Focus,
+];
+
+/// Columns across the island: a wide card takes two.
+pub const COLUMNS: u32 = 4;
+
+/// A card as the user arranged it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CardChoice {
+    pub kind: CardKind,
+    pub on: bool,
+    pub wide: bool,
+}
+
+/// The arrangement before the user changes it: the calendar takes the
+/// timer's place once a feed is added.
+pub fn default_choices(has_calendar: bool) -> Vec<CardChoice> {
+    ALL_CARDS
+        .iter()
+        .map(|&kind| CardChoice {
+            kind,
+            on: match kind {
+                CardKind::Calendar => has_calendar,
+                CardKind::Focus => !has_calendar,
+                _ => true,
+            },
+            wide: kind == CardKind::Tasks,
+        })
+        .collect()
+}
+
+/// Saved choices made whole: unknown kinds dropped, repeats dropped, and
+/// cards added since appended (off).
+pub fn complete(mut choices: Vec<CardChoice>) -> Vec<CardChoice> {
+    let mut seen = Vec::new();
+    choices.retain(|c| {
+        let fresh = !seen.contains(&c.kind);
+        seen.push(c.kind);
+        fresh
+    });
+    for kind in ALL_CARDS {
+        if !choices.iter().any(|c| c.kind == kind) {
+            choices.push(CardChoice {
+                kind,
+                on: false,
+                wide: false,
+            });
+        }
+    }
+    choices
+}
+
+/// The cards shown: those switched on, in order, while they fit across;
+/// and for each choice whether it was left out for lack of room.
+pub fn layout(choices: &[CardChoice]) -> (Vec<CardSlot>, Vec<bool>) {
+    let mut used = 0;
+    let mut slots = Vec::new();
+    let left_out = choices
+        .iter()
+        .map(|c| {
+            if !c.on {
+                return false;
+            }
+            let width = if c.wide { 2 } else { 1 };
+            if used + width > COLUMNS {
+                return true;
+            }
+            used += width;
+            slots.push(CardSlot {
+                kind: c.kind,
+                wide: c.wide,
+            });
+            false
+        })
+        .collect();
+    (slots, left_out)
+}
+
 impl CardKind {
+    pub fn key(self) -> &'static str {
+        match self {
+            CardKind::Tasks => "tasks",
+            CardKind::Notes => "notes",
+            CardKind::Focus => "focus",
+            CardKind::Calendar => "calendar",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<CardKind> {
+        ALL_CARDS.iter().copied().find(|k| k.key() == key)
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            CardKind::Tasks => "Tasks",
+            CardKind::Notes => "Notes",
+            CardKind::Focus => "Focus timer",
+            CardKind::Calendar => "Calendar",
+        }
+    }
+
     pub fn index(self) -> i32 {
         match self {
             CardKind::Tasks => 0,
@@ -33,38 +138,6 @@ pub struct CardSlot {
     pub kind: CardKind,
     pub wide: bool,
 }
-
-/// The cards before the user arranges them.
-pub const DEFAULT_CARDS: [CardSlot; 3] = [
-    CardSlot {
-        kind: CardKind::Tasks,
-        wide: true,
-    },
-    CardSlot {
-        kind: CardKind::Notes,
-        wide: false,
-    },
-    CardSlot {
-        kind: CardKind::Focus,
-        wide: false,
-    },
-];
-
-/// The cards with a calendar to show.
-pub const CALENDAR_CARDS: [CardSlot; 3] = [
-    CardSlot {
-        kind: CardKind::Tasks,
-        wide: true,
-    },
-    CardSlot {
-        kind: CardKind::Calendar,
-        wide: false,
-    },
-    CardSlot {
-        kind: CardKind::Notes,
-        wide: false,
-    },
-];
 
 /// Events shown on the calendar card at most.
 const EVENTS_SHOWN: usize = 8;
@@ -255,6 +328,41 @@ mod tests {
         assert_eq!(when(at(1, 0), false, now), ("Tomorrow".into(), false));
         assert_eq!(when(at(3, 0), false, now), ("Thu".into(), false));
         assert_eq!(when(at(24, 0), false, now), ("3 Dec".into(), false));
+    }
+
+    #[test]
+    fn cards_fill_four_columns_in_order() {
+        let choices = default_choices(false);
+        let (slots, out) = layout(&choices);
+        let kinds: Vec<CardKind> = slots.iter().map(|s| s.kind).collect();
+        assert_eq!(kinds, [CardKind::Tasks, CardKind::Notes, CardKind::Focus]);
+        assert!(out.iter().all(|o| !o));
+        let (slots, _) = layout(&default_choices(true));
+        assert_eq!(slots[1].kind, CardKind::Calendar);
+
+        let mut all_on = default_choices(true);
+        all_on.iter_mut().for_each(|c| c.on = true);
+        let (slots, out) = layout(&all_on);
+        assert_eq!(slots.len(), 3, "a wide card and two more fill it");
+        assert_eq!(out, [false, false, false, true]);
+
+        let saved = vec![
+            CardChoice {
+                kind: CardKind::Focus,
+                on: true,
+                wide: true,
+            },
+            CardChoice {
+                kind: CardKind::Focus,
+                on: false,
+                wide: false,
+            },
+        ];
+        let whole = complete(saved);
+        assert_eq!(whole.len(), 4);
+        assert_eq!(whole[0].kind, CardKind::Focus);
+        assert!(whole[1..].iter().all(|c| !c.on));
+        assert_eq!(CardKind::from_key("calendar"), Some(CardKind::Calendar));
     }
 
     #[test]

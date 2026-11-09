@@ -89,6 +89,16 @@ pub struct ScratchpadSettings {
 pub struct WorkspaceSettings {
     /// Calendar feeds (.ics addresses), shown read-only.
     pub calendars: Vec<CalendarFeed>,
+    /// The Today tab's cards in order; empty until the user arranges them.
+    pub cards: Vec<TodayCard>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TodayCard {
+    /// "tasks", "notes", "focus" or "calendar".
+    pub kind: String,
+    pub on: bool,
+    pub wide: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

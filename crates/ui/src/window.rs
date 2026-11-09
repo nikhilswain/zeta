@@ -10,6 +10,7 @@ use zeta_core::{Feature, FeatureGroup};
 
 use crate::features::{FeaturesTab, RowState, feature_rows};
 use crate::home::{HomeCard, version_text};
+use crate::island::today::{CardChoice, CardKind};
 use crate::nav::{self, Page, PageId};
 use crate::notes::{NOTES, parse_notes};
 use crate::pages::clean_url::{CleanUrlChange, CleanUrlView, LinkPicker, RuleGroupView};
@@ -32,7 +33,7 @@ use crate::{
     Awake, CleanUrl, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features,
     FeedRowData, Gauges, General, GroupFeatureData, Home, HomeCardData, MeasureData, Motion, Nav,
     NavEntry, Notch, Pad, PickerParamData, PortRowData, Ports, ReleaseData, RuleGroupData,
-    RuleRowData, SearchRow, SettingsWindow, ShortcutData, Wheel, WindowLayout,
+    RuleRowData, SearchRow, SettingsWindow, ShortcutData, TodayCardData, Wheel, WindowLayout,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -496,6 +497,31 @@ impl SettingsUi {
         }
     }
 
+    /// The Today cards in order: their choices and whether each was left
+    /// out for lack of room.
+    pub fn set_today_cards(&self, cards: &[(CardChoice, bool)]) {
+        let pad = self.window.global::<Pad>();
+        let rows: Vec<TodayCardData> = cards
+            .iter()
+            .map(|(choice, left_out)| TodayCardData {
+                title: choice.kind.title().into(),
+                icon: match choice.kind {
+                    CardKind::Tasks => "\u{E9D5}",
+                    CardKind::Notes => "\u{E70B}",
+                    CardKind::Focus => "\u{E916}",
+                    CardKind::Calendar => "\u{E787}",
+                }
+                .into(),
+                on: choice.on,
+                wide: choice.wide,
+                left_out: *left_out,
+            })
+            .collect();
+        if pad.get_cards().iter().ne(rows.iter().cloned()) {
+            pad.set_cards(ModelRc::new(VecModel::from(rows)));
+        }
+    }
+
     /// Why the address typed could not be added; "" clears it.
     pub fn set_feed_error(&self, error: &str) {
         self.window.global::<Pad>().set_feed_error(error.into());
@@ -528,6 +554,34 @@ impl SettingsUi {
         pad.on_refresh_feeds({
             let f = f.clone();
             move || f(ScratchpadChange::RefreshFeeds)
+        });
+        pad.on_card_on({
+            let f = f.clone();
+            move |index, on| {
+                if let Ok(index) = usize::try_from(index) {
+                    f(ScratchpadChange::CardOn(index, on));
+                }
+            }
+        });
+        pad.on_card_wide({
+            let f = f.clone();
+            move |index, wide| {
+                if let Ok(index) = usize::try_from(index) {
+                    f(ScratchpadChange::CardWide(index, wide));
+                }
+            }
+        });
+        pad.on_card_move({
+            let f = f.clone();
+            move |index, by| {
+                if let Ok(index) = usize::try_from(index) {
+                    f(ScratchpadChange::CardMove(index, by));
+                }
+            }
+        });
+        pad.on_cards_reset({
+            let f = f.clone();
+            move || f(ScratchpadChange::CardsReset)
         });
         pad.on_set_retention(move |index| {
             let days = usize::try_from(index)
@@ -1087,6 +1141,11 @@ pub enum ScratchpadChange {
     },
     RemoveFeed(usize),
     RefreshFeeds,
+    CardOn(usize, bool),
+    CardWide(usize, bool),
+    /// Move the card at this index up (-1) or down (1).
+    CardMove(usize, i32),
+    CardsReset,
 }
 
 /// What the Port manager page asks of the app.

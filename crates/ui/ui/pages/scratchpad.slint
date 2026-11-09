@@ -1,12 +1,46 @@
 // Scratchpad: open it, and how long its notes are kept.
 
-import { Button, ComboBox, LineEdit, Palette } from "std-widgets.slint";
-import { SettingCard, CardGroup, KeyCap } from "../controls.slint";
+import { Button, ComboBox, LineEdit, Palette, CheckBox } from "std-widgets.slint";
+import { SettingCard, CardGroup, KeyCap, OnOffSwitch, Icon } from "../controls.slint";
 
 component Heading inherits Text {
     font-size: 14px;
     font-weight: 600;
     color: Palette.foreground;
+}
+
+export struct TodayCardData {
+    title: string,
+    icon: string,
+    on: bool,
+    wide: bool,
+    /// Switched on but no room is left across the island.
+    left-out: bool,
+}
+
+/// A small square button with a Fluent icon.
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background: touch.pressed ? Palette.control-background.darker(0.1) : touch.has-hover && root.enabled ? Palette.control-background : transparent;
+    opacity: root.enabled ? 1 : 0.35;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    Icon {
+        text: root.icon;
+        font-size: 12px;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
 }
 
 export struct FeedRowData {
@@ -20,6 +54,7 @@ export global Pad {
     /// Index into the retention choices: never, a day, a week, a month.
     in-out property <int> retention;
     in property <[FeedRowData]> feeds;
+    in property <[TodayCardData]> cards;
     /// Why the address typed could not be added; "" for none.
     in-out property <string> feed-error;
     callback open();
@@ -28,6 +63,11 @@ export global Pad {
     callback add-feed(string, string);
     callback remove-feed(int);
     callback refresh-feeds();
+    callback card-on(int, bool);
+    callback card-wide(int, bool);
+    /// A card's index and -1 up or 1 down.
+    callback card-move(int, int);
+    callback cards-reset();
 }
 
 export component ScratchpadPage inherits VerticalLayout {
@@ -60,6 +100,55 @@ export component ScratchpadPage inherits VerticalLayout {
                 current-index <=> Pad.retention;
                 accessible-label: "Clear old notes";
                 selected => { Pad.set-retention(self.current-index); }
+            }
+        }
+    }
+    Rectangle { height: 12px; }
+    Heading { text: "Today cards"; }
+    CardGroup {
+        SettingCard {
+            icon: "\u{E80A}";
+            title: "Cards on the island's Today tab";
+            description: "Four columns across: a wide card takes two. Move a card up to put it further left.";
+            Button {
+                text: "Reset";
+                clicked => { Pad.cards-reset(); }
+            }
+        }
+        for card[index] in Pad.cards: SettingCard {
+            icon: card.icon;
+            title: card.title;
+            description: card.left-out ? "No room: turn a card off or make one narrower" : card.on ? (card.wide ? "Wide" : "Narrow") : "Hidden";
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: end;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: "\u{E70E}";
+                    label: "Move " + card.title + " up";
+                    enabled: index > 0;
+                    clicked => { Pad.card-move(index, -1); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: "\u{E70D}";
+                    label: "Move " + card.title + " down";
+                    enabled: index < Pad.cards.length - 1;
+                    clicked => { Pad.card-move(index, 1); }
+                }
+                Rectangle { width: 8px; }
+                CheckBox {
+                    text: "Wide";
+                    checked: card.wide;
+                    enabled: card.on;
+                    toggled => { Pad.card-wide(index, self.checked); }
+                }
+                Rectangle { width: 8px; }
+                OnOffSwitch {
+                    checked: card.on;
+                    label: card.title;
+                    toggled(on) => { Pad.card-on(index, on); }
+                }
             }
         }
     }

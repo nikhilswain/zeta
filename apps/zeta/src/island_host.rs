@@ -177,6 +177,7 @@ struct Surface {
     /// The Workspace and calendar generations and the minute the Today tab
     /// last showed.
     today_shown: Option<(u64, u64, i64)>,
+    today_cards: Vec<today::CardSlot>,
     /// A task that came due, shown on the resting pill until the island is
     /// opened or a while has passed.
     reminder: Option<(String, Instant)>,
@@ -317,6 +318,7 @@ impl Surface {
             files_shown: None,
             fetching: false,
             today_shown: None,
+            today_cards: Vec::new(),
             reminder: None,
             dirty: true,
         })
@@ -1050,11 +1052,12 @@ impl Inner {
     /// or tasks change, and each minute for the times shown. A task coming
     /// due chimes and takes the resting pill; true while one does.
     fn show_today(&mut self, now: Instant) -> bool {
-        let (installed, dir) = {
+        let (installed, dir, choices) = {
             let runtime = self.runtime.borrow();
             (
                 runtime.settings().is_installed(Feature::Scratchpad),
                 runtime.data_root().to_path_buf(),
+                crate::workspace::card_choices(runtime.settings()),
             )
         };
         let Some(top) = self.top.as_mut() else {
@@ -1098,18 +1101,19 @@ impl Inner {
         let reminding = top.reminder.is_some();
         let now = clock;
         let calendars = crate::calendar::with(|c| c.generation());
+        let (cards, _) = today::layout(&choices);
         let shown = (
             crate::workspace::generation(),
             calendars.unwrap_or(0),
             now.unix / 60,
         );
-        if top.today_shown == Some(shown) {
+        if top.today_shown == Some(shown) && top.today_cards == cards {
             return reminding;
         }
         let mut view = crate::workspace::with(&dir, |ws| {
             today::view(&ws.tasks, &ws.notes, now, ws.save_failed)
         });
-        let cards: &[today::CardSlot] = if calendars.is_some() {
+        if calendars.is_some() {
             let (from, to) = today::calendar_window(now);
             let (events, problem) = crate::calendar::with(|c| {
                 let problem = c
@@ -1121,11 +1125,11 @@ impl Inner {
             })
             .unwrap_or_default();
             today::add_events(&mut view, &events, now, problem.as_deref());
-            &today::CALENDAR_CARDS
         } else {
-            &today::DEFAULT_CARDS
-        };
-        top.ui.set_today(&view, cards);
+            view.calendar_empty = "Add a calendar in Settings > Scratchpad".into();
+        }
+        top.ui.set_today(&view, &cards);
+        top.today_cards = cards;
         // Loading may have moved the generation.
         top.today_shown = Some((crate::workspace::generation(), shown.1, shown.2));
         reminding
@@ -2025,10 +2029,9 @@ Ask Sam about the API limits.",
                     event("Gym", at(24 + 7, 0), 60),
                 ];
                 today::add_events(&mut view, &events, now, None);
-                ui.set_today(&view, &today::CALENDAR_CARDS);
-            } else {
-                ui.set_today(&view, &today::DEFAULT_CARDS);
             }
+            let calendar = name == "today-calendar";
+            ui.set_today(&view, &today::layout(&today::default_choices(calendar)).0);
         }
         "mixer" | "rest-mic" => {
             ui.set_mixer_on(true);

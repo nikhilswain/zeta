@@ -13,3 +13,4 @@
 - 20:15 — Island Today tab: today's tasks (type call mom 5pm and the time is set), the selected note with a line field, and the focus timer, as tinted cards; with many tabs the strip shows icons and names only the open one
 - 20:23 — Task reminders: a task with a time chimes when due and shows on the island's resting pill, which turns to Today
 - 20:43 — Calendars: paste a Google, Outlook or iCloud iCal address in Settings and the Today tab shows today's and tomorrow's events, kept for offline and refreshed every 15 minutes
+- 20:49 — Today cards: choose which cards the island shows, their order and which are wide, in Settings > Scratchpad

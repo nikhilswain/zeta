@@ -451,6 +451,36 @@ impl UiHost {
             ScratchpadChange::RefreshFeeds => {
                 crate::calendar::with(|c| c.refresh());
             }
+            change @ (ScratchpadChange::CardOn(..)
+            | ScratchpadChange::CardWide(..)
+            | ScratchpadChange::CardMove(..)
+            | ScratchpadChange::CardsReset) => {
+                let mut choices = crate::workspace::card_choices(runtime.borrow().settings());
+                match change {
+                    ScratchpadChange::CardOn(i, on) => {
+                        if let Some(c) = choices.get_mut(i) {
+                            c.on = on;
+                        }
+                    }
+                    ScratchpadChange::CardWide(i, wide) => {
+                        if let Some(c) = choices.get_mut(i) {
+                            c.wide = wide;
+                        }
+                    }
+                    ScratchpadChange::CardMove(i, by) => {
+                        let j = i as i64 + i64::from(by);
+                        if (0..choices.len() as i64).contains(&j) && i < choices.len() {
+                            choices.swap(i, j as usize);
+                        }
+                    }
+                    _ => choices.clear(),
+                }
+                let saved = crate::workspace::saved_cards(&choices);
+                runtime.borrow_mut().update(|s| s.workspace.cards = saved);
+                if let Some(ui) = weak.upgrade() {
+                    refresh(&ui, &runtime.borrow());
+                }
+            }
         });
 
         let weak = Rc::downgrade(&ui);
@@ -691,6 +721,10 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_monitor(&monitor_view(runtime));
     ui.set_scratchpad(runtime.settings().scratchpad.retention_days);
     ui.set_calendars(&calendar_rows(runtime));
+    let choices = crate::workspace::card_choices(runtime.settings());
+    let (_, left_out) = zeta_ui::island::today::layout(&choices);
+    let cards: Vec<_> = choices.into_iter().zip(left_out).collect();
+    ui.set_today_cards(&cards);
     if ui.showing(PageId::Ports) && runtime.settings().is_installed(Feature::PortManager) {
         ui.set_ports(read_ports());
     }
