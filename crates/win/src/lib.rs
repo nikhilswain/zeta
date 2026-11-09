@@ -279,6 +279,29 @@ pub fn file_writer(path: &std::path::Path) -> Option<String> {
     }
 }
 
+/// How far local time is ahead of UTC right now, in seconds (daylight
+/// saving included), to the nearest quarter hour.
+pub fn utc_offset() -> i32 {
+    use windows::Win32::Foundation::SYSTEMTIME;
+    use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
+
+    fn seconds(t: SYSTEMTIME) -> i64 {
+        // Days from a fixed epoch are enough: only the difference counts.
+        let (y, m) = if t.wMonth <= 2 {
+            (i64::from(t.wYear) - 1, i64::from(t.wMonth) + 12)
+        } else {
+            (i64::from(t.wYear), i64::from(t.wMonth))
+        };
+        let days =
+            365 * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + i64::from(t.wDay);
+        days * 86_400 + i64::from(t.wHour) * 3600 + i64::from(t.wMinute) * 60 + i64::from(t.wSecond)
+    }
+    // SAFETY: plain queries.
+    let (local, utc) = unsafe { (GetLocalTime(), GetSystemTime()) };
+    let raw = seconds(local) - seconds(utc);
+    ((raw as f64 / 900.0).round() * 900.0) as i32
+}
+
 /// The user's Downloads folder, wherever they moved it.
 pub fn downloads_folder() -> Option<std::path::PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;

@@ -1,37 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The scratchpad: Ctrl+Alt+N shows a small window for short-lived notes and
-//! puts it away again. The text is saved as it is typed, to `scratchpad.txt`
-//! in the data root, and cleared once older than the chosen number of days.
+//! The scratchpad window: Ctrl+Alt+N shows the Workspace's note pads in a
+//! small window and puts it away again. Edits go to the shared Workspace,
+//! which writes them to `notes.json` in the data root.
 
 use std::cell::{Cell, RefCell};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::{Duration, SystemTime};
 
 use zeta_core::Feature;
-use zeta_ui::scratchpad::{ScratchpadUi, expired};
-use zeta_ui::slint;
+use zeta_ui::scratchpad::ScratchpadUi;
+use zeta_workspace::notes::{self, MAX_PADS};
 
 use crate::runtime::Runtime;
-
-const FILE: &str = "scratchpad.txt";
-/// Typing pauses this long before the text is written.
-const SAVE_AFTER: Duration = Duration::from_millis(500);
+use crate::workspace;
 
 struct Pad {
     ui: Rc<ScratchpadUi>,
-    path: PathBuf,
-    save: slint::Timer,
-    /// The text differs from the file: edited since the last good save, or
-    /// that save failed. Reopening keeps it rather than reading the file.
-    dirty: Cell<bool>,
+    dir: PathBuf,
+    /// The Workspace generation last drawn.
+    shown: Cell<u64>,
 }
 
 thread_local! {
     static PAD: RefCell<Option<Rc<Pad>>> = const { RefCell::new(None) };
 }
 
-/// The shortcut: show the pad, or put it away when it is showing.
+/// The shortcut: show the pad, or put it away when it is in use.
 pub fn toggle(runtime: &Runtime) {
     if !runtime.settings().is_installed(Feature::Scratchpad) {
         return;
@@ -44,7 +38,7 @@ pub fn toggle(runtime: &Runtime) {
     }
 }
 
-/// Show it (the Scratchpad page's Open button).
+/// Show it, or bring it forward (the Open buttons).
 pub fn open(runtime: &Runtime) {
     if !runtime.settings().is_installed(Feature::Scratchpad) {
         return;
@@ -54,19 +48,21 @@ pub fn open(runtime: &Runtime) {
     }
 }
 
-/// Zeta is quitting: write what was typed since the last save.
-pub fn flush() {
-    if let Some(pad) = PAD.with(|slot| slot.borrow().clone()) {
-        pad.save.stop();
-        save(&pad);
-    }
-}
-
-/// Uninstalled: save what is there and close the window.
+/// Uninstalled: close the window.
 pub fn close() {
     let pad = PAD.with(|slot| slot.borrow_mut().take());
     if let Some(pad) = pad {
         put_away(&pad);
+    }
+}
+
+/// The notes changed elsewhere (the island): redraw unless being typed in.
+pub fn sync() {
+    let Some(pad) = PAD.with(|slot| slot.borrow().clone()) else {
+        return;
+    };
+    if pad.ui.is_visible() && !pad.ui.is_active() && pad.shown.get() != workspace::generation() {
+        draw(&pad);
     }
 }
 
@@ -83,22 +79,48 @@ fn pad(runtime: &Runtime) -> Option<Rc<Pad>> {
     };
     let pad = Rc::new(Pad {
         ui: ui.clone(),
-        path: runtime.data_root().join(FILE),
-        save: slint::Timer::default(),
-        dirty: Cell::new(false),
+        dir: runtime.data_root().to_path_buf(),
+        shown: Cell::new(0),
     });
     let weak = Rc::downgrade(&pad);
-    ui.on_edited(move |_| {
+    ui.on_edited(move |text| {
         if let Some(pad) = weak.upgrade() {
-            pad.dirty.set(true);
+            let (words, generation) = workspace::with(&pad.dir, |ws| {
+                let id = ws.notes.selected;
+                if ws.notes.set_text(id, &text, workspace::now().unix) {
+                    ws.notes_changed();
+                }
+                (notes::words(&text), ws.generation)
+            });
             pad.ui.set_status("", false);
-            let later = Rc::downgrade(&pad);
-            pad.save
-                .start(slint::TimerMode::SingleShot, SAVE_AFTER, move || {
-                    if let Some(pad) = later.upgrade() {
-                        save(&pad);
-                    }
-                });
+            pad.ui.set_words(words);
+            pad.shown.set(generation);
+        }
+    });
+    let weak = Rc::downgrade(&pad);
+    ui.on_select(move |id| {
+        if let Some(pad) = weak.upgrade() {
+            edit(&pad, |ws| ws.notes.select(id));
+            pad.ui.focus_text();
+        }
+    });
+    let weak = Rc::downgrade(&pad);
+    ui.on_add(move || {
+        if let Some(pad) = weak.upgrade() {
+            edit(&pad, |ws| ws.notes.add().is_some());
+            pad.ui.focus_text();
+        }
+    });
+    let weak = Rc::downgrade(&pad);
+    ui.on_rename(move |id, name| {
+        if let Some(pad) = weak.upgrade() {
+            edit(&pad, |ws| ws.notes.rename(id, &name));
+        }
+    });
+    let weak = Rc::downgrade(&pad);
+    ui.on_close(move |id| {
+        if let Some(pad) = weak.upgrade() {
+            edit(&pad, |ws| ws.notes.remove(id));
         }
     });
     let weak = Rc::downgrade(&pad);
@@ -113,9 +135,11 @@ fn pad(runtime: &Runtime) -> Option<Rc<Pad>> {
     let weak = Rc::downgrade(&pad);
     ui.on_clear(move || {
         if let Some(pad) = weak.upgrade() {
-            pad.ui.set_text("");
-            pad.dirty.set(true);
-            save(&pad);
+            let now = workspace::now().unix;
+            edit(&pad, |ws| {
+                let id = ws.notes.selected;
+                ws.notes.set_text(id, "", now)
+            });
         }
     });
     let weak = Rc::downgrade(&pad);
@@ -124,112 +148,99 @@ fn pad(runtime: &Runtime) -> Option<Rc<Pad>> {
             put_away(&pad);
         }
     });
-    // The title bar's close button only hides it; the text is kept.
-    let weak = Rc::downgrade(&pad);
-    ui.window().on_close_requested(move || {
-        if let Some(pad) = weak.upgrade() {
-            pad.save.stop();
-            save(&pad);
-        }
-        slint::CloseRequestResponse::HideWindow
+    // The title bar's close button only hides it.
+    ui.window().on_close_requested(|| {
+        workspace::flush();
+        zeta_ui::slint::CloseRequestResponse::HideWindow
     });
     PAD.with(|slot| *slot.borrow_mut() = Some(pad.clone()));
     Some(pad)
 }
 
-/// Show it, or bring it forward when it is minimized or behind a window.
+/// Change the notes, save, and redraw the window.
+fn edit(pad: &Pad, change: impl FnOnce(&mut workspace::State) -> bool) {
+    workspace::with(&pad.dir, |ws| {
+        if change(ws) {
+            ws.notes_changed();
+        }
+    });
+    draw(pad);
+}
+
+fn draw(pad: &Pad) {
+    let (tabs, selected, text, can_add, failed, generation) = workspace::with(&pad.dir, |ws| {
+        let tabs: Vec<(u64, String)> = ws
+            .notes
+            .pads
+            .iter()
+            .map(|p| (p.id, p.name.clone()))
+            .collect();
+        let selected = ws.notes.selected();
+        (
+            tabs,
+            selected.id,
+            selected.text.clone(),
+            ws.notes.pads.len() < MAX_PADS,
+            ws.save_failed,
+            ws.generation,
+        )
+    });
+    pad.ui.set_tabs(&tabs, selected, can_add);
+    if pad.ui.text() != text {
+        pad.ui.set_text(&text);
+    }
+    pad.ui.set_words(notes::words(&text));
+    if failed {
+        pad.ui
+            .set_status("Could not save: the notes are kept while Zeta runs", true);
+    }
+    pad.shown.set(generation);
+}
+
 fn open_pad(pad: &Pad, runtime: &Runtime) {
-    let settings = runtime.settings();
     if pad.ui.is_visible() {
         pad.ui.bring_forward();
         return;
     }
-    // Text that could not be saved stays; otherwise the file is the truth.
-    if !pad.dirty.get() {
-        let text = load(
-            &pad.path,
-            settings.scratchpad.retention_days,
-            SystemTime::now(),
-        );
-        pad.ui.set_text(&text);
-        pad.ui.set_status("", false);
-    }
+    let settings = runtime.settings();
+    let days = settings.scratchpad.retention_days;
+    workspace::with(&pad.dir, |ws| {
+        if ws.notes.expire(days, workspace::now().unix) {
+            ws.notes_changed();
+        }
+    });
+    pad.ui.set_status("", false);
     pad.ui
         .set_dark(crate::ui_host::is_dark(settings.appearance));
+    draw(pad);
     if let Err(err) = pad.ui.show() {
         elog!("scratchpad: {err}");
     }
 }
 
+/// `--ui-smoke`: the window with sample pads (not the user's), off screen.
+pub fn smoke_window(dark: bool) -> Result<ScratchpadUi, String> {
+    let ui = ScratchpadUi::new().map_err(|err| err.to_string())?;
+    let text = "Lead the landing page with the notch\nIdea: a weekly review every Friday\nAsk Sam about the API";
+    ui.set_dark(dark);
+    ui.set_tabs(
+        &[
+            (1, "Notes".into()),
+            (2, "Ideas".into()),
+            (3, "Groceries".into()),
+        ],
+        2,
+        true,
+    );
+    ui.set_text(text);
+    ui.set_words(notes::words(text));
+    ui.window()
+        .set_position(zeta_ui::slint::PhysicalPosition::new(-4000, -4000));
+    ui.window().show().map_err(|err| err.to_string())?;
+    Ok(ui)
+}
+
 fn put_away(pad: &Pad) {
-    pad.save.stop();
-    save(pad);
+    workspace::flush();
     pad.ui.hide();
-}
-
-/// Writes only a changed text, so opening the pad to read it does not make
-/// old notes look new to Clear old notes.
-fn save(pad: &Pad) {
-    if !pad.dirty.get() {
-        return;
-    }
-    match write(&pad.path, &pad.ui.text()) {
-        Ok(()) => {
-            pad.dirty.set(false);
-            pad.ui.set_status("Saved", false);
-        }
-        Err(err) => {
-            elog!("scratchpad: save: {err}");
-            pad.ui
-                .set_status("Could not save: the text is still here", true);
-        }
-    }
-}
-
-/// The saved text, or nothing once older than `days`.
-fn load(path: &Path, days: u32, now: SystemTime) -> String {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return String::new();
-    };
-    let age = std::fs::metadata(path)
-        .and_then(|meta| meta.modified())
-        .ok()
-        .and_then(|at| now.duration_since(at).ok())
-        .unwrap_or_default();
-    if expired(age, days) {
-        let _ = write(path, "");
-        return String::new();
-    }
-    text
-}
-
-/// Written beside, then moved over, so a crash never leaves half a note.
-fn write(path: &Path, text: &str) -> std::io::Result<()> {
-    if text.is_empty() && !path.exists() {
-        return Ok(());
-    }
-    let temporary = path.with_extension("txt.tmp");
-    std::fs::write(&temporary, text)?;
-    std::fs::rename(&temporary, path)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn notes_are_kept_until_too_old() {
-        let dir = std::env::temp_dir().join(format!("zeta-scratch-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(FILE);
-        write(&path, "call the bank").unwrap();
-        let now = SystemTime::now();
-        assert_eq!(load(&path, 0, now), "call the bank");
-        assert_eq!(load(&path, 1, now), "call the bank");
-        let later = now + Duration::from_secs(2 * 24 * 60 * 60);
-        assert_eq!(load(&path, 7, later), "call the bank");
-        assert_eq!(load(&path, 1, later), "");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
 }

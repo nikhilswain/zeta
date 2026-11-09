@@ -36,6 +36,11 @@ impl ScratchpadUi {
         Ok(())
     }
 
+    /// Put the cursor in the text.
+    pub fn focus_text(&self) {
+        self.window.invoke_focus_text();
+    }
+
     pub fn hide(&self) {
         let _ = self.window.hide();
     }
@@ -77,6 +82,43 @@ impl ScratchpadUi {
         self.window.set_text(text.into());
     }
 
+    /// The pads' tabs, `(id, name)`, with `selected` lit.
+    pub fn set_tabs(&self, tabs: &[(u64, String)], selected: u64, can_add: bool) {
+        let rows: Vec<crate::PadTabData> = tabs
+            .iter()
+            .map(|(id, name)| crate::PadTabData {
+                id: pad_id(*id),
+                name: name.as_str().into(),
+            })
+            .collect();
+        self.window
+            .set_tabs(slint::ModelRc::new(slint::VecModel::from(rows)));
+        self.window.set_selected(pad_id(selected));
+        self.window.set_can_add(can_add);
+    }
+
+    pub fn set_words(&self, words: usize) {
+        self.window
+            .set_words(i32::try_from(words).unwrap_or(i32::MAX));
+    }
+
+    pub fn on_select(&self, f: impl Fn(u64) + 'static) {
+        self.window.on_select(move |id| f(id as u64));
+    }
+
+    pub fn on_add(&self, f: impl Fn() + 'static) {
+        self.window.on_add(f);
+    }
+
+    pub fn on_rename(&self, f: impl Fn(u64, String) + 'static) {
+        self.window
+            .on_rename(move |id, name| f(id as u64, name.to_string()));
+    }
+
+    pub fn on_close(&self, f: impl Fn(u64) + 'static) {
+        self.window.on_close(move |id| f(id as u64));
+    }
+
     pub fn set_status(&self, status: &str, warning: bool) {
         self.window.set_status(status.into());
         self.window.set_warning(warning);
@@ -97,6 +139,11 @@ impl ScratchpadUi {
     pub fn on_dismiss(&self, f: impl Fn() + 'static) {
         self.window.on_dismiss(f);
     }
+}
+
+/// Pad ids stay small; Slint ints are 32-bit.
+fn pad_id(id: u64) -> i32 {
+    i32::try_from(id).unwrap_or(i32::MAX)
 }
 
 #[cfg(test)]

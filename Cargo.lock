@@ -5829,6 +5829,7 @@ dependencies = [
  "zeta-ui",
  "zeta-urlcleaner",
  "zeta-win",
+ "zeta-workspace",
 ]
 
 [[package]]

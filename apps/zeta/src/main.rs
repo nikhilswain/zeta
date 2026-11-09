@@ -38,6 +38,7 @@ mod scratchpad;
 #[allow(dead_code)]
 mod status;
 mod ui_host;
+mod workspace;
 
 const USAGE: &str = "\
 Zeta — Windows tray app
@@ -1404,7 +1405,32 @@ fn smoke_step(
 ) {
     use zeta_ui::slint;
     let Some(page) = SMOKE_PAGES.get(index) else {
-        let _ = slint::quit_event_loop();
+        let ui = match scratchpad::smoke_window(false) {
+            Ok(ui) => ui,
+            Err(err) => {
+                elog!("ui-smoke scratchpad window: {err}");
+                failed.set(true);
+                let _ = slint::quit_event_loop();
+                return;
+            }
+        };
+        slint::Timer::single_shot(Duration::from_millis(400), move || {
+            let path = dir.join(format!("{:02}-scratchpad-window.png", index + 1));
+            let saved = ui
+                .window()
+                .take_snapshot()
+                .map_err(|err| err.to_string())
+                .and_then(|shot| save_png(&path, &shot));
+            match saved {
+                Ok(()) => out!("ui-smoke: {}", path.display()),
+                Err(err) => {
+                    elog!("ui-smoke scratchpad window: {err}");
+                    failed.set(true);
+                }
+            }
+            ui.hide();
+            let _ = slint::quit_event_loop();
+        });
         return;
     };
     host.borrow_mut().show_quietly(page);
@@ -1524,7 +1550,7 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                         scratchpad::toggle(&runtime.borrow());
                     }
                     TrayEvent::Quit => {
-                        scratchpad::flush();
+                        workspace::flush();
                         runtime
                             .borrow_mut()
                             .handle_tray(event, &mut tray.borrow_mut());
@@ -1542,6 +1568,7 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                         {
                             scratchpad::close();
                         }
+                        scratchpad::sync();
                         if let Some(island) = &island {
                             island.sync();
                         }
