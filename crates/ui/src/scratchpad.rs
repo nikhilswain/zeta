@@ -116,7 +116,7 @@ impl ScratchpadUi {
     }
 
     pub fn on_close(&self, f: impl Fn(u64) + 'static) {
-        self.window.on_close(move |id| f(id as u64));
+        self.window.on_close_pad(move |id| f(id as u64));
     }
 
     pub fn set_status(&self, status: &str, warning: bool) {

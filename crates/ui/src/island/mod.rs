@@ -244,6 +244,7 @@ pub struct IslandUi {
     rows: Rc<VecModel<crate::RowData>>,
     files: Rc<VecModel<crate::FileRowData>>,
     tasks: Rc<VecModel<crate::TaskRowData>>,
+    events: Rc<VecModel<crate::EventRowData>>,
 }
 
 impl IslandUi {
@@ -259,6 +260,8 @@ impl IslandUi {
         window.set_files(files.clone().into());
         let tasks = Rc::new(VecModel::default());
         window.set_tasks(tasks.clone().into());
+        let events = Rc::new(VecModel::default());
+        window.set_events(events.clone().into());
         Ok(Self {
             window,
             mixer_apps,
@@ -266,6 +269,7 @@ impl IslandUi {
             rows,
             files,
             tasks,
+            events,
         })
     }
 
@@ -524,7 +528,21 @@ impl IslandUi {
             note_text: view.note_text.as_str().into(),
             note_words: count(view.note_words),
             problem: view.problem.as_str().into(),
+            calendar_note: view.calendar_note.as_str().into(),
+            calendar_empty: view.calendar_empty.as_str().into(),
         });
+        let events: Vec<crate::EventRowData> = view
+            .events
+            .iter()
+            .map(|e| crate::EventRowData {
+                time: e.time.as_str().into(),
+                title: e.title.as_str().into(),
+                live: e.live,
+            })
+            .collect();
+        if self.events.iter().ne(events.iter().cloned()) {
+            self.events.set_vec(events);
+        }
         let rows: Vec<crate::TaskRowData> = view
             .tasks
             .iter()

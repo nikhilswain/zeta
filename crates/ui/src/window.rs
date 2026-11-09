@@ -29,10 +29,10 @@ use crate::pages::window_layout::{
 };
 use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
-    Awake, CleanUrl, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features, Gauges,
-    General, GroupFeatureData, Home, HomeCardData, MeasureData, Motion, Nav, NavEntry, Notch, Pad,
-    PickerParamData, PortRowData, Ports, ReleaseData, RuleGroupData, RuleRowData, SearchRow,
-    SettingsWindow, ShortcutData, Wheel, WindowLayout,
+    Awake, CleanUrl, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features,
+    FeedRowData, Gauges, General, GroupFeatureData, Home, HomeCardData, MeasureData, Motion, Nav,
+    NavEntry, Notch, Pad, PickerParamData, PortRowData, Ports, ReleaseData, RuleGroupData,
+    RuleRowData, SearchRow, SettingsWindow, ShortcutData, Wheel, WindowLayout,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -480,12 +480,54 @@ impl SettingsUi {
         self.window.global::<Pad>().set_retention(index as i32);
     }
 
+    /// The calendar feeds on the Scratchpad page: (name, detail, failed).
+    pub fn set_calendars(&self, feeds: &[(String, String, bool)]) {
+        let pad = self.window.global::<Pad>();
+        let rows: Vec<FeedRowData> = feeds
+            .iter()
+            .map(|(name, detail, failed)| FeedRowData {
+                name: name.as_str().into(),
+                detail: detail.as_str().into(),
+                failed: *failed,
+            })
+            .collect();
+        if pad.get_feeds().iter().ne(rows.iter().cloned()) {
+            pad.set_feeds(ModelRc::new(VecModel::from(rows)));
+        }
+    }
+
+    /// Why the address typed could not be added; "" clears it.
+    pub fn set_feed_error(&self, error: &str) {
+        self.window.global::<Pad>().set_feed_error(error.into());
+    }
+
     pub fn on_scratchpad(&self, f: impl Fn(ScratchpadChange) + 'static) {
         let f = Rc::new(f);
         let pad = self.window.global::<Pad>();
         pad.on_open({
             let f = f.clone();
             move || f(ScratchpadChange::Open)
+        });
+        pad.on_add_feed({
+            let f = f.clone();
+            move |name, url| {
+                f(ScratchpadChange::AddFeed {
+                    name: name.to_string(),
+                    url: url.to_string(),
+                })
+            }
+        });
+        pad.on_remove_feed({
+            let f = f.clone();
+            move |index| {
+                if let Ok(index) = usize::try_from(index) {
+                    f(ScratchpadChange::RemoveFeed(index));
+                }
+            }
+        });
+        pad.on_refresh_feeds({
+            let f = f.clone();
+            move || f(ScratchpadChange::RefreshFeeds)
         });
         pad.on_set_retention(move |index| {
             let days = usize::try_from(index)
@@ -1034,11 +1076,17 @@ fn in_place<T: Clone + PartialEq + 'static>(
 }
 
 /// What the Scratchpad page asks of the app.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScratchpadChange {
     Open,
     /// Clear notes after this many days; 0 keeps them.
     Retention(u32),
+    AddFeed {
+        name: String,
+        url: String,
+    },
+    RemoveFeed(usize),
+    RefreshFeeds,
 }
 
 /// What the Port manager page asks of the app.

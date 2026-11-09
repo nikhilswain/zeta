@@ -22,9 +22,21 @@ export struct TodayData {
     note-words: int,
     /// Why the last write failed, or "".
     problem: string,
+    /// "3 today", or why the calendars could not be read.
+    calendar-note: string,
+    /// What the calendar card says with no events to show.
+    calendar-empty: string,
 }
 
-/// 0 tasks, 1 notes, 2 focus; wide cards take twice the room.
+export struct EventRowData {
+    /// "9:00 AM", "All day", "Tmrw 9:00 AM".
+    time: string,
+    title: string,
+    /// Happening now.
+    live: bool,
+}
+
+/// 0 tasks, 1 notes, 2 focus, 3 calendar; wide cards take twice the room.
 export struct CardSlotData {
     kind: int,
     wide: bool,
@@ -300,6 +312,66 @@ export component NotesCard inherits Card {
         submitted(text) => { root.add(text); }
         wants-keys => { root.wants-keys(); }
         done => { root.done(); }
+    }
+}
+
+/// What is on the calendars today and tomorrow.
+export component CalendarCard inherits Card {
+    in property <TodayData> today;
+    in property <[EventRowData]> events;
+    title: "Calendar";
+    note: root.today.calendar-note;
+    tint: #64d2ff;
+    if root.events.length == 0: Text {
+        x: 12px;
+        y: 30px;
+        width: parent.width - 24px;
+        height: parent.height - 40px;
+        text: root.today.calendar-empty;
+        font-size: 12px;
+        color: #ffffff80;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+    Flickable {
+        x: 8px;
+        y: 30px;
+        width: parent.width - 16px;
+        height: parent.height - 38px;
+        content-height: root.events.length * 34px;
+        VerticalLayout {
+            alignment: start;
+            for event in root.events: Rectangle {
+                height: 34px;
+                Rectangle {
+                    x: 2px;
+                    y: 5px;
+                    width: 3px;
+                    height: parent.height - 10px;
+                    border-radius: 1.5px;
+                    background: event.live ? root.tint : root.tint.with-alpha(0.45);
+                }
+                Text {
+                    x: 12px;
+                    y: 3px;
+                    width: parent.width - 14px;
+                    text: event.title;
+                    font-size: 12px;
+                    font-weight: event.live ? 600 : 400;
+                    color: white;
+                    overflow: elide;
+                }
+                Text {
+                    x: 12px;
+                    y: 18px;
+                    width: parent.width - 14px;
+                    text: event.time;
+                    font-size: 11px;
+                    color: event.live ? root.tint : #ffffff80;
+                    overflow: elide;
+                }
+            }
+        }
     }
 }
 

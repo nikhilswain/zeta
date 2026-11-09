@@ -409,6 +409,48 @@ impl UiHost {
                     refresh(&ui, &runtime.borrow());
                 }
             }
+            ScratchpadChange::AddFeed { name, url } => {
+                let Some(ui) = weak.upgrade() else { return };
+                let Some(url) = zeta_workspace::calendar::feed_url(&url) else {
+                    ui.set_feed_error("Use the calendar's https:// or webcal:// address.");
+                    return;
+                };
+                if runtime
+                    .borrow()
+                    .settings()
+                    .workspace
+                    .calendars
+                    .iter()
+                    .any(|f| f.url == url)
+                {
+                    ui.set_feed_error("That calendar is already added.");
+                    return;
+                }
+                let name = match name.trim() {
+                    "" => feed_name(&url),
+                    name => name.chars().take(40).collect(),
+                };
+                ui.set_feed_error("");
+                runtime.borrow_mut().update(|s| {
+                    s.workspace
+                        .calendars
+                        .push(zeta_settings::CalendarFeed { name, url })
+                });
+                refresh(&ui, &runtime.borrow());
+            }
+            ScratchpadChange::RemoveFeed(index) => {
+                runtime.borrow_mut().update(|s| {
+                    if index < s.workspace.calendars.len() {
+                        s.workspace.calendars.remove(index);
+                    }
+                });
+                if let Some(ui) = weak.upgrade() {
+                    refresh(&ui, &runtime.borrow());
+                }
+            }
+            ScratchpadChange::RefreshFeeds => {
+                crate::calendar::with(|c| c.refresh());
+            }
         });
 
         let weak = Rc::downgrade(&ui);
@@ -576,6 +618,62 @@ impl UiHost {
     }
 }
 
+/// A name for a feed added without one, from where it comes from.
+fn feed_name(url: &str) -> String {
+    let host = crate::calendar::host(url);
+    if host.contains("google.") {
+        "Google Calendar".into()
+    } else if host.contains("outlook.") || host.contains("office365.") || host.contains("live.com")
+    {
+        "Outlook".into()
+    } else if host.contains("icloud.com") {
+        "iCloud".into()
+    } else {
+        host
+    }
+}
+
+/// Each listed feed with how it is doing: (name, detail, failed).
+fn calendar_rows(runtime: &Runtime) -> Vec<(String, String, bool)> {
+    let feeds = &runtime.settings().workspace.calendars;
+    let statuses = crate::calendar::with(|c| c.statuses()).unwrap_or_default();
+    let now = crate::workspace::now().unix;
+    feeds
+        .iter()
+        .map(|feed| {
+            let host = crate::calendar::host(&feed.url);
+            let status = statuses
+                .iter()
+                .find(|s| s.name == feed.name && s.host == host);
+            let (detail, failed) = match status {
+                Some(s) => match (&s.error, s.updated) {
+                    (Some(err), Some(at)) => (
+                        format!("{err}; showing the copy from {}", ago(now - at)),
+                        true,
+                    ),
+                    (Some(err), None) => (err.clone(), true),
+                    (None, Some(at)) => (format!("Updated {} · {host}", ago(now - at)), false),
+                    (None, None) => (format!("Fetching… · {host}"), false),
+                },
+                None if !runtime.settings().is_installed(Feature::Scratchpad) => {
+                    ("Install Scratchpad to show it on the island".into(), false)
+                }
+                None => (format!("Fetching… · {host}"), false),
+            };
+            (feed.name.clone(), detail, failed)
+        })
+        .collect()
+}
+
+fn ago(seconds: i64) -> String {
+    match seconds.max(0) {
+        0..60 => "just now".into(),
+        s @ 60..3600 => format!("{} min ago", s / 60),
+        s @ 3600..86_400 => format!("{} h ago", s / 3600),
+        s => format!("{} days ago", s / 86_400),
+    }
+}
+
 fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_installed(&runtime.installed());
     ui.set_settings_kept(&runtime.settings_kept());
@@ -592,6 +690,7 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_island(&island_view(runtime));
     ui.set_monitor(&monitor_view(runtime));
     ui.set_scratchpad(runtime.settings().scratchpad.retention_days);
+    ui.set_calendars(&calendar_rows(runtime));
     if ui.showing(PageId::Ports) && runtime.settings().is_installed(Feature::PortManager) {
         ui.set_ports(read_ports());
     }

@@ -68,6 +68,7 @@ pub struct Settings {
     pub scroll: ScrollSettings,
     pub island: IslandSettings,
     pub scratchpad: ScratchpadSettings,
+    pub workspace: WorkspaceSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
@@ -80,6 +81,22 @@ pub struct Settings {
 pub struct ScratchpadSettings {
     /// Clear notes left unchanged this many days; 0 keeps them.
     pub retention_days: u32,
+}
+
+/// The island's Today tab.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkspaceSettings {
+    /// Calendar feeds (.ics addresses), shown read-only.
+    pub calendars: Vec<CalendarFeed>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CalendarFeed {
+    pub name: String,
+    /// The private https address; it works like a password.
+    pub url: String,
 }
 
 /// The island and its shelf.
@@ -260,6 +277,7 @@ impl Default for Settings {
             scroll: ScrollSettings::default(),
             island: IslandSettings::default(),
             scratchpad: ScratchpadSettings::default(),
+            workspace: WorkspaceSettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
         }

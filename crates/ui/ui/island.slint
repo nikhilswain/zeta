@@ -2,7 +2,7 @@
 // rendered image (crates/ui/src/island/goo.rs); this file lays content over it.
 
 import { Icon, Motion } from "controls.slint";
-import { TasksCard, NotesCard, FocusCard, TaskRowData, TodayData, CardSlotData } from "today.slint";
+import { TasksCard, NotesCard, FocusCard, CalendarCard, TaskRowData, TodayData, CardSlotData, EventRowData } from "today.slint";
 
 export struct ShelfTileData {
     id: int,
@@ -1133,6 +1133,7 @@ export component Island inherits Window {
     in property <bool> today-on;
     in property <TodayData> today;
     in property <[TaskRowData]> tasks;
+    in property <[EventRowData]> events;
     /// The cards on the Today tab, in order.
     in property <[CardSlotData]> today-cards;
     callback task-add(string);
@@ -1578,6 +1579,12 @@ export component Island inherits Window {
                     open => { root.open-notes(); }
                     wants-keys => { root.wants-keys(); }
                     done => { root.keys-done(); }
+                }
+                if card.kind == 3: CalendarCard {
+                    width: parent.width;
+                    height: parent.height;
+                    today: root.today;
+                    events: root.events;
                 }
                 if card.kind == 2: FocusCard {
                     width: parent.width;

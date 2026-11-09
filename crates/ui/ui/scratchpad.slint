@@ -74,7 +74,7 @@ export component Scratchpad inherits Window {
     callback select(int);
     callback add();
     callback rename(int, string);
-    callback close(int);
+    callback close-pad(int);
     callback copy-all();
     callback clear();
     /// Escape: put it away.
@@ -122,7 +122,7 @@ export component Scratchpad inherits Window {
                 spacing: 4px;
                 height: 30px;
                 Flickable {
-                    viewport-width: tabs-row.preferred-width;
+                    content-width: tabs-row.preferred-width;
                     tabs-row := HorizontalLayout {
                         spacing: 4px;
                         alignment: start;
@@ -136,7 +136,7 @@ export component Scratchpad inherits Window {
                             }
                             close => {
                                 if root.text == "" {
-                                    root.close(tab.id);
+                                    root.close-pad(tab.id);
                                 } else {
                                     root.confirming = true;
                                 }
@@ -203,7 +203,7 @@ export component Scratchpad inherits Window {
                     primary: true;
                     clicked => {
                         root.confirming = false;
-                        root.close(root.selected);
+                        root.close-pad(root.selected);
                     }
                 }
                 Button {

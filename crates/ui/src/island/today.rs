@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What the island's Today tab shows, from the Workspace's notes and tasks.
 
-use zeta_workspace::clock::{self, Now};
+use zeta_workspace::calendar::Occurrence;
+use zeta_workspace::clock::{self, DAY, Now};
 use zeta_workspace::notes::{self, Notebook};
 use zeta_workspace::tasks::{Task, TaskList};
 
@@ -13,6 +14,7 @@ pub enum CardKind {
     Tasks,
     Notes,
     Focus,
+    Calendar,
 }
 
 impl CardKind {
@@ -21,6 +23,7 @@ impl CardKind {
             CardKind::Tasks => 0,
             CardKind::Notes => 1,
             CardKind::Focus => 2,
+            CardKind::Calendar => 3,
         }
     }
 }
@@ -47,6 +50,32 @@ pub const DEFAULT_CARDS: [CardSlot; 3] = [
     },
 ];
 
+/// The cards with a calendar to show.
+pub const CALENDAR_CARDS: [CardSlot; 3] = [
+    CardSlot {
+        kind: CardKind::Tasks,
+        wide: true,
+    },
+    CardSlot {
+        kind: CardKind::Calendar,
+        wide: false,
+    },
+    CardSlot {
+        kind: CardKind::Notes,
+        wide: false,
+    },
+];
+
+/// Events shown on the calendar card at most.
+const EVENTS_SHOWN: usize = 8;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventRowView {
+    pub time: String,
+    pub title: String,
+    pub live: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskRowView {
     pub id: u64,
@@ -66,6 +95,81 @@ pub struct TodayView {
     pub note_words: usize,
     pub problem: String,
     pub tasks: Vec<TaskRowView>,
+    pub calendar_note: String,
+    pub calendar_empty: String,
+    pub events: Vec<EventRowView>,
+}
+
+/// The window the calendar card covers: from now to the end of tomorrow.
+pub fn calendar_window(now: Now) -> (i64, i64) {
+    (now.unix, now.unix_at(now.today().add_days(2), 0))
+}
+
+/// Fill the calendar card from the occurrences in [`calendar_window`];
+/// `problem` is why a feed failed.
+pub fn add_events(
+    view: &mut TodayView,
+    occurrences: &[Occurrence],
+    now: Now,
+    problem: Option<&str>,
+) {
+    let today = now.today();
+    let today_count = occurrences
+        .iter()
+        .filter(|o| now.split(o.start).0 <= today)
+        .count();
+    view.events = occurrences
+        .iter()
+        .take(EVENTS_SHOWN)
+        .map(|o| EventRowView {
+            time: event_time(o, now),
+            title: o.title.clone(),
+            live: o.start <= now.unix && now.unix < o.end,
+        })
+        .collect();
+    view.calendar_note = match problem {
+        Some(_) => "Offline".into(),
+        None if today_count == 0 => String::new(),
+        None => format!("{today_count} today"),
+    };
+    view.calendar_empty = match problem {
+        Some(problem) => problem.to_string(),
+        None => "Nothing else today or tomorrow".into(),
+    };
+}
+
+/// "9:00 – 9:30 AM"-style times, shortened: "9:00 AM", "All day",
+/// "Tmrw 9:00 AM".
+fn event_time(o: &Occurrence, now: Now) -> String {
+    let today = now.today();
+    let (day, seconds) = now.split(o.start);
+    let tomorrow = day > today;
+    if o.all_day {
+        return if tomorrow {
+            "Tomorrow, all day"
+        } else {
+            "All day"
+        }
+        .into();
+    }
+    let start = clock::clock_text(seconds);
+    let short = o.end > o.start && o.end - o.start < DAY;
+    let end = clock::clock_text(now.split(o.end).1);
+    if short && o.start <= now.unix && now.unix < o.end {
+        return format!("Now – {end}");
+    }
+    if tomorrow {
+        return format!("Tmrw {start}");
+    }
+    if short {
+        // "4:00 – 4:30 PM": the half of the day once when both share it.
+        match (start.rsplit_once(' '), end.rsplit_once(' ')) {
+            (Some((from, a)), Some((_, b))) if a == b => format!("{from} – {end}"),
+            _ => format!("{start} – {end}"),
+        }
+    } else {
+        start
+    }
 }
 
 /// Today's tasks still to do, then the ones done today; the selected note.
@@ -92,6 +196,7 @@ pub fn view(tasks: &TaskList, book: &Notebook, now: Now, save_failed: bool) -> T
             String::new()
         },
         tasks: rows,
+        ..TodayView::default()
     }
 }
 
@@ -150,6 +255,38 @@ mod tests {
         assert_eq!(when(at(1, 0), false, now), ("Tomorrow".into(), false));
         assert_eq!(when(at(3, 0), false, now), ("Thu".into(), false));
         assert_eq!(when(at(24, 0), false, now), ("3 Dec".into(), false));
+    }
+
+    #[test]
+    fn the_calendar_card_shows_what_is_on_and_next() {
+        let now = now();
+        let event = |title: &str, start: i64, end: i64, all_day: bool| Occurrence {
+            title: title.into(),
+            location: String::new(),
+            start,
+            end,
+            all_day,
+        };
+        let today = now.unix_at(now.today(), 0);
+        let occurrences = [
+            event("Trip", today, today + DAY, true),
+            event("Stand-up", now.unix - 600, now.unix + 300, false),
+            event("Review", today + 15 * 3600, today + 15 * 3600 + 1800, false),
+            event("Gym", today + DAY + 7 * 3600, today + DAY + 8 * 3600, false),
+        ];
+        let mut view = TodayView::default();
+        add_events(&mut view, &occurrences, now, None);
+        assert_eq!(view.calendar_note, "3 today");
+        assert_eq!(view.events[0].time, "All day");
+        assert!(view.events[1].live);
+        assert_eq!(view.events[1].time, "Now – 10:05 AM");
+        assert_eq!(view.events[2].time, "3:00 – 3:30 PM");
+        assert_eq!(view.events[3].time, "Tmrw 7:00 AM");
+        add_events(&mut view, &[], now, Some("timed out"));
+        assert_eq!(
+            (view.calendar_note.as_str(), view.calendar_empty.as_str()),
+            ("Offline", "timed out")
+        );
     }
 
     #[test]

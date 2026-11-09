@@ -27,6 +27,7 @@ macro_rules! elog {
         let _ = writeln!(std::io::stderr(), $($arg)*);
     }};
 }
+mod calendar;
 mod downloads;
 mod island_host;
 mod lyrics;
@@ -1569,6 +1570,23 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                             scratchpad::close();
                         }
                         scratchpad::sync();
+                        {
+                            let runtime = runtime.borrow();
+                            let settings = runtime.settings();
+                            calendar::sync(
+                                runtime.data_root(),
+                                settings.is_installed(Feature::Scratchpad),
+                                settings
+                                    .workspace
+                                    .calendars
+                                    .iter()
+                                    .map(|f| calendar::Feed {
+                                        name: f.name.clone(),
+                                        url: f.url.clone(),
+                                    })
+                                    .collect(),
+                            );
+                        }
                         if let Some(island) = &island {
                             island.sync();
                         }

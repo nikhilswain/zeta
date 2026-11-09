@@ -174,8 +174,9 @@ struct Surface {
     files_shown: Option<u64>,
     /// Something downloads, so the resting pill says so.
     fetching: bool,
-    /// The Workspace generation and minute the Today tab last showed.
-    today_shown: Option<(u64, i64)>,
+    /// The Workspace and calendar generations and the minute the Today tab
+    /// last showed.
+    today_shown: Option<(u64, u64, i64)>,
     /// A task that came due, shown on the resting pill until the island is
     /// opened or a while has passed.
     reminder: Option<(String, Instant)>,
@@ -1096,16 +1097,37 @@ impl Inner {
         }
         let reminding = top.reminder.is_some();
         let now = clock;
-        let shown = (crate::workspace::generation(), now.unix / 60);
+        let calendars = crate::calendar::with(|c| c.generation());
+        let shown = (
+            crate::workspace::generation(),
+            calendars.unwrap_or(0),
+            now.unix / 60,
+        );
         if top.today_shown == Some(shown) {
             return reminding;
         }
-        let view = crate::workspace::with(&dir, |ws| {
+        let mut view = crate::workspace::with(&dir, |ws| {
             today::view(&ws.tasks, &ws.notes, now, ws.save_failed)
         });
-        top.ui.set_today(&view, &today::DEFAULT_CARDS);
+        let cards: &[today::CardSlot] = if calendars.is_some() {
+            let (from, to) = today::calendar_window(now);
+            let (events, problem) = crate::calendar::with(|c| {
+                let problem = c
+                    .statuses()
+                    .into_iter()
+                    .find(|s| !s.loaded)
+                    .and_then(|s| s.error);
+                (c.between(from, to, now), problem)
+            })
+            .unwrap_or_default();
+            today::add_events(&mut view, &events, now, problem.as_deref());
+            &today::CALENDAR_CARDS
+        } else {
+            &today::DEFAULT_CARDS
+        };
+        top.ui.set_today(&view, cards);
         // Loading may have moved the generation.
-        top.today_shown = Some((crate::workspace::generation(), now.unix / 60));
+        top.today_shown = Some((crate::workspace::generation(), shown.1, shown.2));
         reminding
     }
 
@@ -1823,6 +1845,13 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             false,
         ),
         ("rest-reminder", Pose::Rest { wide: true }, true),
+        (
+            "today-calendar",
+            Pose::Open {
+                height: music::TODAY_HEIGHT,
+            },
+            false,
+        ),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -1947,12 +1976,12 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         timer.clock = "18:42".into();
         timer.progress = 0.25;
     }
-    ui.set_timer((name.contains("timer") || name == "today").then_some(&timer));
+    ui.set_timer((name.contains("timer") || name.starts_with("today")).then_some(&timer));
     match name {
         "links" => ui.set_tab(Tab::Links),
         "timer" | "timer-running" => ui.set_tab(Tab::Timer),
         "rest-reminder" => ui.set_reminder("Call mom"),
-        "today" => {
+        "today" | "today-calendar" => {
             // Sample tasks and a note, not the user's, with every tab offered.
             use zeta_workspace::clock::{DAY, Date, Now};
             let now = Now {
@@ -1978,10 +2007,28 @@ Ask Sam about the API limits.",
             ui.set_downloads_on(true);
             ui.set_today_on(true);
             ui.set_tab(Tab::Today);
-            ui.set_today(
-                &today::view(&tasks, &book, now, false),
-                &today::DEFAULT_CARDS,
-            );
+            let mut view = today::view(&tasks, &book, now, false);
+            if name == "today-calendar" {
+                use zeta_workspace::calendar::Occurrence;
+                let at =
+                    |hour: i64, minute: i64| now.unix_at(now.today(), hour * 3600 + minute * 60);
+                let event = |title: &str, start: i64, minutes: i64| Occurrence {
+                    title: title.into(),
+                    location: String::new(),
+                    start,
+                    end: start + minutes * 60,
+                    all_day: false,
+                };
+                let events = [
+                    event("Design review", at(14, 45), 45),
+                    event("1:1 with Priya", at(16, 0), 30),
+                    event("Gym", at(24 + 7, 0), 60),
+                ];
+                today::add_events(&mut view, &events, now, None);
+                ui.set_today(&view, &today::CALENDAR_CARDS);
+            } else {
+                ui.set_today(&view, &today::DEFAULT_CARDS);
+            }
         }
         "mixer" | "rest-mic" => {
             ui.set_mixer_on(true);
