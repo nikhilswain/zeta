@@ -1141,6 +1141,8 @@ export component Island inherits Window {
     /// A line for the selected note.
     callback note-add(string);
     callback open-notes();
+    /// A task that just came due: the resting pill shows it.
+    in property <string> reminder;
     /// A field was clicked: the island must take the keyboard.
     callback wants-keys();
     /// Escape in a field: give the keyboard back.
@@ -1360,6 +1362,37 @@ export component Island inherits Window {
         horizontal-alignment: center;
         vertical-alignment: center;
         opacity: clamp(root.drop-r / 26px * 1.5 - 0.5, 0, 1);
+    }
+
+    // A task that came due covers whatever else the resting pill shows.
+    if root.reminder != "": Rectangle {
+        x: root.pill-x + 2px;
+        y: root.pill-y + 1px;
+        width: root.pill-w - 4px;
+        height: root.pill-h - 2px;
+        border-radius: self.height / 2;
+        background: black;
+        opacity: root.rest-opacity;
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 6px;
+            alignment: center;
+            Icon {
+                text: "\u{EA8F}";
+                font-size: 12px;
+                color: #30d158;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.reminder;
+                font-size: 12px;
+                font-weight: 600;
+                color: white;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
     }
 
     // The open panel, clipped to the live pill.

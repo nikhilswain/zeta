@@ -564,6 +564,11 @@ impl IslandUi {
         }
     }
 
+    /// What the resting pill says about a task that came due; "" for none.
+    pub fn set_reminder(&self, text: &str) {
+        self.window.set_reminder(text.into());
+    }
+
     pub fn on_task_add(&self, f: impl Fn(String) + 'static) {
         self.window.on_task_add(move |text| f(text.to_string()));
     }

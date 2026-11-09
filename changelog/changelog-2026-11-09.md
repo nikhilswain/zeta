@@ -11,3 +11,4 @@
 - 19:09 — Scratchpad: Ctrl+Alt+N shows a small notes window and puts it away again (so does Escape). Notes are saved as you type, Copy all and Clear sit at the bottom, and a setting under Everyday tools can empty notes left unchanged for a day, a week or a month.
 - 20:03 — Scratchpad keeps several named pads as tabs: add with + or Ctrl+T, double-click a tab to rename it, close asks first when the pad has text; a word count; notes move to notes.json and the old pad comes along
 - 20:15 — Island Today tab: today's tasks (type call mom 5pm and the time is set), the selected note with a line field, and the focus timer, as tinted cards; with many tabs the strip shows icons and names only the open one
+- 20:23 — Task reminders: a task with a time chimes when due and shows on the island's resting pill, which turns to Today

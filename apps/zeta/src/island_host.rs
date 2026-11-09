@@ -70,6 +70,8 @@ const RING_LATE: u64 = 60_000;
 const LYRICS_LEAD_MS: u64 = 200;
 const LYRICS_SETTLE: Duration = Duration::from_millis(400);
 const LYRICS_KEPT: usize = 16;
+/// How long a task that came due holds the resting pill.
+const REMINDER_SHOWN: Duration = Duration::from_secs(60);
 /// How long the island may wait for the keyboard after asking for it.
 const TYPING_GRACE: Duration = Duration::from_millis(400);
 
@@ -174,6 +176,9 @@ struct Surface {
     fetching: bool,
     /// The Workspace generation and minute the Today tab last showed.
     today_shown: Option<(u64, i64)>,
+    /// A task that came due, shown on the resting pill until the island is
+    /// opened or a while has passed.
+    reminder: Option<(String, Instant)>,
 }
 
 impl IslandHost {
@@ -311,6 +316,7 @@ impl Surface {
             files_shown: None,
             fetching: false,
             today_shown: None,
+            reminder: None,
             dirty: true,
         })
     }
@@ -821,7 +827,7 @@ impl Inner {
         self.show_mixer(mixer_on, mic_muted);
         self.show_system();
         let fetching = self.show_downloads();
-        self.show_today();
+        let reminding = self.show_today(now);
         let typing = self.keep_typing(now);
         let lyrics_open = self
             .top
@@ -894,7 +900,8 @@ impl Inner {
                     Tab::Downloads => music::downloads_height(top.ui.file_count()),
                     tab => panel_height(tab, items.len(), links.len()),
                 };
-                let wide = !items.is_empty() || playing || timing || mic_muted || fetching;
+                let wide =
+                    !items.is_empty() || playing || timing || mic_muted || fetching || reminding;
                 let pose = top
                     .presence
                     .update(t_ms, inside, top.file_over.get(), wide, height);
@@ -1039,8 +1046,9 @@ impl Inner {
     }
 
     /// The Today tab while Scratchpad is installed: redrawn when the notes
-    /// or tasks change, and each minute for the times shown.
-    fn show_today(&mut self) {
+    /// or tasks change, and each minute for the times shown. A task coming
+    /// due chimes and takes the resting pill; true while one does.
+    fn show_today(&mut self, now: Instant) -> bool {
         let (installed, dir) = {
             let runtime = self.runtime.borrow();
             (
@@ -1049,17 +1057,48 @@ impl Inner {
             )
         };
         let Some(top) = self.top.as_mut() else {
-            return;
+            return false;
         };
         top.ui.set_today_on(installed);
         if !installed {
             top.today_shown = None;
-            return;
+            if top.reminder.take().is_some() {
+                top.ui.set_reminder("");
+            }
+            return false;
         }
-        let now = crate::workspace::now();
+        let clock = crate::workspace::now();
+        let due = crate::workspace::with(&dir, |ws| {
+            let due = ws.tasks.take_due(clock);
+            if !due.is_empty() {
+                ws.tasks_changed();
+            }
+            due
+        });
+        if let Some(task) = due.last() {
+            zeta_win::sound::alarm();
+            let text = if due.len() > 1 {
+                format!("{} and {} more", task.title, due.len() - 1)
+            } else {
+                task.title.clone()
+            };
+            top.ui.set_reminder(&text);
+            top.reminder = Some((text, now));
+            if !top.presence.is_open() {
+                top.ui.set_tab(Tab::Today);
+            }
+        }
+        if let Some((_, since)) = &top.reminder
+            && (top.presence.is_open() || now.duration_since(*since) >= REMINDER_SHOWN)
+        {
+            top.reminder = None;
+            top.ui.set_reminder("");
+        }
+        let reminding = top.reminder.is_some();
+        let now = clock;
         let shown = (crate::workspace::generation(), now.unix / 60);
         if top.today_shown == Some(shown) {
-            return;
+            return reminding;
         }
         let view = crate::workspace::with(&dir, |ws| {
             today::view(&ws.tasks, &ws.notes, now, ws.save_failed)
@@ -1067,6 +1106,7 @@ impl Inner {
         top.ui.set_today(&view, &today::DEFAULT_CARDS);
         // Loading may have moved the generation.
         top.today_shown = Some((crate::workspace::generation(), now.unix / 60));
+        reminding
     }
 
     /// True while a Today field holds the keyboard; ends once the island
@@ -1782,6 +1822,7 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             },
             false,
         ),
+        ("rest-reminder", Pose::Rest { wide: true }, true),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -1910,6 +1951,7 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
     match name {
         "links" => ui.set_tab(Tab::Links),
         "timer" | "timer-running" => ui.set_tab(Tab::Timer),
+        "rest-reminder" => ui.set_reminder("Call mom"),
         "today" => {
             // Sample tasks and a note, not the user's, with every tab offered.
             use zeta_workspace::clock::{DAY, Date, Now};
