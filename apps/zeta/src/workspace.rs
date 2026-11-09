@@ -71,6 +71,11 @@ impl State {
         self.changed();
     }
 
+    pub fn tasks_changed(&mut self) {
+        self.tasks_dirty = true;
+        self.changed();
+    }
+
     fn changed(&mut self) {
         self.generation += 1;
         SAVE.with(|timer| timer.start(slint::TimerMode::SingleShot, SAVE_AFTER, flush));

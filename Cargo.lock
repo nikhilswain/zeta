@@ -5901,6 +5901,7 @@ dependencies = [
  "zeta-core",
  "zeta-shelf",
  "zeta-urlcleaner",
+ "zeta-workspace",
 ]
 
 [[package]]

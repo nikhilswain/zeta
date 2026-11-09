@@ -7,6 +7,7 @@ pub mod motion;
 pub mod music;
 pub mod presence;
 pub mod system;
+pub mod today;
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -198,6 +199,11 @@ pub enum TimerAction {
     Next,
 }
 
+/// A count or id for Slint's 32-bit ints.
+fn count(n: usize) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX)
+}
+
 /// Logical height of the open panel.
 pub fn open_height(count: usize) -> f32 {
     if count == 0 { 104.0 } else { 152.0 }
@@ -237,6 +243,7 @@ pub struct IslandUi {
     cards: Rc<VecModel<crate::CardData>>,
     rows: Rc<VecModel<crate::RowData>>,
     files: Rc<VecModel<crate::FileRowData>>,
+    tasks: Rc<VecModel<crate::TaskRowData>>,
 }
 
 impl IslandUi {
@@ -250,12 +257,15 @@ impl IslandUi {
         window.set_detail_rows(rows.clone().into());
         let files = Rc::new(VecModel::default());
         window.set_files(files.clone().into());
+        let tasks = Rc::new(VecModel::default());
+        window.set_tasks(tasks.clone().into());
         Ok(Self {
             window,
             mixer_apps,
             cards,
             rows,
             files,
+            tasks,
         })
     }
 
@@ -493,6 +503,102 @@ impl IslandUi {
         } else {
             self.files.set_vec(rows);
         }
+    }
+
+    /// Offer the Today tab; without it an open Today tab goes back to the
+    /// shelf.
+    pub fn set_today_on(&self, on: bool) {
+        self.window.set_today_on(on);
+        if !on && self.tab() == music::Tab::Today {
+            self.set_tab(music::Tab::Shelf);
+        }
+    }
+
+    pub fn set_today(&self, view: &today::TodayView, cards: &[today::CardSlot]) {
+        use slint::Model;
+        self.window.set_today(crate::TodayData {
+            date: view.date.as_str().into(),
+            left: count(view.left),
+            done: count(view.done),
+            note_name: view.note_name.as_str().into(),
+            note_text: view.note_text.as_str().into(),
+            note_words: count(view.note_words),
+            problem: view.problem.as_str().into(),
+        });
+        let rows: Vec<crate::TaskRowData> = view
+            .tasks
+            .iter()
+            .map(|task| crate::TaskRowData {
+                id: count(task.id as usize),
+                title: task.title.as_str().into(),
+                when: task.when.as_str().into(),
+                overdue: task.overdue,
+                done: task.done,
+            })
+            .collect();
+        if self.tasks.row_count() == rows.len() {
+            for (index, row) in rows.into_iter().enumerate() {
+                if self.tasks.row_data(index).as_ref() != Some(&row) {
+                    self.tasks.set_row_data(index, row);
+                }
+            }
+        } else {
+            self.tasks.set_vec(rows);
+        }
+        let slots: Vec<crate::CardSlotData> = cards
+            .iter()
+            .map(|slot| crate::CardSlotData {
+                kind: slot.kind.index(),
+                wide: slot.wide,
+            })
+            .collect();
+        let current = self.window.get_today_cards();
+        if current.row_count() != slots.len()
+            || slots
+                .iter()
+                .enumerate()
+                .any(|(i, slot)| current.row_data(i).as_ref() != Some(slot))
+        {
+            self.window
+                .set_today_cards(slint::ModelRc::new(VecModel::from(slots)));
+        }
+    }
+
+    pub fn on_task_add(&self, f: impl Fn(String) + 'static) {
+        self.window.on_task_add(move |text| f(text.to_string()));
+    }
+
+    pub fn on_task_toggle(&self, f: impl Fn(u64) + 'static) {
+        self.window.on_task_toggle(move |id| f(id as u64));
+    }
+
+    pub fn on_task_remove(&self, f: impl Fn(u64) + 'static) {
+        self.window.on_task_remove(move |id| f(id as u64));
+    }
+
+    pub fn on_note_add(&self, f: impl Fn(String) + 'static) {
+        self.window.on_note_add(move |text| f(text.to_string()));
+    }
+
+    pub fn on_open_notes(&self, f: impl Fn() + 'static) {
+        self.window.on_open_notes(f);
+    }
+
+    pub fn on_wants_keys(&self, f: impl Fn() + 'static) {
+        self.window.on_wants_keys(f);
+    }
+
+    pub fn on_keys_done(&self, f: impl Fn() + 'static) {
+        self.window.on_keys_done(f);
+    }
+
+    /// The island window holds the keyboard.
+    pub fn has_focus(&self) -> bool {
+        use slint::winit_030::WinitWindowAccessor;
+        self.window
+            .window()
+            .with_winit_window(|window| window.has_focus())
+            .unwrap_or(false)
     }
 
     pub fn file_count(&self) -> usize {

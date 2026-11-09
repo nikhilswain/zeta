@@ -11,6 +11,7 @@ zeta-core.workspace = true
 zeta-clipboard.workspace = true
 zeta-urlcleaner.workspace = true
 zeta-shelf.workspace = true
+zeta-workspace.workspace = true
 slint.workspace = true
 
 [build-dependencies]

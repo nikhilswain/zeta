@@ -134,6 +134,13 @@ pub struct Foreground {
     pub maximised: bool,
 }
 
+/// The window that has the keyboard now.
+pub fn foreground_window() -> Option<HWND> {
+    // SAFETY: a plain query.
+    let hwnd = unsafe { GetForegroundWindow() };
+    (!hwnd.is_invalid()).then_some(hwnd)
+}
+
 pub fn foreground() -> Option<Foreground> {
     // SAFETY: reads of another window's rectangle and class; nothing is changed.
     unsafe {

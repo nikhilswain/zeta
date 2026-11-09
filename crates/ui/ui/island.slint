@@ -2,6 +2,7 @@
 // rendered image (crates/ui/src/island/goo.rs); this file lays content over it.
 
 import { Icon, Motion } from "controls.slint";
+import { TasksCard, NotesCard, FocusCard, TaskRowData, TodayData, CardSlotData } from "today.slint";
 
 export struct ShelfTileData {
     id: int,
@@ -164,8 +165,14 @@ component IslandButton inherits Rectangle {
 component TabChip inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
+    in property <string> icon;
+    /// Many tabs: only the icon, unless selected.
+    in property <bool> compact;
+    in property <length> full-width: 60px;
+    property <bool> icon-only: root.compact && !root.selected && root.icon != "";
     callback clicked;
-    width: 60px;
+    width: root.icon-only ? 30px : root.full-width;
+    animate width { duration: Motion.fast; }
     height: 26px;
     border-radius: 13px;
     background: root.selected ? #ffffff2e : touch.has-hover ? #ffffff14 : transparent;
@@ -173,13 +180,18 @@ component TabChip inherits Rectangle {
     accessible-role: tab;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
-    Text {
+    if !root.icon-only: Text {
         text: root.label;
         font-size: 12px;
         font-weight: root.selected ? 600 : 400;
         color: root.selected ? white : #ffffffb3;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+    if root.icon-only: Icon {
+        text: root.icon;
+        font-size: 13px;
+        color: touch.has-hover ? white : #ffffffb3;
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -1117,6 +1129,22 @@ export component Island inherits Window {
     in property <[FileRowData]> files;
     /// What the resting pill says while something downloads; "" for nothing.
     in property <string> downloads-pill;
+    /// The Today tab is offered (Scratchpad is installed).
+    in property <bool> today-on;
+    in property <TodayData> today;
+    in property <[TaskRowData]> tasks;
+    /// The cards on the Today tab, in order.
+    in property <[CardSlotData]> today-cards;
+    callback task-add(string);
+    callback task-toggle(int);
+    callback task-remove(int);
+    /// A line for the selected note.
+    callback note-add(string);
+    callback open-notes();
+    /// A field was clicked: the island must take the keyboard.
+    callback wants-keys();
+    /// Escape in a field: give the keyboard back.
+    callback keys-done();
     /// A row's index in `files`.
     callback open-file(int);
     callback reveal-file(int);
@@ -1176,7 +1204,9 @@ export component Island inherits Window {
     /// Something downloads: it takes the resting pill after a timer.
     property <bool> fetching: root.downloads-on && root.downloads-pill != "" && !root.timing;
     /// Every tab is offered: the shelf buttons show only their icons.
-    property <bool> crowded: (root.timer-on ? 1 : 0) + (root.mixer-on ? 1 : 0) + (root.system-on ? 1 : 0) + (root.downloads-on ? 1 : 0) >= 3;
+    property <bool> crowded: (root.timer-on ? 1 : 0) + (root.mixer-on ? 1 : 0) + (root.system-on ? 1 : 0) + (root.downloads-on ? 1 : 0) + (root.today-on ? 1 : 0) >= 3;
+    /// So many tabs that only the selected one shows its name.
+    property <bool> many-tabs: (root.timer-on ? 1 : 0) + (root.mixer-on ? 1 : 0) + (root.system-on ? 1 : 0) + (root.downloads-on ? 1 : 0) + (root.today-on ? 1 : 0) >= 4;
 
     Image {
         x: 0;
@@ -1355,33 +1385,52 @@ export component Island inherits Window {
                 color: white;
                 vertical-alignment: center;
             }
+            if root.tabs && root.today-on: TabChip {
+                label: "Today";
+                icon: "\u{E9D5}";
+                compact: root.many-tabs;
+                selected: root.tab == 7;
+                clicked => { root.tab = 7; }
+            }
             if root.tabs: TabChip {
                 label: root.count > 0 ? "Shelf " + root.count : "Shelf";
+                icon: "\u{E7B8}";
+                compact: root.many-tabs;
                 selected: root.tab == 0;
                 clicked => { root.tab = 0; }
             }
             if root.tabs: TabChip {
                 label: "Links";
+                icon: "\u{E71B}";
+                compact: root.many-tabs;
                 selected: root.tab == 1;
                 clicked => { root.tab = 1; }
             }
             if root.tabs: TabChip {
                 label: "Music";
+                icon: "\u{E8D6}";
+                compact: root.many-tabs;
                 selected: root.tab == 2;
                 clicked => { root.tab = 2; }
             }
             if root.tabs && root.timer-on: TabChip {
                 label: "Timer";
+                icon: "\u{E916}";
+                compact: root.many-tabs;
                 selected: root.tab == 3;
                 clicked => { root.tab = 3; }
             }
             if root.tabs && root.mixer-on: TabChip {
                 label: "Mixer";
+                icon: "\u{E9E9}";
+                compact: root.many-tabs;
                 selected: root.tab == 4;
                 clicked => { root.tab = 4; }
             }
             if root.tabs && root.system-on: TabChip {
                 label: "System";
+                icon: "\u{E7F4}";
+                compact: root.many-tabs;
                 selected: root.tab == 5;
                 clicked => {
                     root.tab = 5;
@@ -1389,12 +1438,20 @@ export component Island inherits Window {
                 }
             }
             if root.tabs && root.downloads-on: TabChip {
-                width: 78px;
+                full-width: 78px;
                 label: "Downloads";
+                icon: "\u{E896}";
+                compact: root.many-tabs;
                 selected: root.tab == 6;
                 clicked => { root.tab = 6; }
             }
             Rectangle { horizontal-stretch: 1; }
+            if root.tab == 7 && root.today-on: IslandButton {
+                icon: "\u{E8A7}";
+                label: "Notes";
+                compact: root.crowded;
+                clicked => { root.open-notes(); }
+            }
             if root.tab == 6 && root.downloads-ready: IslandButton {
                 icon: "\u{E838}";
                 label: "Folder";
@@ -1456,6 +1513,51 @@ export component Island inherits Window {
                     drag-out => { root.drag-out(tile.id); }
                     open => { root.open-item(tile.id); }
                     remove => { root.remove(tile.id); }
+                }
+            }
+        }
+
+        // Today
+        if root.tab == 7 && root.today-on: HorizontalLayout {
+            x: 12px;
+            y: 46px;
+            width: parent.width - 24px;
+            height: parent.height - 46px - 12px;
+            spacing: 8px;
+            for card in root.today-cards: Rectangle {
+                horizontal-stretch: card.wide ? 2 : 1;
+                if card.kind == 0: TasksCard {
+                    width: parent.width;
+                    height: parent.height;
+                    today: root.today;
+                    tasks: root.tasks;
+                    add(text) => { root.task-add(text); }
+                    toggle(id) => { root.task-toggle(id); }
+                    remove(id) => { root.task-remove(id); }
+                    wants-keys => { root.wants-keys(); }
+                    done => { root.keys-done(); }
+                }
+                if card.kind == 1: NotesCard {
+                    width: parent.width;
+                    height: parent.height;
+                    today: root.today;
+                    add(text) => { root.note-add(text); }
+                    open => { root.open-notes(); }
+                    wants-keys => { root.wants-keys(); }
+                    done => { root.keys-done(); }
+                }
+                if card.kind == 2: FocusCard {
+                    width: parent.width;
+                    height: parent.height;
+                    available: root.timer-on;
+                    state: root.timer.state;
+                    label: root.timer.label;
+                    clock: root.timer.clock;
+                    progress: root.timer.progress;
+                    start => { root.timer-action(0); }
+                    pause => { root.timer-action(1); }
+                    resume => { root.timer-action(2); }
+                    next => { root.timer-action(4); }
                 }
             }
         }

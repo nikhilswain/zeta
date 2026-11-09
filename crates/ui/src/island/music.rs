@@ -11,6 +11,7 @@ pub enum Tab {
     Mixer,
     System,
     Downloads,
+    Today,
 }
 
 impl Tab {
@@ -23,6 +24,7 @@ impl Tab {
             Tab::Mixer => 4,
             Tab::System => 5,
             Tab::Downloads => 6,
+            Tab::Today => 7,
         }
     }
 
@@ -34,6 +36,7 @@ impl Tab {
             4 => Tab::Mixer,
             5 => Tab::System,
             6 => Tab::Downloads,
+            7 => Tab::Today,
             _ => Tab::Shelf,
         }
     }
@@ -51,6 +54,7 @@ pub fn panel_height(tab: Tab, shelf: usize, links: usize) -> f32 {
         Tab::Mixer => 218.0,
         Tab::System => 224.0,
         Tab::Downloads => downloads_height(ROWS_SHOWN),
+        Tab::Today => TODAY_HEIGHT,
     }
 }
 
@@ -71,6 +75,9 @@ pub fn music_height(playing: bool, lyrics: bool) -> f32 {
         (true, true) => LYRICS_HEIGHT,
     }
 }
+
+/// The Today tab: the tab row and a row of cards.
+pub const TODAY_HEIGHT: f32 = 240.0;
 
 /// The Music tab with lyrics under the player.
 pub const LYRICS_HEIGHT: f32 = 250.0;
@@ -114,7 +121,7 @@ pub fn progress(position_ms: u64, duration_ms: u64) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::island::open_height;
+    use crate::island::{goo, open_height};
 
     #[test]
     fn each_tab_opens_to_its_own_height() {
@@ -129,10 +136,18 @@ mod tests {
         assert!(panel_height(Tab::Links, 0, 40) <= 220.0);
         assert_eq!(panel_height(Tab::Music, 0, 0), 196.0);
         assert_eq!(panel_height(Tab::Timer, 0, 0), 186.0);
-        for tab in [Tab::Shelf, Tab::Links, Tab::Music, Tab::Timer] {
+        for tab in [
+            Tab::Shelf,
+            Tab::Links,
+            Tab::Music,
+            Tab::Timer,
+            Tab::Downloads,
+            Tab::Today,
+        ] {
             assert_eq!(Tab::from_index(tab.index()), tab);
         }
-        assert_eq!(Tab::from_index(7), Tab::Shelf);
+        assert_eq!(Tab::from_index(8), Tab::Shelf);
+        assert!(panel_height(Tab::Today, 0, 0) <= goo::HEIGHT - goo::TOP - 4.0);
     }
 
     #[test]

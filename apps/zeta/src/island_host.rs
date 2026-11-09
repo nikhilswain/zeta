@@ -38,6 +38,7 @@ use crate::monitor;
 use zeta_lyrics::{Lyrics, Track};
 use zeta_ui::island::downloads::{self, DownloadInput, SavedInput};
 use zeta_ui::island::system::{self, BatteryInput, DriveInput, GpuInput, SystemInput};
+use zeta_ui::island::today;
 
 use crate::runtime::Runtime;
 
@@ -69,6 +70,8 @@ const RING_LATE: u64 = 60_000;
 const LYRICS_LEAD_MS: u64 = 200;
 const LYRICS_SETTLE: Duration = Duration::from_millis(400);
 const LYRICS_KEPT: usize = 16;
+/// How long the island may wait for the keyboard after asking for it.
+const TYPING_GRACE: Duration = Duration::from_millis(400);
 
 /// What the windows' buttons reach besides the shelf: the media watcher and
 /// the links on show.
@@ -88,6 +91,10 @@ struct Extras {
     downloads: RefCell<Option<Watcher>>,
     /// The files on the Downloads tab, in row order.
     files: RefCell<Vec<PathBuf>>,
+    /// A Today field holds the keyboard: since when, and the window that
+    /// had it before, to hand it back.
+    typing: Cell<Option<Instant>>,
+    typed_from: Cell<Option<zeta_win::HWND>>,
 }
 
 pub struct IslandHost {
@@ -165,6 +172,8 @@ struct Surface {
     files_shown: Option<u64>,
     /// Something downloads, so the resting pill says so.
     fetching: bool,
+    /// The Workspace generation and minute the Today tab last showed.
+    today_shown: Option<(u64, i64)>,
 }
 
 impl IslandHost {
@@ -301,6 +310,7 @@ impl Surface {
             cards_shown: None,
             files_shown: None,
             fetching: false,
+            today_shown: None,
             dirty: true,
         })
     }
@@ -471,6 +481,7 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
             elog!("show {}: {err}", path.display());
         }
     });
+    wire_today(ui, runtime, extras);
     ui.on_open_downloads(|| {
         let opened = zeta_win::downloads_folder()
             .ok_or(zeta_win::Error::Unavailable("Downloads folder"))
@@ -810,6 +821,8 @@ impl Inner {
         self.show_mixer(mixer_on, mic_muted);
         self.show_system();
         let fetching = self.show_downloads();
+        self.show_today();
+        let typing = self.keep_typing(now);
         let lyrics_open = self
             .top
             .as_ref()
@@ -873,7 +886,8 @@ impl Inner {
                     top.ui.set_tab(Tab::Shelf);
                 }
                 let (x, y) = top.local(cursor);
-                let inside = top.goo.hit(x, y);
+                // While a field is typed in, the pointer may wander off.
+                let inside = top.goo.hit(x, y) || typing;
                 let height = match top.ui.tab() {
                     Tab::Timer if timing => music::TIMER_RUNNING_HEIGHT,
                     Tab::Music => music::music_height(music.is_some(), top.ui.lyrics_open()),
@@ -1022,6 +1036,53 @@ impl Inner {
             system::cards(&input)
         };
         top.ui.set_cards(&cards);
+    }
+
+    /// The Today tab while Scratchpad is installed: redrawn when the notes
+    /// or tasks change, and each minute for the times shown.
+    fn show_today(&mut self) {
+        let (installed, dir) = {
+            let runtime = self.runtime.borrow();
+            (
+                runtime.settings().is_installed(Feature::Scratchpad),
+                runtime.data_root().to_path_buf(),
+            )
+        };
+        let Some(top) = self.top.as_mut() else {
+            return;
+        };
+        top.ui.set_today_on(installed);
+        if !installed {
+            top.today_shown = None;
+            return;
+        }
+        let now = crate::workspace::now();
+        let shown = (crate::workspace::generation(), now.unix / 60);
+        if top.today_shown == Some(shown) {
+            return;
+        }
+        let view = crate::workspace::with(&dir, |ws| {
+            today::view(&ws.tasks, &ws.notes, now, ws.save_failed)
+        });
+        top.ui.set_today(&view, &today::DEFAULT_CARDS);
+        // Loading may have moved the generation.
+        top.today_shown = Some((crate::workspace::generation(), now.unix / 60));
+    }
+
+    /// True while a Today field holds the keyboard; ends once the island
+    /// loses it (a click elsewhere).
+    fn keep_typing(&mut self, now: Instant) -> bool {
+        let Some(since) = self.extras.typing.get() else {
+            return false;
+        };
+        let focused = self.top.as_ref().is_some_and(|top| top.ui.has_focus());
+        // Focus arrives a beat after asking for it.
+        if !focused && now.duration_since(since) > TYPING_GRACE {
+            self.extras.typing.set(None);
+            self.extras.typed_from.set(None);
+            return false;
+        }
+        true
     }
 
     /// Watch the Downloads folder while the feature is installed and show
@@ -1512,6 +1573,73 @@ fn hwnd_of(window: &slint::Window) -> Option<zeta_win::HWND> {
         .flatten()
 }
 
+/// The Today tab's cards: tasks and notes go to the shared Workspace; a
+/// field that is clicked takes the keyboard for the island.
+fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) {
+    let dir = runtime.borrow().data_root().to_path_buf();
+    let at = dir.clone();
+    ui.on_task_add(move |text| {
+        crate::workspace::with(&at, |ws| {
+            if ws.tasks.add(&text, crate::workspace::now()).is_some() {
+                ws.tasks_changed();
+            }
+        });
+    });
+    let at = dir.clone();
+    ui.on_task_toggle(move |id| {
+        crate::workspace::with(&at, |ws| {
+            if ws.tasks.toggle(id, crate::workspace::now()) {
+                ws.tasks_changed();
+            }
+        });
+    });
+    let at = dir.clone();
+    ui.on_task_remove(move |id| {
+        crate::workspace::with(&at, |ws| {
+            if ws.tasks.remove(id) {
+                ws.tasks_changed();
+            }
+        });
+    });
+    ui.on_note_add(move |line| {
+        crate::workspace::with(&dir, |ws| {
+            let pad = ws.notes.selected();
+            let (id, mut text) = (pad.id, pad.text.clone());
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(&line);
+            if ws.notes.set_text(id, &text, crate::workspace::now().unix) {
+                ws.notes_changed();
+            }
+        });
+    });
+    let opener = runtime.clone();
+    ui.on_open_notes(move || crate::scratchpad::open(&opener.borrow()));
+    let (window, keys) = (Rc::downgrade(ui), extras.clone());
+    ui.on_wants_keys(move || {
+        let Some(ui) = window.upgrade() else { return };
+        if keys.typing.get().is_some() && ui.has_focus() {
+            return;
+        }
+        if let Some(hwnd) = hwnd_of(ui.window()) {
+            if keys.typing.get().is_none() {
+                keys.typed_from
+                    .set(os::foreground_window().filter(|w| *w != hwnd));
+            }
+            keys.typing.set(Some(Instant::now()));
+            fluent::bring_forward(hwnd);
+        }
+    });
+    let keys = extras.clone();
+    ui.on_keys_done(move || {
+        keys.typing.set(None);
+        if let Some(before) = keys.typed_from.take() {
+            fluent::bring_forward(before);
+        }
+    });
+}
+
 /// `zeta --island-smoke`: draw the island in each pose off-screen, with a
 /// sample shelf, and save a PNG of each under `<data>\ui-smoke`. Never
 /// touches the real shelf and never takes focus.
@@ -1647,6 +1775,13 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             false,
         ),
         ("rest-downloading", Pose::Rest { wide: true }, false),
+        (
+            "today",
+            Pose::Open {
+                height: music::TODAY_HEIGHT,
+            },
+            false,
+        ),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -1771,10 +1906,41 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         timer.clock = "18:42".into();
         timer.progress = 0.25;
     }
-    ui.set_timer(name.contains("timer").then_some(&timer));
+    ui.set_timer((name.contains("timer") || name == "today").then_some(&timer));
     match name {
         "links" => ui.set_tab(Tab::Links),
         "timer" | "timer-running" => ui.set_tab(Tab::Timer),
+        "today" => {
+            // Sample tasks and a note, not the user's, with every tab offered.
+            use zeta_workspace::clock::{DAY, Date, Now};
+            let now = Now {
+                unix: Date::new(2026, 11, 9).days() * DAY + 15 * 3600,
+                offset: 0,
+            };
+            let mut tasks = zeta_workspace::tasks::TaskList::default();
+            tasks.add("Review the island PR at 5pm", now);
+            tasks.add("Call the bank", now);
+            tasks.add("Send the invoice tomorrow", now);
+            let done = tasks.add("Stand-up notes", now).unwrap_or(0);
+            tasks.toggle(done, now);
+            let mut book = zeta_workspace::notes::Notebook::default();
+            book.set_text(
+                1,
+                "Lead the landing page with the notch.
+Weekly review on Fridays.
+Ask Sam about the API limits.",
+                now.unix,
+            );
+            ui.set_system_on(true);
+            ui.set_mixer_on(true);
+            ui.set_downloads_on(true);
+            ui.set_today_on(true);
+            ui.set_tab(Tab::Today);
+            ui.set_today(
+                &today::view(&tasks, &book, now, false),
+                &today::DEFAULT_CARDS,
+            );
+        }
         "mixer" | "rest-mic" => {
             ui.set_mixer_on(true);
             ui.set_tab(Tab::Mixer);
