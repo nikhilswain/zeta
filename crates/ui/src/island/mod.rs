@@ -513,7 +513,7 @@ impl IslandUi {
     /// shelf.
     pub fn set_today_on(&self, on: bool) {
         self.window.set_today_on(on);
-        if !on && self.tab() == music::Tab::Today {
+        if !on && self.tab() == music::Tab::Workspace {
             self.set_tab(music::Tab::Shelf);
         }
     }
@@ -840,6 +840,12 @@ impl IslandUi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A point given against the old 600-wide window, where the pill sat at
+    /// 300: the window is wider now, with the pill still centred.
+    fn pos(x: f32, y: f32) -> slint::LogicalPosition {
+        slint::LogicalPosition::new(x + (goo::WIDTH - 600.0) / 2.0, y)
+    }
     use std::cell::{Cell, RefCell};
 
     fn item(id: u64, path: &str) -> Item {
@@ -877,7 +883,7 @@ mod tests {
     fn the_window_follows_the_shape_and_maps_clicks_to_items() {
         i_slint_backend_testing::init_no_event_loop();
         let ui = IslandUi::new().expect("island");
-        let mut shape = Goo::new(goo::Pose::Open { height: 150.0 });
+        let mut shape = Goo::new(goo::Pose::open(150.0));
         shape.snap();
         ui.set_frame(&shape);
         let island = ui.component();
@@ -914,7 +920,7 @@ mod tests {
         use slint::platform::{PointerEventButton, WindowEvent};
         i_slint_backend_testing::init_no_event_loop();
         let ui = IslandUi::new().expect("island");
-        let mut shape = Goo::new(goo::Pose::Open { height: 152.0 });
+        let mut shape = Goo::new(goo::Pose::open(152.0));
         shape.snap();
         ui.set_frame(&shape);
         ui.set_tiles(&tiles(&[item(7, "a.txt"), item(5, "b.txt")]), |_| None);
@@ -925,7 +931,7 @@ mod tests {
         // First tile: panel at (40, 6), shelf row at +12/+46, x button at the
         // tile's top right corner.
         let window = ui.window();
-        let at = |x: f32, y: f32| slint::LogicalPosition::new(x, y);
+        let at = |x: f32, y: f32| pos(x, y);
         window.dispatch_event(WindowEvent::PointerMoved {
             position: at(90.0, 100.0),
         });
@@ -949,7 +955,7 @@ mod tests {
         use slint::platform::{PointerEventButton, WindowEvent};
         i_slint_backend_testing::init_no_event_loop();
         let ui = IslandUi::new().expect("island");
-        let mut shape = Goo::new(goo::Pose::Open { height: 152.0 });
+        let mut shape = Goo::new(goo::Pose::open(152.0));
         shape.snap();
         ui.set_frame(&shape);
         ui.set_tiles(&tiles(&[item(7, "a.txt")]), |_| None);
@@ -958,7 +964,7 @@ mod tests {
         ui.on_clear(move || seen.set(true));
         let window = ui.window();
         // The header row ends 20px inside the panel's right edge (40 + 520).
-        let at = slint::LogicalPosition::new(530.0, 33.0);
+        let at = pos(530.0, 33.0);
         let button = PointerEventButton::Left;
         window.dispatch_event(WindowEvent::PointerMoved { position: at });
         window.dispatch_event(WindowEvent::PointerPressed {
@@ -1010,7 +1016,7 @@ mod tests {
         {
             use slint::platform::{PointerEventButton, WindowEvent};
             let button = PointerEventButton::Left;
-            let at = |y: f32| slint::LogicalPosition::new(260.0, y);
+            let at = |y: f32| pos(260.0, y);
             let window = ui.window();
             levels.borrow_mut().clear();
             window.dispatch_event(WindowEvent::PointerMoved {
@@ -1079,7 +1085,7 @@ mod tests {
     fn open_panel_at(height: f32) -> IslandUi {
         i_slint_backend_testing::init_no_event_loop();
         let ui = IslandUi::new().expect("island");
-        let mut shape = Goo::new(goo::Pose::Open { height });
+        let mut shape = Goo::new(goo::Pose::open(height));
         shape.snap();
         ui.set_frame(&shape);
         ui
@@ -1087,7 +1093,7 @@ mod tests {
 
     fn click(ui: &IslandUi, x: f32, y: f32) {
         use slint::platform::{PointerEventButton, WindowEvent};
-        let position = slint::LogicalPosition::new(x, y);
+        let position = pos(x, y);
         let button = PointerEventButton::Left;
         let window = ui.window();
         window.dispatch_event(WindowEvent::PointerMoved { position });
@@ -1268,7 +1274,7 @@ mod tests {
         let seen = minutes.clone();
         ui.on_timer_minutes(move |m| seen.set(m));
         // The ruler spans the card at y = 138..178.
-        let position = slint::LogicalPosition::new(300.0, 158.0);
+        let position = pos(300.0, 158.0);
         let window = ui.window();
         window.dispatch_event(WindowEvent::PointerMoved { position });
         window.dispatch_event(WindowEvent::PointerScrolled {

@@ -284,9 +284,7 @@ impl Surface {
         let dropped = Rc::new(RefCell::new(Vec::new()));
         wire(&ui, runtime, extras);
         let first = if popup {
-            Pose::Open {
-                height: zeta_ui::island::open_height(1),
-            }
+            Pose::open(zeta_ui::island::open_height(1))
         } else {
             Pose::Rest { wide: false }
         };
@@ -898,17 +896,23 @@ impl Inner {
                 let (x, y) = top.local(cursor);
                 // While a field is typed in, the pointer may wander off.
                 let inside = top.goo.hit(x, y) || typing;
-                let height = match top.ui.tab() {
-                    Tab::Timer if timing => music::TIMER_RUNNING_HEIGHT,
-                    Tab::Music => music::music_height(music.is_some(), top.ui.lyrics_open()),
-                    Tab::Downloads => music::downloads_height(top.ui.file_count()),
-                    tab => panel_height(tab, items.len(), links.len()),
+                let size = match top.ui.tab() {
+                    Tab::Timer if timing => (goo::OPEN_WIDTH, music::TIMER_RUNNING_HEIGHT),
+                    Tab::Music => (
+                        goo::OPEN_WIDTH,
+                        music::music_height(music.is_some(), top.ui.lyrics_open()),
+                    ),
+                    Tab::Downloads => (
+                        goo::OPEN_WIDTH,
+                        music::downloads_height(top.ui.file_count()),
+                    ),
+                    tab => music::panel_size(tab, items.len(), links.len()),
                 };
                 let wide =
                     !items.is_empty() || playing || timing || mic_muted || fetching || reminding;
                 let pose = top
                     .presence
-                    .update(t_ms, inside, top.file_over.get(), wide, height);
+                    .update(t_ms, inside, top.file_over.get(), wide, size);
                 busy |= top.frame(&items, &mut self.thumbs, inside, pose, animate);
             }
         }
@@ -941,9 +945,7 @@ impl Inner {
                 let pose = if popup.file_over.get() {
                     Pose::Drop
                 } else {
-                    Pose::Open {
-                        height: zeta_ui::island::open_height(items.len()),
-                    }
+                    Pose::open(zeta_ui::island::open_height(items.len()))
                 };
                 popup.frame(&items, &mut self.thumbs, inside, pose, animate);
                 // The popup is short-lived; keep it responsive while it lasts.
@@ -1090,7 +1092,7 @@ impl Inner {
             top.ui.set_reminder(&text);
             top.reminder = Some((text, now));
             if !top.presence.is_open() {
-                top.ui.set_tab(Tab::Today);
+                top.ui.set_tab(Tab::Workspace);
             }
         }
         if let Some((_, since)) = &top.reminder
@@ -1713,6 +1715,11 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
 /// `zeta --island-smoke`: draw the island in each pose off-screen, with a
 /// sample shelf, and save a PNG of each under `<data>\ui-smoke`. Never
 /// touches the real shelf and never takes focus.
+fn workspace_pose() -> Pose {
+    let (width, height) = music::WORKSPACE_SIZE;
+    Pose::Open { width, height }
+}
+
 pub fn smoke(data_root: &std::path::Path) -> i32 {
     let selected = slint::BackendSelector::new()
         .backend_name("winit".into())
@@ -1750,116 +1757,42 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ("rest", Pose::Rest { wide: true }, true),
         ("hover", Pose::Hover, true),
         ("drop", Pose::Drop, true),
-        (
-            "open",
-            Pose::Open {
-                height: zeta_ui::island::open_height(3),
-            },
-            true,
-        ),
+        ("open", Pose::open(zeta_ui::island::open_height(3)), true),
         (
             "open-empty",
-            Pose::Open {
-                height: zeta_ui::island::open_height(0),
-            },
+            Pose::open(zeta_ui::island::open_height(0)),
             false,
         ),
         ("rest-playing", Pose::Rest { wide: true }, false),
-        (
-            "links",
-            Pose::Open {
-                height: panel_height(Tab::Links, 0, 3),
-            },
-            false,
-        ),
-        (
-            "music",
-            Pose::Open {
-                height: panel_height(Tab::Music, 0, 0),
-            },
-            false,
-        ),
+        ("links", Pose::open(panel_height(Tab::Links, 0, 3)), false),
+        ("music", Pose::open(panel_height(Tab::Music, 0, 0)), false),
         (
             "music-outputs",
-            Pose::Open {
-                height: panel_height(Tab::Music, 0, 0),
-            },
+            Pose::open(panel_height(Tab::Music, 0, 0)),
             false,
         ),
-        (
-            "music-lyrics",
-            Pose::Open {
-                height: music::LYRICS_HEIGHT,
-            },
-            false,
-        ),
-        (
-            "music-lyrics-ask",
-            Pose::Open {
-                height: music::LYRICS_HEIGHT,
-            },
-            false,
-        ),
-        (
-            "timer",
-            Pose::Open {
-                height: panel_height(Tab::Timer, 0, 0),
-            },
-            false,
-        ),
+        ("music-lyrics", Pose::open(music::LYRICS_HEIGHT), false),
+        ("music-lyrics-ask", Pose::open(music::LYRICS_HEIGHT), false),
+        ("timer", Pose::open(panel_height(Tab::Timer, 0, 0)), false),
         (
             "timer-running",
-            Pose::Open {
-                height: music::TIMER_RUNNING_HEIGHT,
-            },
+            Pose::open(music::TIMER_RUNNING_HEIGHT),
             false,
         ),
         ("rest-timer", Pose::Rest { wide: true }, false),
-        (
-            "mixer",
-            Pose::Open {
-                height: panel_height(Tab::Mixer, 0, 0),
-            },
-            false,
-        ),
+        ("mixer", Pose::open(panel_height(Tab::Mixer, 0, 0)), false),
         ("rest-mic", Pose::Rest { wide: true }, false),
-        (
-            "system",
-            Pose::Open {
-                height: panel_height(Tab::System, 0, 0),
-            },
-            false,
-        ),
+        ("system", Pose::open(panel_height(Tab::System, 0, 0)), false),
         (
             "system-drives",
-            Pose::Open {
-                height: panel_height(Tab::System, 0, 0),
-            },
+            Pose::open(panel_height(Tab::System, 0, 0)),
             false,
         ),
-        (
-            "downloads",
-            Pose::Open {
-                height: music::downloads_height(5),
-            },
-            false,
-        ),
+        ("downloads", Pose::open(music::downloads_height(5)), false),
         ("rest-downloading", Pose::Rest { wide: true }, false),
-        (
-            "today",
-            Pose::Open {
-                height: music::TODAY_HEIGHT,
-            },
-            false,
-        ),
+        ("today", workspace_pose(), false),
         ("rest-reminder", Pose::Rest { wide: true }, true),
-        (
-            "today-calendar",
-            Pose::Open {
-                height: music::TODAY_HEIGHT,
-            },
-            false,
-        ),
+        ("today-calendar", workspace_pose(), false),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -2014,7 +1947,7 @@ Ask Sam about the API limits.",
             ui.set_mixer_on(true);
             ui.set_downloads_on(true);
             ui.set_today_on(true);
-            ui.set_tab(Tab::Today);
+            ui.set_tab(Tab::Workspace);
             let mut view = today::view(&tasks, &book, now, false);
             if name == "today-calendar" {
                 use zeta_workspace::calendar::Occurrence;

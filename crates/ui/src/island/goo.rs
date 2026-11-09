@@ -5,8 +5,10 @@
 
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
-pub const WIDTH: f32 = 600.0;
-pub const HEIGHT: f32 = 260.0;
+pub const WIDTH: f32 = 780.0;
+pub const HEIGHT: f32 = 380.0;
+/// The open panel's usual width.
+pub const OPEN_WIDTH: f32 = 520.0;
 pub const TOP: f32 = 6.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -19,8 +21,19 @@ pub enum Pose {
     /// Something is being dragged over it: a drop hangs below the pill.
     Drop,
     Open {
+        width: f32,
         height: f32,
     },
+}
+
+impl Pose {
+    /// Open at the usual width.
+    pub fn open(height: f32) -> Self {
+        Pose::Open {
+            width: OPEN_WIDTH,
+            height,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -51,10 +64,13 @@ pub fn shape_for(pose: Pose) -> Shape {
             drop_y: TOP + 40.0 + DROP_GAP + DROP_R,
             ..pill(240.0, 40.0)
         },
-        Pose::Open { height } => Shape {
+        Pose::Open { width, height } => Shape {
             r: 28.0,
             content: 1.0,
-            ..pill(520.0, height.clamp(60.0, HEIGHT - TOP - 4.0))
+            ..pill(
+                width.clamp(200.0, WIDTH - 2.0 * (MELT + 2.0)),
+                height.clamp(60.0, HEIGHT - TOP - 4.0),
+            )
         },
     }
 }
@@ -281,9 +297,9 @@ mod tests {
     #[test]
     fn springs_settle_on_the_new_pose() {
         let mut goo = Goo::new(Pose::Rest { wide: false });
-        goo.set_pose(Pose::Open { height: 150.0 });
+        goo.set_pose(Pose::open(150.0));
         assert!(settle(&mut goo) > 10, "it should animate, not jump");
-        let want = shape_for(Pose::Open { height: 150.0 });
+        let want = shape_for(Pose::open(150.0));
         let got = goo.shape();
         assert!((got.w - want.w).abs() < 0.5 && (got.h - 150.0).abs() < 0.5);
         assert!((got.content - 1.0).abs() < 0.05);
@@ -319,7 +335,7 @@ mod tests {
             Pose::Rest { wide: true },
             Pose::Hover,
             Pose::Drop,
-            Pose::Open { height: 152.0 },
+            Pose::open(152.0),
         ];
         for scale in [1.0f32, 1.25, 1.5, 2.0] {
             let (w, h) = (

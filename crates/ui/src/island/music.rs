@@ -11,7 +11,7 @@ pub enum Tab {
     Mixer,
     System,
     Downloads,
-    Today,
+    Workspace,
 }
 
 impl Tab {
@@ -24,7 +24,7 @@ impl Tab {
             Tab::Mixer => 4,
             Tab::System => 5,
             Tab::Downloads => 6,
-            Tab::Today => 7,
+            Tab::Workspace => 7,
         }
     }
 
@@ -36,7 +36,7 @@ impl Tab {
             4 => Tab::Mixer,
             5 => Tab::System,
             6 => Tab::Downloads,
-            7 => Tab::Today,
+            7 => Tab::Workspace,
             _ => Tab::Shelf,
         }
     }
@@ -54,7 +54,7 @@ pub fn panel_height(tab: Tab, shelf: usize, links: usize) -> f32 {
         Tab::Mixer => 218.0,
         Tab::System => 224.0,
         Tab::Downloads => downloads_height(ROWS_SHOWN),
-        Tab::Today => TODAY_HEIGHT,
+        Tab::Workspace => WORKSPACE_SIZE.1,
     }
 }
 
@@ -67,6 +67,18 @@ pub fn downloads_height(rows: usize) -> f32 {
     }
 }
 
+/// Logical width and height of the open panel for a tab: the Workspace is
+/// wide, the rest share the usual width.
+pub fn panel_size(tab: Tab, shelf: usize, links: usize) -> (f32, f32) {
+    match tab {
+        Tab::Workspace => WORKSPACE_SIZE,
+        tab => (super::goo::OPEN_WIDTH, panel_height(tab, shelf, links)),
+    }
+}
+
+/// The Workspace tab: a bento grid of two rows under its header.
+pub const WORKSPACE_SIZE: (f32, f32) = (720.0, 340.0);
+
 /// The Music tab: short with nothing playing, tallest with lyrics open.
 pub fn music_height(playing: bool, lyrics: bool) -> f32 {
     match (playing, lyrics) {
@@ -75,9 +87,6 @@ pub fn music_height(playing: bool, lyrics: bool) -> f32 {
         (true, true) => LYRICS_HEIGHT,
     }
 }
-
-/// The Today tab: the tab row and a row of cards.
-pub const TODAY_HEIGHT: f32 = 240.0;
 
 /// The Music tab with lyrics under the player.
 pub const LYRICS_HEIGHT: f32 = 250.0;
@@ -142,12 +151,28 @@ mod tests {
             Tab::Music,
             Tab::Timer,
             Tab::Downloads,
-            Tab::Today,
+            Tab::Workspace,
         ] {
             assert_eq!(Tab::from_index(tab.index()), tab);
         }
         assert_eq!(Tab::from_index(8), Tab::Shelf);
-        assert!(panel_height(Tab::Today, 0, 0) <= goo::HEIGHT - goo::TOP - 4.0);
+        assert!(panel_height(Tab::Workspace, 0, 0) <= goo::HEIGHT - goo::TOP - 4.0);
+    }
+
+    #[test]
+    fn workspace_tab_is_large() {
+        assert_eq!(panel_size(Tab::Workspace, 0, 0), (720.0, 340.0));
+        let (w, h) = panel_size(Tab::Workspace, 0, 0);
+        assert!(w <= goo::WIDTH - 56.0 && h <= goo::HEIGHT - goo::TOP - 4.0);
+    }
+
+    #[test]
+    fn others_keep_width() {
+        for tab in [Tab::Shelf, Tab::Music, Tab::Timer, Tab::System] {
+            let (w, h) = panel_size(tab, 1, 0);
+            assert_eq!(w, goo::OPEN_WIDTH);
+            assert_eq!(h, panel_height(tab, 1, 0));
+        }
     }
 
     #[test]
