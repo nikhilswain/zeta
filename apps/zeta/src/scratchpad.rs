@@ -3,7 +3,7 @@
 //! puts it away again. The text is saved as it is typed, to `scratchpad.txt`
 //! in the data root, and cleared once older than the chosen number of days.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
@@ -22,6 +22,9 @@ struct Pad {
     ui: Rc<ScratchpadUi>,
     path: PathBuf,
     save: slint::Timer,
+    /// The text differs from the file: edited since the last good save, or
+    /// that save failed. Reopening keeps it rather than reading the file.
+    dirty: Cell<bool>,
 }
 
 thread_local! {
@@ -34,7 +37,7 @@ pub fn toggle(runtime: &Runtime) {
         return;
     }
     let Some(pad) = pad(runtime) else { return };
-    if pad.ui.is_visible() {
+    if pad.ui.is_active() {
         put_away(&pad);
     } else {
         open_pad(&pad, runtime);
@@ -46,10 +49,16 @@ pub fn open(runtime: &Runtime) {
     if !runtime.settings().is_installed(Feature::Scratchpad) {
         return;
     }
-    if let Some(pad) = pad(runtime)
-        && !pad.ui.is_visible()
-    {
+    if let Some(pad) = pad(runtime) {
         open_pad(&pad, runtime);
+    }
+}
+
+/// Zeta is quitting: write what was typed since the last save.
+pub fn flush() {
+    if let Some(pad) = PAD.with(|slot| slot.borrow().clone()) {
+        pad.save.stop();
+        save(&pad);
     }
 }
 
@@ -76,10 +85,12 @@ fn pad(runtime: &Runtime) -> Option<Rc<Pad>> {
         ui: ui.clone(),
         path: runtime.data_root().join(FILE),
         save: slint::Timer::default(),
+        dirty: Cell::new(false),
     });
     let weak = Rc::downgrade(&pad);
     ui.on_edited(move |_| {
         if let Some(pad) = weak.upgrade() {
+            pad.dirty.set(true);
             pad.ui.set_status("", false);
             let later = Rc::downgrade(&pad);
             pad.save
@@ -103,6 +114,7 @@ fn pad(runtime: &Runtime) -> Option<Rc<Pad>> {
     ui.on_clear(move || {
         if let Some(pad) = weak.upgrade() {
             pad.ui.set_text("");
+            pad.dirty.set(true);
             save(&pad);
         }
     });
@@ -125,15 +137,23 @@ fn pad(runtime: &Runtime) -> Option<Rc<Pad>> {
     Some(pad)
 }
 
+/// Show it, or bring it forward when it is minimized or behind a window.
 fn open_pad(pad: &Pad, runtime: &Runtime) {
     let settings = runtime.settings();
-    let text = load(
-        &pad.path,
-        settings.scratchpad.retention_days,
-        SystemTime::now(),
-    );
-    pad.ui.set_text(&text);
-    pad.ui.set_status("", false);
+    if pad.ui.is_visible() {
+        pad.ui.bring_forward();
+        return;
+    }
+    // Text that could not be saved stays; otherwise the file is the truth.
+    if !pad.dirty.get() {
+        let text = load(
+            &pad.path,
+            settings.scratchpad.retention_days,
+            SystemTime::now(),
+        );
+        pad.ui.set_text(&text);
+        pad.ui.set_status("", false);
+    }
     pad.ui
         .set_dark(crate::ui_host::is_dark(settings.appearance));
     if let Err(err) = pad.ui.show() {
@@ -147,9 +167,17 @@ fn put_away(pad: &Pad) {
     pad.ui.hide();
 }
 
+/// Writes only a changed text, so opening the pad to read it does not make
+/// old notes look new to Clear old notes.
 fn save(pad: &Pad) {
+    if !pad.dirty.get() {
+        return;
+    }
     match write(&pad.path, &pad.ui.text()) {
-        Ok(()) => pad.ui.set_status("Saved", false),
+        Ok(()) => {
+            pad.dirty.set(false);
+            pad.ui.set_status("Saved", false);
+        }
         Err(err) => {
             elog!("scratchpad: save: {err}");
             pad.ui

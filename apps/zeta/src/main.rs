@@ -1524,6 +1524,7 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                         scratchpad::toggle(&runtime.borrow());
                     }
                     TrayEvent::Quit => {
+                        scratchpad::flush();
                         runtime
                             .borrow_mut()
                             .handle_tray(event, &mut tray.borrow_mut());

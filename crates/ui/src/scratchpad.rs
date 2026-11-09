@@ -44,6 +44,27 @@ impl ScratchpadUi {
         self.window.window().is_visible()
     }
 
+    /// Showing, not minimized, and the window being typed in.
+    pub fn is_active(&self) -> bool {
+        use slint::winit_030::WinitWindowAccessor;
+        self.is_visible()
+            && self
+                .window
+                .window()
+                .with_winit_window(|w| w.has_focus() && w.is_minimized() != Some(true))
+                .unwrap_or(false)
+    }
+
+    /// Restore it if minimized and give it the keyboard.
+    pub fn bring_forward(&self) {
+        use slint::winit_030::WinitWindowAccessor;
+        self.window.window().with_winit_window(|w| {
+            w.set_minimized(false);
+            w.focus_window();
+        });
+        self.window.invoke_focus_text();
+    }
+
     pub fn set_dark(&self, dark: bool) {
         self.window.set_dark(dark);
     }
