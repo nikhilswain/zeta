@@ -30,7 +30,7 @@ use crate::pages::window_layout::{
 use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
     Awake, CleanUrl, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features, Gauges,
-    General, GroupFeatureData, Home, HomeCardData, MeasureData, Motion, Nav, NavEntry, Notch,
+    General, GroupFeatureData, Home, HomeCardData, MeasureData, Motion, Nav, NavEntry, Notch, Pad,
     PickerParamData, PortRowData, Ports, ReleaseData, RuleGroupData, RuleRowData, SearchRow,
     SettingsWindow, ShortcutData, Wheel, WindowLayout,
 };
@@ -469,6 +469,31 @@ impl SettingsUi {
     /// The page shown is `page`.
     pub fn showing(&self, page: PageId) -> bool {
         self.window.global::<Nav>().get_current() == Page::Feature(page).key()
+    }
+
+    /// How long the scratchpad keeps notes, in days (0 keeps them).
+    pub fn set_scratchpad(&self, retention_days: u32) {
+        let index = crate::scratchpad::RETENTION_DAYS
+            .iter()
+            .position(|days| *days == retention_days)
+            .unwrap_or(0);
+        self.window.global::<Pad>().set_retention(index as i32);
+    }
+
+    pub fn on_scratchpad(&self, f: impl Fn(ScratchpadChange) + 'static) {
+        let f = Rc::new(f);
+        let pad = self.window.global::<Pad>();
+        pad.on_open({
+            let f = f.clone();
+            move || f(ScratchpadChange::Open)
+        });
+        pad.on_set_retention(move |index| {
+            let days = usize::try_from(index)
+                .ok()
+                .and_then(|i| crate::scratchpad::RETENTION_DAYS.get(i).copied())
+                .unwrap_or(0);
+            f(ScratchpadChange::Retention(days));
+        });
     }
 
     /// A new read of the listening ports, `None` when it failed.
@@ -1008,6 +1033,14 @@ fn in_place<T: Clone + PartialEq + 'static>(
     Some(ModelRc::new(VecModel::from(items)))
 }
 
+/// What the Scratchpad page asks of the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScratchpadChange {
+    Open,
+    /// Clear notes after this many days; 0 keeps them.
+    Retention(u32),
+}
+
 /// What the Port manager page asks of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortsAction {
@@ -1175,6 +1208,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Scrolling => "\u{E962}",
         PageId::Island => "\u{E8BD}",
         PageId::Ports => "\u{E968}",
+        PageId::Scratchpad => "\u{E70B}",
     }
 }
 

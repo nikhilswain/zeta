@@ -34,6 +34,7 @@ mod mic;
 mod mixer;
 mod monitor;
 mod runtime;
+mod scratchpad;
 #[allow(dead_code)]
 mod status;
 mod ui_host;
@@ -421,6 +422,7 @@ fn tray_smoke(millis: Option<&String>) -> i32 {
 const CLEAN_CLIPBOARD_HOTKEY: u32 = 15;
 const MIC_MUTE_HOTKEY: u32 = 16;
 const PASTE_PLAIN_HOTKEY: u32 = 17;
+const SCRATCHPAD_HOTKEY: u32 = 18;
 
 /// Install the hook for a few seconds and print every wheel event it sees.
 /// This is the diagnostic for "does my input reach the hook at all".
@@ -1162,7 +1164,12 @@ fn hotkey_list() -> i32 {
         PASTE_PLAIN_HOTKEY,
         "Ctrl+Alt+V"
     );
-    out!("{} shortcut(s)", bindings::BINDINGS.len() + 3);
+    out!(
+        "{:<4} {:<24} show or hide the scratchpad",
+        SCRATCHPAD_HOTKEY,
+        "Ctrl+Alt+N"
+    );
+    out!("{} shortcut(s)", bindings::BINDINGS.len() + 4);
     0
 }
 
@@ -1322,6 +1329,16 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
         elog!("hotkey Ctrl+Alt+V unavailable: {err}");
         unavailable.push(PASTE_PLAIN_HOTKEY);
     }
+    if settings.is_installed(Feature::Scratchpad)
+        && let Err(err) = hotkeys.register(
+            SCRATCHPAD_HOTKEY,
+            zeta_win::hotkeys::CTRL | zeta_win::hotkeys::ALT,
+            zeta_win::hotkeys::KEY_N,
+        )
+    {
+        elog!("hotkey Ctrl+Alt+N unavailable: {err}");
+        unavailable.push(SCRATCHPAD_HOTKEY);
+    }
     unavailable
 }
 
@@ -1342,7 +1359,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 18] = [
+const SMOKE_PAGES: [&str; 19] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1361,6 +1378,7 @@ const SMOKE_PAGES: [&str; 18] = [
     "sound",
     "tools",
     "ports",
+    "scratchpad",
 ];
 
 /// `zeta --ui-smoke`: every settings page, shown without focus, saved as PNG.
@@ -1502,6 +1520,9 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                 match event {
                     TrayEvent::ShowSettings(page) => host.borrow_mut().show(page.as_deref()),
                     TrayEvent::LeftClick => host.borrow_mut().toggle_flyout(),
+                    TrayEvent::Hotkey(id) if id == SCRATCHPAD_HOTKEY => {
+                        scratchpad::toggle(&runtime.borrow());
+                    }
                     TrayEvent::Quit => {
                         runtime
                             .borrow_mut()
@@ -1513,6 +1534,13 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                             .borrow_mut()
                             .handle_tray(event, &mut tray.borrow_mut());
                         host.borrow_mut().tick();
+                        if !runtime
+                            .borrow()
+                            .settings()
+                            .is_installed(Feature::Scratchpad)
+                        {
+                            scratchpad::close();
+                        }
                         if let Some(island) = &island {
                             island.sync();
                         }

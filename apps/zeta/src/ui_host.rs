@@ -28,7 +28,7 @@ use zeta_ui::pages::scrolling::{
 use zeta_ui::pages::window_layout::{WindowLayoutChange, WindowLayoutView, shortcut_rows};
 use zeta_ui::slint;
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
-use zeta_ui::window::{PortsAction, SettingsUi};
+use zeta_ui::window::{PortsAction, ScratchpadChange, SettingsUi};
 use zeta_win::fluent::{self, Backdrop, Material};
 use zeta_win::{Tray, TrayEvent};
 
@@ -398,6 +398,19 @@ impl UiHost {
             }
         });
 
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_scratchpad(move |change| match change {
+            ScratchpadChange::Open => crate::scratchpad::open(&runtime.borrow()),
+            ScratchpadChange::Retention(days) => {
+                runtime
+                    .borrow_mut()
+                    .update(|s| s.scratchpad.retention_days = days);
+                if let Some(ui) = weak.upgrade() {
+                    refresh(&ui, &runtime.borrow());
+                }
+            }
+        });
+
         let weak = Rc::downgrade(&ui);
         ui.on_ports(move |action| match action {
             PortsAction::Refresh => {
@@ -578,6 +591,7 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_scroll(&scroll_view(runtime));
     ui.set_island(&island_view(runtime));
     ui.set_monitor(&monitor_view(runtime));
+    ui.set_scratchpad(runtime.settings().scratchpad.retention_days);
     if ui.showing(PageId::Ports) && runtime.settings().is_installed(Feature::PortManager) {
         ui.set_ports(read_ports());
     }
@@ -899,6 +913,7 @@ impl StatusSource for Runtime {
             }
             PageId::CleanUrl => "Cleans the copied link when you press the shortcut".into(),
             PageId::Ports => "See which apps listen on which ports".into(),
+            PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::Island => {
                 let shelf = match self.shelf().map(|shelf| shelf.items.len()) {
                     Some(1) => "1 item on the shelf".to_string(),
@@ -973,7 +988,7 @@ fn place_flyout(flyout: &FlyoutUi, tray: &Tray) {
     window.set_position(slint::PhysicalPosition::new(x, y));
 }
 
-fn is_dark(appearance: Appearance) -> bool {
+pub(crate) fn is_dark(appearance: Appearance) -> bool {
     match appearance {
         Appearance::System => fluent::system_dark(),
         Appearance::Light => false,

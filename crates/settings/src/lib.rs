@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 24] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 25] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -50,6 +50,7 @@ pub const IMPLEMENTED_FEATURES: [Feature; 24] = [
     Feature::PastePlain,
     Feature::NotchDownloads,
     Feature::PortManager,
+    Feature::Scratchpad,
 ];
 
 /// The whole persisted state.
@@ -66,10 +67,19 @@ pub struct Settings {
     pub url_cleaner: UrlCleanerSettings,
     pub scroll: ScrollSettings,
     pub island: IslandSettings,
+    pub scratchpad: ScratchpadSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
     pub appearance: Appearance,
+}
+
+/// The scratchpad's notes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScratchpadSettings {
+    /// Clear notes left unchanged this many days; 0 keeps them.
+    pub retention_days: u32,
 }
 
 /// The island and its shelf.
@@ -249,6 +259,7 @@ impl Default for Settings {
             url_cleaner: UrlCleanerSettings::default(),
             scroll: ScrollSettings::default(),
             island: IslandSettings::default(),
+            scratchpad: ScratchpadSettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
         }

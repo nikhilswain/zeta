@@ -197,7 +197,7 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         Feature::Screenshot => "Capture and mark up part of the screen.",
         Feature::CameraPreview => "Check your camera in a small floating window.",
         Feature::RadialMenu => "Open a pie menu of actions at the pointer.",
-        Feature::Scratchpad => "Jot notes in a window that is always one shortcut away.",
+        Feature::Scratchpad => "Jot notes in a window that Ctrl+Alt+N shows and hides.",
         Feature::CommandBar => "Search apps, windows and commands from one box.",
         Feature::ScreenRecorder => "Record your screen to a video file.",
         Feature::Wallpaper => "Change and schedule your desktop wallpaper.",

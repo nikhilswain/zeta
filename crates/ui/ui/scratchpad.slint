@@ -1,0 +1,77 @@
+// The scratchpad: a small window for short-lived notes, one shortcut away.
+
+import { Button, TextEdit, Palette } from "std-widgets.slint";
+
+export component Scratchpad inherits Window {
+    in property <bool> dark: true;
+    in-out property <string> text;
+    /// "Saved", "Copied" or why saving failed.
+    in property <string> status;
+    in property <bool> warning;
+    callback edited(string);
+    callback copy-all();
+    callback clear();
+    /// Escape: put it away.
+    callback dismiss();
+
+    init => { self.apply-scheme(); }
+    changed dark => { self.apply-scheme(); }
+    function apply-scheme() {
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    title: "Scratchpad";
+    preferred-width: 440px;
+    preferred-height: 380px;
+    min-width: 280px;
+    min-height: 200px;
+    background: Palette.background;
+    default-font-family: "Segoe UI Variable Text";
+
+    public function focus-text() {
+        pad.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.dismiss();
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            pad := TextEdit {
+                text <=> root.text;
+                wrap: word-wrap;
+                font-size: 14px;
+                placeholder-text: "Jot something down. It is saved as you type.";
+                accessible-label: "Scratchpad";
+                edited(text) => { root.edited(text); }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.status;
+                    font-size: 12px;
+                    color: root.warning ? #f7630c : Palette.foreground.with-alpha(0.6);
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Button {
+                    text: "Copy all";
+                    enabled: root.text != "";
+                    clicked => { root.copy-all(); }
+                }
+                Button {
+                    text: "Clear";
+                    enabled: root.text != "";
+                    clicked => { root.clear(); }
+                }
+            }
+        }
+    }
+}

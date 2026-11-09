@@ -53,10 +53,11 @@ pub enum PageId {
     Scrolling,
     Island,
     Ports,
+    Scratchpad,
 }
 
 impl PageId {
-    pub const ALL: [PageId; 7] = [
+    pub const ALL: [PageId; 8] = [
         PageId::KeepAwake,
         PageId::WindowLayout,
         PageId::Clipboard,
@@ -64,6 +65,7 @@ impl PageId {
         PageId::Scrolling,
         PageId::Island,
         PageId::Ports,
+        PageId::Scratchpad,
     ];
 
     pub fn key(self) -> &'static str {
@@ -75,6 +77,7 @@ impl PageId {
             PageId::Scrolling => "scrolling",
             PageId::Island => "island",
             PageId::Ports => "ports",
+            PageId::Scratchpad => "scratchpad",
         }
     }
 
@@ -87,6 +90,7 @@ impl PageId {
             PageId::Scrolling => "Scrolling",
             PageId::Island => "Island",
             PageId::Ports => "Port manager",
+            PageId::Scratchpad => "Scratchpad",
         }
     }
 
@@ -100,6 +104,7 @@ impl PageId {
             PageId::Scrolling => Feature::ScrollInverter,
             PageId::Island => Feature::Notch,
             PageId::Ports => Feature::PortManager,
+            PageId::Scratchpad => Feature::Scratchpad,
         }
     }
 }
@@ -112,6 +117,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         Feature::ClipboardHistory | Feature::PastePlain => Some(PageId::Clipboard),
         Feature::UrlCleaner => Some(PageId::CleanUrl),
         Feature::PortManager => Some(PageId::Ports),
+        Feature::Scratchpad => Some(PageId::Scratchpad),
         Feature::ScrollInverter
         | Feature::ScrollHorizontal
         | Feature::SmoothScroll

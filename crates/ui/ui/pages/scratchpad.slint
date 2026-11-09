@@ -1,0 +1,46 @@
+// Scratchpad: open it, and how long its notes are kept.
+
+import { Button, ComboBox } from "std-widgets.slint";
+import { SettingCard, CardGroup, KeyCap } from "../controls.slint";
+
+export global Pad {
+    /// Index into the retention choices: never, a day, a week, a month.
+    in-out property <int> retention;
+    callback open();
+    callback set-retention(int);
+}
+
+export component ScratchpadPage inherits VerticalLayout {
+    spacing: 4px;
+    CardGroup {
+        SettingCard {
+            icon: "\u{E70B}";
+            title: "Scratchpad";
+            description: "A small window for notes, saved as you type. Escape or the shortcut puts it away.";
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: end;
+                KeyCap { y: (parent.height - self.height) / 2; text: "Ctrl"; }
+                KeyCap { y: (parent.height - self.height) / 2; text: "Alt"; }
+                KeyCap { y: (parent.height - self.height) / 2; text: "N"; }
+                Rectangle { width: 8px; }
+                Button {
+                    text: "Open";
+                    clicked => { Pad.open(); }
+                }
+            }
+        }
+        SettingCard {
+            icon: "\u{E74D}";
+            title: "Clear old notes";
+            description: "Empty the scratchpad once its notes have gone unchanged this long.";
+            ComboBox {
+                width: 180px;
+                model: ["Never", "After a day", "After a week", "After a month"];
+                current-index <=> Pad.retention;
+                accessible-label: "Clear old notes";
+                selected => { Pad.set-retention(self.current-index); }
+            }
+        }
+    }
+}

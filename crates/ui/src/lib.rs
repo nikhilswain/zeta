@@ -12,6 +12,7 @@ pub mod island;
 pub mod nav;
 pub mod notes;
 pub mod pages;
+pub mod scratchpad;
 pub mod search;
 pub mod status;
 pub mod window;
