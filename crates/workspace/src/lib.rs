@@ -3,6 +3,7 @@
 //! due times, and calendar events. No OS calls; the caller passes the time
 //! and the local UTC offset, and owns where the files live.
 
+pub mod calendar;
 pub mod clock;
 pub mod notes;
 pub mod store;
