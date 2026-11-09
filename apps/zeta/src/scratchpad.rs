@@ -207,7 +207,7 @@ fn open_pad(pad: &Pad, runtime: &Runtime) {
         return;
     }
     let settings = runtime.settings();
-    let days = settings.scratchpad.retention_days;
+    let days = settings.workspace.clear_after_days;
     workspace::with(&pad.dir, |ws| {
         if ws.notes.expire(days, workspace::now().unix) {
             ws.notes_changed();

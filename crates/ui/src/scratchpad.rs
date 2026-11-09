@@ -7,7 +7,7 @@ use slint::ComponentHandle;
 
 /// The choices on the Scratchpad page for clearing old notes, in days; 0 keeps
 /// them.
-pub const RETENTION_DAYS: [u32; 4] = [0, 1, 7, 30];
+pub const RETENTION_DAYS: [u32; 3] = [0, 30, 90];
 
 /// Notes last changed `age` ago are cleared when `days` (above 0) have passed.
 pub fn expired(age: Duration, days: u32) -> bool {

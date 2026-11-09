@@ -83,22 +83,49 @@ pub struct ScratchpadSettings {
     pub retention_days: u32,
 }
 
-/// The island's Today tab.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The island's Workspace: notes, tasks and calendars.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WorkspaceSettings {
     /// Calendar feeds (.ics addresses), shown read-only.
     pub calendars: Vec<CalendarFeed>,
-    /// The Today tab's cards in order; empty until the user arranges them.
-    pub cards: Vec<TodayCard>,
+    /// Columns of tall cards instead of the bento grid.
+    pub board: bool,
+    /// Text and links dropped on the island go to the Drops note.
+    pub drops: bool,
+    /// A hotkey opens the island to add a task from anywhere.
+    pub capture: bool,
+    pub capture_key: String,
+    /// Undone tasks from past days show on Today.
+    pub carry_over: bool,
+    /// In the evening, offer to move what is left to tomorrow.
+    pub evening_prompt: bool,
+    /// The day's first use shows its tasks and first meeting in the pill.
+    pub morning_glance: bool,
+    /// A due task plays a sound.
+    pub chime: bool,
+    /// The Calendar's picked-day panel is open.
+    pub day_panel: bool,
+    /// Move notes unchanged this many days to Recently deleted; 0 never.
+    pub clear_after_days: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TodayCard {
-    /// "tasks", "notes", "focus" or "calendar".
-    pub kind: String,
-    pub on: bool,
-    pub wide: bool,
+impl Default for WorkspaceSettings {
+    fn default() -> Self {
+        Self {
+            calendars: Vec::new(),
+            board: false,
+            drops: true,
+            capture: true,
+            capture_key: "Ctrl+Alt+Space".into(),
+            carry_over: true,
+            evening_prompt: true,
+            morning_glance: true,
+            chime: true,
+            day_panel: false,
+            clear_after_days: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,6 +134,8 @@ pub struct CalendarFeed {
     pub name: String,
     /// The private https address; it works like a password.
     pub url: String,
+    /// One of the six event colours.
+    pub color: u8,
 }
 
 /// The island and its shelf.
@@ -365,6 +394,15 @@ impl Settings {
             }
         }
         self.schema_version = SCHEMA_VERSION;
+        // Clearing old notes moved from the scratchpad to the Workspace,
+        // where it offers 30 or 90 days.
+        let days = std::mem::take(&mut self.scratchpad.retention_days);
+        if days > 0 && self.workspace.clear_after_days == 0 {
+            self.workspace.clear_after_days = if days <= 30 { 30 } else { 90 };
+        }
+        for feed in &mut self.workspace.calendars {
+            feed.color %= 6;
+        }
 
         let before = self.availability.len();
         self.availability
@@ -484,6 +522,28 @@ mod tests {
         assert!(settings.island.shake);
         let old: Settings = serde_json::from_str("{\"schema_version\":2}").unwrap();
         assert_eq!(old.island, IslandSettings::default());
+    }
+
+    #[test]
+    fn old_settings_load() {
+        let mut old: Settings = serde_json::from_str(
+            r#"{"schema_version":3,"scratchpad":{"retention_days":30},
+                "workspace":{"calendars":[{"name":"Work","url":"https://x.io/a.ics"}],
+                "cards":[{"kind":"tasks","on":true,"wide":true}]}}"#,
+        )
+        .unwrap();
+        old.sanitize();
+        let ws = &old.workspace;
+        assert_eq!(ws.clear_after_days, 30);
+        assert_eq!(old.scratchpad.retention_days, 0, "moved, not kept twice");
+        assert_eq!(ws.calendars[0].color, 0);
+        assert!(ws.drops && ws.capture && ws.carry_over && ws.evening_prompt);
+        assert!(ws.morning_glance && ws.chime && !ws.board && !ws.day_panel);
+        assert_eq!(ws.capture_key, "Ctrl+Alt+Space");
+        let mut week: Settings =
+            serde_json::from_str(r#"{"scratchpad":{"retention_days":7}}"#).unwrap();
+        week.sanitize();
+        assert_eq!(week.workspace.clear_after_days, 30, "snapped to a choice");
     }
 
     #[test]

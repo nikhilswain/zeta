@@ -1058,7 +1058,7 @@ impl Inner {
             (
                 runtime.settings().is_installed(Feature::Scratchpad),
                 runtime.data_root().to_path_buf(),
-                crate::workspace::card_choices(runtime.settings()),
+                today::default_choices(!runtime.settings().workspace.calendars.is_empty()),
             )
         };
         let Some(top) = self.top.as_mut() else {
