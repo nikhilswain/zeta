@@ -57,6 +57,11 @@ slint-build = "1.18"
 
 # Dependencies (Slint's renderer above all) are optimised in debug builds
 # too: unoptimised they make the island's animation stutter.
+# Full debug info made a 760 MB exe that took most of each rebuild to link;
+# line tables still give file and line in panics and backtraces.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 opt-level = 2
 
