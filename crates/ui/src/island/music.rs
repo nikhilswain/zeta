@@ -12,6 +12,7 @@ pub enum Tab {
     System,
     Downloads,
     Workspace,
+    Agents,
 }
 
 impl Tab {
@@ -25,6 +26,7 @@ impl Tab {
             Tab::System => 5,
             Tab::Downloads => 6,
             Tab::Workspace => 7,
+            Tab::Agents => 8,
         }
     }
 
@@ -37,6 +39,7 @@ impl Tab {
             5 => Tab::System,
             6 => Tab::Downloads,
             7 => Tab::Workspace,
+            8 => Tab::Agents,
             _ => Tab::Shelf,
         }
     }
@@ -55,6 +58,7 @@ pub fn panel_height(tab: Tab, shelf: usize, links: usize) -> f32 {
         Tab::System => 224.0,
         Tab::Downloads => downloads_height(ROWS_SHOWN),
         Tab::Workspace => WORKSPACE_SIZE.1,
+        Tab::Agents => AGENTS_HEIGHT,
     }
 }
 
@@ -75,6 +79,9 @@ pub fn panel_size(tab: Tab, shelf: usize, links: usize) -> (f32, f32) {
         tab => (super::goo::OPEN_WIDTH, panel_height(tab, shelf, links)),
     }
 }
+
+/// The Agents tab: a card per agent and a line under them.
+pub const AGENTS_HEIGHT: f32 = 222.0;
 
 /// The Workspace tab: a bento grid of two rows under its header.
 pub const WORKSPACE_SIZE: (f32, f32) = (720.0, 340.0);
@@ -152,10 +159,11 @@ mod tests {
             Tab::Timer,
             Tab::Downloads,
             Tab::Workspace,
+            Tab::Agents,
         ] {
             assert_eq!(Tab::from_index(tab.index()), tab);
         }
-        assert_eq!(Tab::from_index(8), Tab::Shelf);
+        assert_eq!(Tab::from_index(9), Tab::Shelf);
         assert!(panel_height(Tab::Workspace, 0, 0) <= goo::HEIGHT - goo::TOP - 4.0);
     }
 

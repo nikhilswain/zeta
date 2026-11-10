@@ -5817,6 +5817,7 @@ dependencies = [
  "png",
  "serde",
  "serde_json",
+ "zeta-agents",
  "zeta-clipboard",
  "zeta-core",
  "zeta-downloads",
@@ -5831,6 +5832,14 @@ dependencies = [
  "zeta-urlcleaner",
  "zeta-win",
  "zeta-workspace",
+]
+
+[[package]]
+name = "zeta-agents"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5902,6 +5911,7 @@ dependencies = [
  "i-slint-backend-testing",
  "slint",
  "slint-build",
+ "zeta-agents",
  "zeta-clipboard",
  "zeta-core",
  "zeta-shelf",

@@ -502,6 +502,104 @@ component LinkRow inherits Rectangle {
     }
 }
 
+/// One coding agent on the Agents tab.
+export struct AgentCardData {
+    name: string,
+    model: string,
+    cost: string,
+    detail: string,
+    /// The last 7 days, 0..1, today last.
+    bars: [float],
+    limit: string,
+    /// 0..1, or below 0 for none.
+    limit-fill: float,
+    live: bool,
+}
+
+component AgentCard inherits Rectangle {
+    in property <AgentCardData> card;
+    border-radius: 14px;
+    background: #ffffff12;
+    Text {
+        x: 12px;
+        y: 10px;
+        width: parent.width - 24px - 14px;
+        text: root.card.name;
+        font-size: 13px;
+        font-weight: 600;
+        color: white;
+        overflow: elide;
+    }
+    if root.card.live: Rectangle {
+        x: parent.width - 12px - 8px;
+        y: 15px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #30d158;
+    }
+    Text {
+        x: 12px;
+        y: 30px;
+        width: parent.width - 24px;
+        text: root.card.model == "" ? "Today" : "Today · " + root.card.model;
+        font-size: 11px;
+        color: #ffffff80;
+        overflow: elide;
+    }
+    Text {
+        x: 12px;
+        y: 46px;
+        text: root.card.cost;
+        font-size: 24px;
+        font-weight: 700;
+        color: white;
+    }
+    Text {
+        x: 12px;
+        y: 78px;
+        width: parent.width - 24px;
+        text: root.card.detail;
+        font-size: 11px;
+        color: #ffffffb0;
+        overflow: elide;
+    }
+    // The week, a bar a day, today brightest.
+    for bar[i] in root.card.bars: Rectangle {
+        property <length> slot: (root.width * 0.4 - 12px) / 7;
+        x: root.width * 0.6 + i * self.slot;
+        width: self.slot - 3px;
+        height: max(2px, 30px * bar);
+        y: 74px - self.height;
+        border-radius: 2px;
+        background: i == 6 ? #64d2ff : #64d2ff66;
+    }
+    Text {
+        x: 12px;
+        y: 104px;
+        width: parent.width - 24px;
+        text: root.card.limit;
+        font-size: 11px;
+        color: root.card.limit-fill >= 0.8 ? #ff9f0a : #ffffffb0;
+        overflow: elide;
+    }
+    if root.card.limit-fill >= 0: Rectangle {
+        x: 12px;
+        y: 122px;
+        width: parent.width - 24px;
+        height: 4px;
+        border-radius: 2px;
+        background: #ffffff1f;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.card.limit-fill;
+            height: parent.height;
+            border-radius: 2px;
+            background: root.card.limit-fill >= 0.8 ? #ff9f0a : #64d2ff;
+        }
+    }
+}
+
 /// A file on the Downloads tab: click opens it, the folder button shows it
 /// in its folder.
 component FileRow inherits Rectangle {
@@ -1131,6 +1229,12 @@ export component Island inherits Window {
     in property <ChannelData> mixer-output;
     in property <ChannelData> mixer-mic;
     in property <[ChannelData]> mixer-apps;
+    /// Coding agents is installed.
+    in property <bool> agents-on;
+    /// 0 reading the logs, 1 ready, 2 no agent logs found.
+    in property <int> agents-state;
+    in property <[AgentCardData]> agent-cards;
+    in property <string> agents-footer;
     /// Island downloads is installed.
     in property <bool> downloads-on;
     /// The Downloads folder could be read.
@@ -1317,9 +1421,9 @@ export component Island inherits Window {
     /// Something downloads: it takes the resting pill after a timer.
     property <bool> fetching: root.downloads-on && root.downloads-pill != "" && !root.timing;
     /// Every tab is offered: the shelf buttons show only their icons.
-    property <bool> crowded: (root.timer-on ? 1 : 0) + (root.mixer-on ? 1 : 0) + (root.system-on ? 1 : 0) + (root.downloads-on ? 1 : 0) + (root.today-on ? 1 : 0) >= 3;
+    property <bool> crowded: (root.timer-on ? 1 : 0) + (root.mixer-on ? 1 : 0) + (root.system-on ? 1 : 0) + (root.downloads-on ? 1 : 0) + (root.today-on ? 1 : 0) + (root.agents-on ? 1 : 0) >= 3;
     /// So many tabs that only the selected one shows its name.
-    property <bool> many-tabs: (root.timer-on ? 1 : 0) + (root.mixer-on ? 1 : 0) + (root.system-on ? 1 : 0) + (root.downloads-on ? 1 : 0) + (root.today-on ? 1 : 0) >= 4;
+    property <bool> many-tabs: (root.timer-on ? 1 : 0) + (root.mixer-on ? 1 : 0) + (root.system-on ? 1 : 0) + (root.downloads-on ? 1 : 0) + (root.today-on ? 1 : 0) + (root.agents-on ? 1 : 0) >= 4;
 
     Image {
         x: 0;
@@ -1595,6 +1699,13 @@ export component Island inherits Window {
                 compact: root.many-tabs || root.tab == 7;
                 selected: root.tab == 6;
                 clicked => { root.tab = 6; }
+            }
+            if root.tabs && root.agents-on: TabChip {
+                label: "Agents";
+                icon: "\u{E99A}";
+                compact: root.many-tabs || root.tab == 7;
+                selected: root.tab == 8;
+                clicked => { root.tab = 8; }
             }
             Rectangle { horizontal-stretch: 1; }
             if root.tab == 7 && root.today-on: IslandButton {
@@ -2017,6 +2128,40 @@ export component Island inherits Window {
                     open => { root.open-file(index); }
                     reveal => { root.reveal-file(index); }
                 }
+            }
+        }
+
+        // Agents
+        if root.tab == 8 && root.agents-on && root.agents-state != 1: Text {
+            x: 0;
+            y: 44px;
+            width: parent.width;
+            height: parent.height - 44px - 14px;
+            text: root.agents-state == 0 ? "Reading your coding agents' logs\u{2026}" : "No Claude Code or Codex logs on this PC yet";
+            font-size: 13px;
+            color: #ffffff99;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.tab == 8 && root.agents-on && root.agents-state == 1: VerticalLayout {
+            x: 12px;
+            y: 48px;
+            width: parent.width - 24px;
+            height: parent.height - 48px - 10px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                for card in root.agent-cards: AgentCard {
+                    card: card;
+                    height: 134px;
+                }
+            }
+            Text {
+                text: root.agents-footer;
+                font-size: 11px;
+                color: #ffffff99;
+                overflow: elide;
+                horizontal-alignment: center;
             }
         }
 

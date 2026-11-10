@@ -146,6 +146,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         | Feature::NotchTimer
         | Feature::NotchLyrics
         | Feature::NotchDownloads
+        | Feature::NotchAgents
         | Feature::SoundOutputSwitcher
         | Feature::Mixer
         | Feature::MicMute

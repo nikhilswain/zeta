@@ -1,0 +1,11 @@
+[package]
+name = "zeta-agents"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "AI coding agents' usage from their local logs: tokens, cost, limits, live work"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

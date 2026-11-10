@@ -215,7 +215,7 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         Feature::NotchQueue => "See and reorder what plays next.",
         Feature::NotchLiveEqualizer => "Show a live equalizer for what is playing.",
         Feature::NotchDownloads => "What is downloading and what just arrived, in the island.",
-        Feature::NotchAgents => "Watch your coding agents and their status.",
+        Feature::NotchAgents => "Your coding agents: tokens, API value, limits and live work.",
         Feature::NotchWatch => "Get notified when a part of the screen changes.",
         Feature::MonitorCPU => "Watch processor usage.",
         Feature::MonitorGPU => "Watch graphics usage.",

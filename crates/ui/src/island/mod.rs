@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The island: a liquid overlay at the top of the screen holding the shelf.
 
+pub mod agents;
 pub mod calendar;
 pub mod downloads;
 pub mod editor;
@@ -712,6 +713,45 @@ impl IslandUi {
         } else {
             self.files.set_vec(rows);
         }
+    }
+
+    /// Offer the Agents tab; without it an open Agents tab goes back to the
+    /// shelf.
+    pub fn set_agents_on(&self, on: bool) {
+        self.window.set_agents_on(on);
+        if !on && self.tab() == music::Tab::Agents {
+            self.set_tab(music::Tab::Shelf);
+        }
+    }
+
+    /// `None` while the logs are first read.
+    pub fn set_agents(&self, summary: Option<&zeta_agents::Summary>, now: i64) {
+        let Some(summary) = summary else {
+            self.window.set_agents_state(0);
+            return;
+        };
+        if !agents::any_found(summary) {
+            self.window.set_agents_state(2);
+            return;
+        }
+        let cards: Vec<crate::AgentCardData> = agents::cards(summary, now)
+            .into_iter()
+            .map(|c| crate::AgentCardData {
+                name: c.name.into(),
+                model: c.model.into(),
+                cost: c.cost.into(),
+                detail: c.detail.into(),
+                bars: slint::ModelRc::new(slint::VecModel::from(c.bars)),
+                limit: c.limit.into(),
+                limit_fill: c.limit_fill,
+                live: c.live,
+            })
+            .collect();
+        self.window
+            .set_agent_cards(slint::ModelRc::new(slint::VecModel::from(cards)));
+        self.window
+            .set_agents_footer(agents::footer(summary).into());
+        self.window.set_agents_state(1);
     }
 
     pub fn today_on(&self) -> bool {

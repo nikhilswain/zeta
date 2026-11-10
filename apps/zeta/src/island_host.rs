@@ -106,6 +106,7 @@ struct Extras {
     mixer: RefCell<Option<Mixer>>,
     /// Runs while Island downloads is installed.
     downloads: RefCell<Option<Watcher>>,
+    agents: RefCell<Option<crate::agents::Agents>>,
     /// The files on the Downloads tab, in row order.
     files: RefCell<Vec<PathBuf>>,
     /// A Today field holds the keyboard: since when, and the window that
@@ -257,6 +258,7 @@ struct Surface {
     cards_shown: Option<u64>,
     /// The Downloads tab's state last sent to this window.
     files_shown: Option<u64>,
+    agents_shown: Option<u64>,
     /// Something downloads, so the resting pill says so.
     fetching: bool,
     /// The Workspace and calendar generations and the minute the Today tab
@@ -467,6 +469,7 @@ impl Surface {
             mixer_shown: None,
             cards_shown: None,
             files_shown: None,
+            agents_shown: None,
             fetching: false,
             today_shown: None,
             board_shown: None,
@@ -981,6 +984,7 @@ impl Inner {
         self.show_mixer(mixer_on, mic_muted);
         self.show_system();
         let fetching = self.show_downloads();
+        self.show_agents();
         let reminding = self.show_today(now);
         let typing = self.keep_typing(now);
         let lyrics_open = self
@@ -1431,6 +1435,41 @@ impl Inner {
             return false;
         }
         true
+    }
+
+    /// Read the coding agents' logs while the feature is installed.
+    fn show_agents(&mut self) {
+        let (installed, root) = {
+            let runtime = self.runtime.borrow();
+            (
+                runtime.settings().is_installed(Feature::NotchAgents),
+                runtime.data_root().to_path_buf(),
+            )
+        };
+        let mut slot = self.extras.agents.borrow_mut();
+        if !installed {
+            if let Some(agents) = slot.take() {
+                agents.forget();
+            }
+            if let Some(top) = self.top.as_mut() {
+                top.ui.set_agents_on(false);
+                top.agents_shown = None;
+            }
+            return;
+        }
+        let agents = slot.get_or_insert_with(|| crate::agents::Agents::start(root));
+        let Some(top) = self.top.as_mut() else {
+            return;
+        };
+        top.ui.set_agents_on(true);
+        let version = agents.version();
+        if top.agents_shown != Some(version) {
+            top.agents_shown = Some(version);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs() as i64);
+            top.ui.set_agents(agents.summary().as_ref(), now);
+        }
     }
 
     /// Watch the Downloads folder while the feature is installed and show
@@ -3092,6 +3131,7 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ),
         ("downloads", Pose::open(music::downloads_height(5)), false),
         ("rest-downloading", Pose::Rest { wide: true }, false),
+        ("agents", Pose::open(music::AGENTS_HEIGHT), false),
         ("workspace", workspace_pose(), false),
         ("rest-reminder", Pose::Rest { wide: true }, true),
         ("rest-evening", Pose::Rest { wide: true }, true),
@@ -3337,6 +3377,13 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                     channel("system", "System sounds", 1.0, true, 0.0),
                 ],
             );
+        }
+        "agents" => {
+            ui.set_system_on(true);
+            ui.set_downloads_on(true);
+            ui.set_agents_on(true);
+            ui.set_tab(Tab::Agents);
+            ui.set_agents(Some(&smoke_agents()), 1_794_300_000);
         }
         "downloads" | "rest-downloading" => {
             // Every tab offered, so the crowded header shows too.
@@ -3867,4 +3914,66 @@ fn smoke_samples(dir: &std::path::Path) -> std::io::Result<Vec<PathBuf>> {
     let report = dir.join("Quarterly report.pdf");
     std::fs::write(&report, "%PDF-1.4\n% sample\n")?;
     Ok(vec![report, notes, picture])
+}
+
+fn smoke_agents() -> zeta_agents::Summary {
+    use zeta_agents::{Block, Limit, Live, Provider, ProviderSummary, Summary, Totals};
+    let now = 1_794_300_000;
+    let day = |cost: f64| Totals {
+        tokens: (cost * 2.0e6) as u64,
+        requests: (cost * 9.0) as u32,
+        cost,
+    };
+    let mut claude = ProviderSummary {
+        provider: Provider::Claude,
+        found: true,
+        top_model: "claude-opus-5-5".into(),
+        block: Some(Block {
+            start: now - 5400,
+            end: now + 12_600,
+            totals: day(28.4),
+        }),
+        ..ProviderSummary::default()
+    };
+    claude.days = [
+        day(31.0),
+        day(55.2),
+        day(12.0),
+        day(80.5),
+        day(64.0),
+        day(95.1),
+        day(68.15),
+    ];
+    claude.today = claude.days[6];
+    let mut codex = ProviderSummary {
+        provider: Provider::Codex,
+        found: true,
+        top_model: "gpt-6.1-sol".into(),
+        limits: vec![Limit {
+            label: "Weekly".into(),
+            used_percent: 42.0,
+            resets_at: now + 3 * 86_400,
+            plan: "pro".into(),
+        }],
+        ..ProviderSummary::default()
+    };
+    codex.days = [
+        day(4.0),
+        day(0.0),
+        day(9.5),
+        day(2.0),
+        day(0.0),
+        day(6.0),
+        day(3.2),
+    ];
+    codex.today = codex.days[6];
+    Summary {
+        providers: vec![claude, codex],
+        live: vec![Live {
+            provider: Provider::Claude,
+            project: "zeta".into(),
+            last_at: now,
+        }],
+        projects: vec![("zeta".into(), 406.0)],
+    }
 }

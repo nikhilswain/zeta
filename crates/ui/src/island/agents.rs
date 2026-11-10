@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The Agents tab's words and bars, from a usage summary.
+
+use zeta_agents::{Provider, ProviderSummary, Summary};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentCardView {
+    pub name: String,
+    pub model: String,
+    /// Today's tokens at API list prices.
+    pub cost: String,
+    pub detail: String,
+    /// The last 7 days, 0..=1, today last.
+    pub bars: Vec<f32>,
+    pub limit: String,
+    /// 0..=1, or negative for none.
+    pub limit_fill: f32,
+    pub live: bool,
+}
+
+pub fn tokens(n: u64) -> String {
+    match n {
+        0..1_000 => n.to_string(),
+        1_000..1_000_000 => trim(n as f64 / 1e3, "K"),
+        1_000_000..1_000_000_000 => trim(n as f64 / 1e6, "M"),
+        _ => trim(n as f64 / 1e9, "B"),
+    }
+}
+
+fn trim(value: f64, unit: &str) -> String {
+    if value >= 100.0 {
+        format!("{value:.0}{unit}")
+    } else {
+        format!("{value:.1}{unit}").replace(".0", "")
+    }
+}
+
+pub fn dollars(value: f64) -> String {
+    if value < 1000.0 {
+        format!("${value:.2}")
+    } else {
+        let whole = value.round() as u64;
+        let (thousands, rest) = (whole / 1000, whole % 1000);
+        format!("${thousands},{rest:03}")
+    }
+}
+
+/// "claude-opus-5-5-20261001" -> "Opus 5.5"; other names stay as they are.
+pub fn model_name(id: &str) -> String {
+    let Some(rest) = id.strip_prefix("claude-") else {
+        return id.to_string();
+    };
+    let parts: Vec<&str> = rest
+        .split('-')
+        .filter(|p| !(p.len() == 8 && p.bytes().all(|b| b.is_ascii_digit())))
+        .collect();
+    let (words, numbers): (Vec<&str>, Vec<&str>) = parts
+        .iter()
+        .partition(|p| !p.bytes().all(|b| b.is_ascii_digit()));
+    let mut name: String = words
+        .iter()
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !numbers.is_empty() {
+        name.push(' ');
+        name.push_str(&numbers.join("."));
+    }
+    name
+}
+
+pub fn until(seconds: i64) -> String {
+    let minutes = (seconds.max(0) + 59) / 60;
+    match minutes {
+        0..60 => format!("{minutes} min"),
+        60..2880 => format!("{} h", (minutes + 30) / 60),
+        _ => format!("{} days", (minutes + 720) / 1440),
+    }
+}
+
+fn card(p: &ProviderSummary, live: bool, now: i64) -> AgentCardView {
+    let costs: Vec<f64> = p.days.iter().map(|d| d.cost).collect();
+    let scale: Vec<f64> = if costs.iter().any(|c| *c > 0.0) {
+        costs
+    } else {
+        p.days.iter().map(|d| d.tokens as f64).collect()
+    };
+    let top = scale.iter().cloned().fold(0.0, f64::max);
+    let bars = scale
+        .iter()
+        .map(|v| if top > 0.0 { (v / top) as f32 } else { 0.0 })
+        .collect();
+    let (limit, limit_fill) = if let Some(l) = p
+        .limits
+        .iter()
+        .max_by(|a, b| a.used_percent.total_cmp(&b.used_percent))
+    {
+        (
+            format!(
+                "{} limit {:.0}% used · resets in {}",
+                l.label,
+                l.used_percent,
+                until(l.resets_at - now)
+            ),
+            (l.used_percent / 100.0).clamp(0.0, 1.0) as f32,
+        )
+    } else if let Some(b) = &p.block {
+        (
+            format!(
+                "5-hour window · {} so far · {} left",
+                dollars(b.totals.cost),
+                until(b.end - now)
+            ),
+            ((now - b.start) as f32 / (b.end - b.start) as f32).clamp(0.0, 1.0),
+        )
+    } else {
+        ("No window open".to_string(), -1.0)
+    };
+    let detail = if p.today.requests == 0 {
+        "Nothing yet today".to_string()
+    } else {
+        format!(
+            "{} tokens · {} requests",
+            tokens(p.today.tokens),
+            p.today.requests
+        )
+    };
+    AgentCardView {
+        name: p.provider.name().to_string(),
+        model: model_name(&p.top_model),
+        cost: dollars(p.today.cost),
+        detail,
+        bars,
+        limit,
+        limit_fill,
+        live,
+    }
+}
+
+/// One card for each agent whose logs were found.
+pub fn cards(summary: &Summary, now: i64) -> Vec<AgentCardView> {
+    summary
+        .providers
+        .iter()
+        .filter(|p| p.found)
+        .map(|p| {
+            card(
+                p,
+                summary.live.iter().any(|l| l.provider == p.provider),
+                now,
+            )
+        })
+        .collect()
+}
+
+/// The line under the cards: what is working now, else the top project.
+pub fn footer(summary: &Summary) -> String {
+    if let Some(live) = summary.live.first() {
+        let name = if live.project.is_empty() {
+            live.provider.name().to_string()
+        } else {
+            format!("{} in {}", live.provider.name(), live.project)
+        };
+        let more = summary.live.len() - 1;
+        return if more > 0 {
+            format!("Working now: {name} and {more} more")
+        } else {
+            format!("Working now: {name}")
+        };
+    }
+    match summary.projects.first() {
+        Some((name, cost)) => format!("Most this week: {name} ({})", dollars(*cost)),
+        None => String::new(),
+    }
+}
+
+/// Whether any agent's logs exist at all.
+pub fn any_found(summary: &Summary) -> bool {
+    Provider::ALL.iter().any(|p| {
+        summary
+            .providers
+            .iter()
+            .any(|s| s.provider == *p && s.found)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zeta_agents::{Block, Limit, Live, Totals};
+
+    #[test]
+    fn numbers_read_well() {
+        assert_eq!(tokens(999), "999");
+        assert_eq!(tokens(12_345), "12.3K");
+        assert_eq!(tokens(2_000_000), "2M");
+        assert_eq!(tokens(180_321_859), "180M");
+        assert_eq!(dollars(6.349), "$6.35");
+        assert_eq!(dollars(1234.4), "$1,234");
+        assert_eq!(model_name("claude-opus-5-5-20261001"), "Opus 5.5");
+        assert_eq!(model_name("claude-haiku-5-5"), "Haiku 5.5");
+        assert_eq!(model_name("gpt-6.1-sol"), "gpt-6.1-sol");
+        assert_eq!(until(3598), "1 h");
+        assert_eq!(until(1700), "29 min");
+        assert_eq!(until(3 * 86_400), "3 days");
+    }
+
+    #[test]
+    fn cards_show_found_agents_with_their_limits() {
+        let now = 1_000_000;
+        let mut claude = ProviderSummary {
+            provider: Provider::Claude,
+            found: true,
+            top_model: "claude-opus-5-5".into(),
+            block: Some(Block {
+                start: now - 3600,
+                end: now + 4 * 3600,
+                totals: Totals {
+                    tokens: 1,
+                    requests: 1,
+                    cost: 28.0,
+                },
+            }),
+            ..ProviderSummary::default()
+        };
+        claude.today = Totals {
+            tokens: 2_000_000,
+            requests: 12,
+            cost: 68.15,
+        };
+        claude.days[6] = claude.today;
+        claude.days[5].cost = 136.3;
+        let codex = ProviderSummary {
+            provider: Provider::Codex,
+            found: true,
+            limits: vec![Limit {
+                label: "Weekly".into(),
+                used_percent: 42.0,
+                resets_at: now + 2 * 86_400,
+                plan: "pro".into(),
+            }],
+            ..ProviderSummary::default()
+        };
+        let summary = Summary {
+            providers: vec![claude, codex, ProviderSummary::default()],
+            live: vec![Live {
+                provider: Provider::Claude,
+                project: "zeta".into(),
+                last_at: now,
+            }],
+            projects: vec![("zeta".into(), 300.0)],
+        };
+        let cards = cards(&summary, now);
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].cost, "$68.15");
+        assert_eq!(cards[0].detail, "2M tokens · 12 requests");
+        assert_eq!(cards[0].model, "Opus 5.5");
+        assert!(cards[0].live && !cards[1].live);
+        assert_eq!(cards[0].bars[5], 1.0);
+        assert_eq!(cards[0].bars[6], 0.5);
+        assert_eq!(cards[0].limit, "5-hour window · $28.00 so far · 4 h left");
+        assert!((cards[0].limit_fill - 0.2).abs() < 1e-6);
+        assert_eq!(cards[1].limit, "Weekly limit 42% used · resets in 2 days");
+        assert_eq!(cards[1].detail, "Nothing yet today");
+        assert_eq!(footer(&summary), "Working now: Claude Code in zeta");
+        let quiet = Summary {
+            live: vec![],
+            ..summary
+        };
+        assert_eq!(footer(&quiet), "Most this week: zeta ($300.00)");
+    }
+}

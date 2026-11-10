@@ -27,6 +27,7 @@ macro_rules! elog {
         let _ = writeln!(std::io::stderr(), $($arg)*);
     }};
 }
+mod agents;
 mod calendar;
 mod capture;
 mod downloads;

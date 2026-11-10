@@ -11,6 +11,7 @@ name = "zeta"
 path = "src/main.rs"
 
 [dependencies]
+zeta-agents.workspace = true
 zeta-clipboard.workspace = true
 zeta-core.workspace = true
 zeta-layout.workspace = true
