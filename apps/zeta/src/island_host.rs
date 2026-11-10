@@ -2146,7 +2146,7 @@ fn short(text: &str) -> String {
 
 /// Sample notes, tasks and an event for the Workspace shots, not the
 /// user's.
-fn smoke_workspace(ui: &IslandUi, board: bool) {
+fn smoke_workspace(ui: &IslandUi, board: bool, tab: u8) {
     use zeta_workspace::calendar::Occurrence;
     use zeta_workspace::clock::{DAY, Date, Now};
     use zeta_workspace::notes::Notebook;
@@ -2196,7 +2196,7 @@ fn smoke_workspace(ui: &IslandUi, board: bool) {
         }
     }
     book.set_pinned(book.pads[0].id, true);
-    let mut view = today::view(&tasks, &book, now.today(), now, true, false, 0);
+    let mut view = today::view(&tasks, &book, now.today(), now, true, false, tab);
     let tiles: Vec<NoteTileView> = book
         .pads
         .iter()
@@ -2344,6 +2344,8 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ("workspace-board", workspace_pose(), false),
         ("workspace-note-menu", workspace_pose(), false),
         ("workspace-more", workspace_pose(), false),
+        ("today-done", workspace_pose(), false),
+        ("today-menu", workspace_pose(), false),
         ("note-open", workspace_pose(), false),
         ("note-markdown", workspace_pose(), false),
     ];
@@ -2478,8 +2480,16 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         "note-open" | "note-markdown" => {
             ui.set_today_on(true);
             ui.set_tab(Tab::Workspace);
-            smoke_workspace(ui, false);
+            smoke_workspace(ui, false, 0);
             smoke_editor(ui, name == "note-markdown");
+        }
+        "today-done" | "today-menu" => {
+            ui.set_today_on(true);
+            ui.set_tab(Tab::Workspace);
+            smoke_workspace(ui, false, u8::from(name == "today-done"));
+            if name == "today-menu" {
+                ui.show_menu(4, 300.0, 120.0, 0);
+            }
         }
         "workspace" | "workspace-board" | "workspace-note-menu" | "workspace-more" => {
             ui.set_system_on(true);
@@ -2487,7 +2497,7 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
             ui.set_downloads_on(true);
             ui.set_today_on(true);
             ui.set_tab(Tab::Workspace);
-            smoke_workspace(ui, name == "workspace-board");
+            smoke_workspace(ui, name == "workspace-board", 0);
             match name {
                 "workspace-note-menu" => {
                     ui.show_menu(1, 560.0, 120.0, 1);
