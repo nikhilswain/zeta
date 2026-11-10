@@ -1,0 +1,144 @@
+// The Workspace tab's grid: Today, the notes, the next event and a New
+// tile, four columns by two rows a page; pages slide sideways.
+
+import { Motion } from "../controls.slint";
+import { NoteTile, EventTile, NewTile, PageDots, NoteTileData, EventTileData, TileSlotData } from "tiles.slint";
+import { TodayTile, TodayData, TaskRowData } from "today.slint";
+
+export component WorkspaceGrid inherits Rectangle {
+    in property <[TileSlotData]> slots;
+    in property <[NoteTileData]> notes;
+    in property <EventTileData> event;
+    in property <TodayData> today;
+    in property <[TaskRowData]> tasks;
+    in property <string> hint;
+    in property <image> grain;
+    in property <int> pages: 1;
+    in-out property <int> page;
+    property <length> gap: 9px;
+    property <length> dots: root.pages > 1 ? 14px : 0;
+    property <length> cell-w: (root.width - 3 * root.gap) / 4;
+    property <length> cell-h: (root.height - root.dots - root.gap) / 2;
+    callback open-note(int);
+    callback note-menu(int, length, length);
+    callback new-note();
+    callback open-event();
+    callback task-add(string);
+    callback task-typed(string);
+    callback task-toggle(int);
+    callback task-remove(int);
+    callback wants-keys();
+    callback keys-done();
+
+    changed pages => {
+        if root.page >= root.pages {
+            root.page = max(0, root.pages - 1);
+        }
+    }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height - root.dots;
+        clip: true;
+        TouchArea {
+            scroll-event(e) => {
+                if e.delta-y < 0 || e.delta-x < 0 {
+                    root.page = min(root.pages - 1, root.page + 1);
+                    return accept;
+                }
+                if e.delta-y > 0 || e.delta-x > 0 {
+                    root.page = max(0, root.page - 1);
+                    return accept;
+                }
+                reject
+            }
+        }
+        strip := Rectangle {
+            x: -root.page * (root.width + root.gap);
+            width: root.pages * (root.width + root.gap);
+            animate x { duration: 260ms; easing: ease-out; }
+            for slot in root.slots: Rectangle {
+                x: slot.page * (root.width + root.gap) + slot.col * (root.cell-w + root.gap);
+                y: slot.row * (root.cell-h + root.gap);
+                width: slot.w * root.cell-w + (slot.w - 1) * root.gap;
+                height: slot.h * root.cell-h + (slot.h - 1) * root.gap;
+                if slot.kind == 0: TodayTile {
+                    width: parent.width;
+                    height: parent.height;
+                    today: root.today;
+                    tasks: root.tasks;
+                    hint: root.hint;
+                    grain: root.grain;
+                    add(text) => { root.task-add(text); }
+                    typed(text) => { root.task-typed(text); }
+                    toggle(id) => { root.task-toggle(id); }
+                    remove(id) => { root.task-remove(id); }
+                    wants-keys => { root.wants-keys(); }
+                    done => { root.keys-done(); }
+                }
+                if slot.kind == 1: NoteTile {
+                    width: parent.width;
+                    height: parent.height;
+                    note: root.notes[slot.index];
+                    grain: root.grain;
+                    open => { root.open-note(root.notes[slot.index].id); }
+                    menu(x, y) => { root.note-menu(root.notes[slot.index].id, parent.x + x, parent.y + y); }
+                }
+                if slot.kind == 2: EventTile {
+                    width: parent.width;
+                    height: parent.height;
+                    event: root.event;
+                    open => { root.open-event(); }
+                }
+                if slot.kind == 3: NewTile {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => { root.new-note(); }
+                }
+            }
+        }
+    }
+    if root.pages > 1: PageDots {
+        y: parent.height - 8px;
+        height: 6px;
+        width: parent.width;
+        count: root.pages;
+        page <=> root.page;
+    }
+}
+
+/// Workspace · Week · Calendar, in the island's header.
+export component ViewSwitch inherits Rectangle {
+    in-out property <int> view;
+    height: 26px;
+    width: row.preferred-width + 6px;
+    border-radius: 13px;
+    background: #1c1c1e;
+    row := HorizontalLayout {
+        x: 3px;
+        y: 3px;
+        height: 20px;
+        spacing: 2px;
+        for label[i] in ["Workspace", "Week", "Calendar"]: Rectangle {
+            width: text.preferred-width + 20px;
+            border-radius: 10px;
+            background: root.view == i ? #3a3a3c : touch.has-hover ? #ffffff10 : transparent;
+            animate background { duration: Motion.fast; }
+            accessible-role: tab;
+            accessible-label: label;
+            accessible-action-default => { root.view = i; }
+            text := Text {
+                text: label;
+                font-size: 11.5px;
+                font-weight: root.view == i ? 600 : 400;
+                color: root.view == i ? white : #ffffff99;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.view = i; }
+            }
+        }
+    }
+}

@@ -8,7 +8,9 @@ pub mod music;
 pub mod presence;
 pub mod system;
 pub mod today;
+pub mod workspace;
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -199,6 +201,55 @@ pub enum TimerAction {
     Next,
 }
 
+fn task_data(task: &today::TaskRowView) -> crate::TaskRowData {
+    crate::TaskRowData {
+        id: count(task.id as usize),
+        title: task.title.as_str().into(),
+        when: task.when.as_str().into(),
+        overdue: task.overdue,
+        done: task.done,
+        high: task.high,
+        tags: task.tags.as_str().into(),
+        from: task.from.as_str().into(),
+        note: task.note,
+    }
+}
+
+fn note_data(note: &workspace::NoteTileView) -> crate::NoteTileData {
+    let lines: Vec<crate::NoteLineData> = note
+        .lines
+        .iter()
+        .map(|line| crate::NoteLineData {
+            mark: line.mark,
+            indent: line.indent,
+            number: line.number,
+            body: slint::StyledText::from_markdown(&line.body)
+                .unwrap_or_else(|_| slint::StyledText::from_plain_text(&line.body)),
+        })
+        .collect();
+    crate::NoteTileData {
+        id: count(note.id as usize),
+        name: note.name.as_str().into(),
+        color: i32::from(note.color),
+        size: i32::from(note.size),
+        pinned: note.pinned,
+        lines: slint::ModelRc::new(VecModel::from(lines)),
+        footer: note.footer.as_str().into(),
+    }
+}
+
+/// The paper's grain: one faint dot in a 3 by 3 tile.
+fn grain() -> slint::Image {
+    let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(3, 3);
+    buf.make_mut_slice()[4] = slint::Rgba8Pixel {
+        r: 0,
+        g: 0,
+        b: 0,
+        a: 255,
+    };
+    slint::Image::from_rgba8_premultiplied(buf)
+}
+
 /// A count or id for Slint's 32-bit ints.
 fn count(n: usize) -> i32 {
     i32::try_from(n).unwrap_or(i32::MAX)
@@ -244,7 +295,9 @@ pub struct IslandUi {
     rows: Rc<VecModel<crate::RowData>>,
     files: Rc<VecModel<crate::FileRowData>>,
     tasks: Rc<VecModel<crate::TaskRowData>>,
-    events: Rc<VecModel<crate::EventRowData>>,
+    notes: Rc<VecModel<crate::NoteTileData>>,
+    shown_notes: RefCell<Vec<workspace::NoteTileView>>,
+    slots: Rc<VecModel<crate::TileSlotData>>,
 }
 
 impl IslandUi {
@@ -260,8 +313,11 @@ impl IslandUi {
         window.set_files(files.clone().into());
         let tasks = Rc::new(VecModel::default());
         window.set_tasks(tasks.clone().into());
-        let events = Rc::new(VecModel::default());
-        window.set_events(events.clone().into());
+        let notes = Rc::new(VecModel::default());
+        window.set_ws_notes(notes.clone().into());
+        let slots = Rc::new(VecModel::default());
+        window.set_ws_slots(slots.clone().into());
+        window.set_grain(grain());
         Ok(Self {
             window,
             mixer_apps,
@@ -269,7 +325,9 @@ impl IslandUi {
             rows,
             files,
             tasks,
-            events,
+            notes,
+            shown_notes: RefCell::default(),
+            slots,
         })
     }
 
@@ -518,42 +576,24 @@ impl IslandUi {
         }
     }
 
-    pub fn set_today(&self, view: &today::TodayView, cards: &[today::CardSlot]) {
+    /// The Workspace tab: the Today tile, the note tiles, the next event and
+    /// where each sits.
+    pub fn set_workspace(
+        &self,
+        today: &today::TodayView,
+        notes: &[workspace::NoteTileView],
+        event: Option<&today::EventTileView>,
+        placed: &[workspace::Placed],
+    ) {
         use slint::Model;
         self.window.set_today(crate::TodayData {
-            date: view.date.as_str().into(),
-            left: count(view.left),
-            done: count(view.done),
-            note_name: view.note_name.as_str().into(),
-            note_text: view.note_text.as_str().into(),
-            note_words: count(view.note_words),
-            problem: view.problem.as_str().into(),
-            calendar_note: view.calendar_note.as_str().into(),
-            calendar_empty: view.calendar_empty.as_str().into(),
+            date: today.date.as_str().into(),
+            is_today: today.is_today,
+            left: count(today.left),
+            done: count(today.done),
+            problem: today.problem.as_str().into(),
         });
-        let events: Vec<crate::EventRowData> = view
-            .events
-            .iter()
-            .map(|e| crate::EventRowData {
-                time: e.time.as_str().into(),
-                title: e.title.as_str().into(),
-                live: e.live,
-            })
-            .collect();
-        if self.events.iter().ne(events.iter().cloned()) {
-            self.events.set_vec(events);
-        }
-        let rows: Vec<crate::TaskRowData> = view
-            .tasks
-            .iter()
-            .map(|task| crate::TaskRowData {
-                id: count(task.id as usize),
-                title: task.title.as_str().into(),
-                when: task.when.as_str().into(),
-                overdue: task.overdue,
-                done: task.done,
-            })
-            .collect();
+        let rows: Vec<crate::TaskRowData> = today.tasks.iter().map(task_data).collect();
         if self.tasks.row_count() == rows.len() {
             for (index, row) in rows.into_iter().enumerate() {
                 if self.tasks.row_data(index).as_ref() != Some(&row) {
@@ -563,23 +603,65 @@ impl IslandUi {
         } else {
             self.tasks.set_vec(rows);
         }
-        let slots: Vec<crate::CardSlotData> = cards
+        // Tiles hold models, which compare by identity: compare the views.
+        let mut shown = self.shown_notes.borrow_mut();
+        if shown.len() == notes.len() {
+            for (index, note) in notes.iter().enumerate() {
+                if shown[index] != *note {
+                    self.notes.set_row_data(index, note_data(note));
+                }
+            }
+        } else {
+            self.notes
+                .set_vec(notes.iter().map(note_data).collect::<Vec<_>>());
+        }
+        *shown = notes.to_vec();
+        self.window.set_ws_event(match event {
+            Some(e) => crate::EventTileData {
+                shown: true,
+                title: e.title.as_str().into(),
+                when: e.when.as_str().into(),
+                live: e.live,
+            },
+            None => crate::EventTileData::default(),
+        });
+        let slots: Vec<crate::TileSlotData> = placed
             .iter()
-            .map(|slot| crate::CardSlotData {
-                kind: slot.kind.index(),
-                wide: slot.wide,
+            .map(|p| {
+                let (kind, index) = match p.item {
+                    workspace::Item::Today => (0, 0),
+                    workspace::Item::Note(i, _) => (1, count(i)),
+                    workspace::Item::Event => (2, 0),
+                    workspace::Item::New => (3, 0),
+                };
+                crate::TileSlotData {
+                    kind,
+                    index,
+                    page: count(p.page),
+                    col: i32::from(p.col),
+                    row: i32::from(p.row),
+                    w: i32::from(p.w),
+                    h: i32::from(p.h),
+                }
             })
             .collect();
-        let current = self.window.get_today_cards();
-        if current.row_count() != slots.len()
-            || slots
-                .iter()
-                .enumerate()
-                .any(|(i, slot)| current.row_data(i).as_ref() != Some(slot))
-        {
-            self.window
-                .set_today_cards(slint::ModelRc::new(VecModel::from(slots)));
+        if self.slots.iter().ne(slots.iter().cloned()) {
+            self.slots.set_vec(slots);
         }
+        self.window.set_ws_pages(count(workspace::pages(placed)));
+    }
+
+    /// What the add line understood, shown at its end; "" for nothing.
+    pub fn set_hint(&self, hint: &str) {
+        self.window.set_ws_hint(hint.into());
+    }
+
+    pub fn workspace_view(&self) -> i32 {
+        self.window.get_ws_view()
+    }
+
+    pub fn set_workspace_view(&self, view: i32) {
+        self.window.set_ws_view(view);
     }
 
     /// What the resting pill says about a task that came due; "" for none.
@@ -599,12 +681,29 @@ impl IslandUi {
         self.window.on_task_remove(move |id| f(id as u64));
     }
 
-    pub fn on_note_add(&self, f: impl Fn(String) + 'static) {
-        self.window.on_note_add(move |text| f(text.to_string()));
+    pub fn on_task_typed(&self, f: impl Fn(String) + 'static) {
+        self.window.on_task_typed(move |text| f(text.to_string()));
     }
 
-    pub fn on_open_notes(&self, f: impl Fn() + 'static) {
-        self.window.on_open_notes(f);
+    pub fn on_open_note(&self, f: impl Fn(u64) + 'static) {
+        self.window.on_open_note(move |id| f(id as u64));
+    }
+
+    /// A note's menu asked for at (x, y) in the grid.
+    pub fn on_note_menu(&self, f: impl Fn(u64, f32, f32) + 'static) {
+        self.window.on_note_menu(move |id, x, y| f(id as u64, x, y));
+    }
+
+    pub fn on_new_note(&self, f: impl Fn() + 'static) {
+        self.window.on_new_note(f);
+    }
+
+    pub fn on_search(&self, f: impl Fn() + 'static) {
+        self.window.on_ws_search(f);
+    }
+
+    pub fn on_more(&self, f: impl Fn() + 'static) {
+        self.window.on_ws_more(f);
     }
 
     pub fn on_wants_keys(&self, f: impl Fn() + 'static) {

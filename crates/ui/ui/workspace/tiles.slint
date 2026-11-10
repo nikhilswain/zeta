@@ -1,0 +1,315 @@
+// The Workspace's tiles: paper cards on the island's black, tinted by what
+// they hold, with a faint grain. Dark ink on every tile.
+
+import { Icon, Motion } from "../controls.slint";
+
+export global Paper {
+    out property <color> ink: #1d1d1f;
+    out property <color> faint: #1d1d1f99;
+    out property <color> green: #b9d3b0;
+    /// A note's colour by its index.
+    pure public function tint(index: int) -> color {
+        if index == 1 { return #acc9e3; }
+        if index == 2 { return #e8bfc8; }
+        if index == 3 { return #ddd2bf; }
+        if index == 4 { return #c3bde6; }
+        if index == 5 { return #ecc9a7; }
+        return #e5dc96;
+    }
+}
+
+/// One line of a note: 0 text, 1 bullet, 2 open box, 3 ticked box,
+/// 4 number, 5 quote, 6 heading, 7 small heading.
+export struct NoteLineData {
+    mark: int,
+    indent: int,
+    number: int,
+    body: styled-text,
+}
+
+export struct NoteTileData {
+    id: int,
+    name: string,
+    color: int,
+    size: int,
+    pinned: bool,
+    lines: [NoteLineData],
+    footer: string,
+}
+
+export struct EventTileData {
+    shown: bool,
+    title: string,
+    /// "in 25 min", "Now", "Tmrw 9:00 AM".
+    when: string,
+    live: bool,
+}
+
+/// 0 Today, 1 note (index into the notes), 2 next event, 3 New.
+export struct TileSlotData {
+    kind: int,
+    index: int,
+    page: int,
+    col: int,
+    row: int,
+    w: int,
+    h: int,
+}
+
+/// A paper card: colour, rounded corners and grain.
+export component PaperCard inherits Rectangle {
+    in property <color> tint;
+    in property <image> grain;
+    in property <bool> lifted;
+    border-radius: 18px;
+    background: root.tint;
+    clip: true;
+    drop-shadow-blur: root.lifted ? 14px : 0;
+    drop-shadow-color: #00000080;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.grain;
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        colorize: #000000;
+        opacity: 0.06;
+    }
+    @children
+}
+
+/// A note line as rendered: its mark, then the styled text.
+export component NoteLine inherits Rectangle {
+    in property <NoteLineData> line;
+    in property <length> size: 12px;
+    property <length> lead: root.line.indent * 12px + (root.line.mark >= 1 && root.line.mark <= 4 ? 16px : root.line.mark == 5 ? 10px : 0);
+    height: max(root.line.mark == 6 ? 20px : 17px, body.preferred-height);
+    if root.line.mark == 1: Rectangle {
+        x: root.line.indent * 12px + 4px;
+        y: 7px;
+        width: 4px;
+        height: 4px;
+        border-radius: 2px;
+        background: Paper.ink;
+    }
+    if root.line.mark == 2 || root.line.mark == 3: Rectangle {
+        x: root.line.indent * 12px + 1px;
+        y: 3px;
+        width: 11px;
+        height: 11px;
+        border-radius: 3px;
+        border-width: root.line.mark == 2 ? 1.3px : 0;
+        border-color: Paper.ink.with-alpha(0.7);
+        background: root.line.mark == 3 ? Paper.ink.with-alpha(0.75) : transparent;
+        if root.line.mark == 3: Icon {
+            text: "\u{E73E}";
+            font-size: 7px;
+            color: white;
+        }
+    }
+    if root.line.mark == 4: Text {
+        x: root.line.indent * 12px;
+        y: 0;
+        width: 14px;
+        text: root.line.number + ".";
+        font-size: root.size - 1px;
+        color: Paper.faint;
+        horizontal-alignment: right;
+    }
+    if root.line.mark == 5: Rectangle {
+        x: root.line.indent * 12px + 1px;
+        y: 1px;
+        width: 3px;
+        height: parent.height - 2px;
+        border-radius: 1.5px;
+        background: Paper.ink.with-alpha(0.3);
+    }
+    body := StyledText {
+        x: root.lead + (root.line.mark >= 1 && root.line.mark <= 4 ? 2px : 0);
+        width: parent.width - self.x;
+        text: root.line.body;
+        default-color: root.line.mark == 3 || root.line.mark == 5 ? Paper.ink.with-alpha(0.55) : Paper.ink;
+        default-font-size: root.line.mark == 6 ? root.size + 3px : root.line.mark == 7 ? root.size + 1px : root.size;
+        link-color: #1f5fbf;
+    }
+}
+
+/// A note or list on the grid: its name, its first lines and a footer.
+export component NoteTile inherits Rectangle {
+    in property <NoteTileData> note;
+    in property <image> grain;
+    callback open();
+    callback menu(length, length);
+    card := PaperCard {
+        width: parent.width;
+        height: parent.height;
+        tint: Paper.tint(root.note.color);
+        grain: root.grain;
+        lifted: touch.has-hover;
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.open(); }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                    root.menu(self.mouse-x, self.mouse-y);
+                }
+            }
+        }
+        HorizontalLayout {
+            x: 12px;
+            y: 10px;
+            width: parent.width - 24px;
+            height: 18px;
+            spacing: 4px;
+            Text {
+                text: root.note.name;
+                font-size: 13px;
+                font-weight: 650;
+                color: Paper.ink;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            if root.note.pinned: Icon {
+                width: 12px;
+                text: "\u{E718}";
+                font-size: 10px;
+                color: Paper.faint;
+            }
+        }
+        Rectangle {
+            x: 12px;
+            y: 33px;
+            width: parent.width - 24px;
+            height: parent.height - 33px - 26px;
+            clip: true;
+            VerticalLayout {
+                alignment: start;
+                spacing: 2px;
+                for line in root.note.lines: NoteLine {
+                    line: line;
+                }
+            }
+        }
+        Text {
+            x: 12px;
+            y: parent.height - 22px;
+            width: parent.width - 24px - (touch.has-hover ? 26px : 0);
+            text: root.note.footer;
+            font-size: 10.5px;
+            color: Paper.faint;
+            overflow: elide;
+        }
+        // The note's menu.
+        Rectangle {
+            visible: touch.has-hover || dots.has-hover;
+            x: parent.width - 30px;
+            y: parent.height - 28px;
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            background: dots.has-hover ? #0000001f : transparent;
+            accessible-role: button;
+            accessible-label: "More for " + root.note.name;
+            Icon {
+                text: "\u{E712}";
+                font-size: 11px;
+                color: Paper.ink;
+            }
+            dots := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.menu(parent.x + self.mouse-x, parent.y + self.mouse-y); }
+            }
+        }
+    }
+}
+
+/// The next calendar event.
+export component EventTile inherits Rectangle {
+    in property <EventTileData> event;
+    callback open();
+    border-radius: 18px;
+    background: #1c1c1e;
+    border-width: 1px;
+    border-color: #ffffff1f;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(); }
+    }
+    VerticalLayout {
+        padding: 12px;
+        spacing: 4px;
+        alignment: start;
+        Text {
+            text: root.event.live ? "Now" : "Next";
+            font-size: 10.5px;
+            color: #ffffff99;
+        }
+        Text {
+            text: root.event.title;
+            font-size: 13px;
+            font-weight: 650;
+            color: white;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+        }
+        Text {
+            text: root.event.when;
+            font-size: 11px;
+            color: #64d2ff;
+        }
+    }
+}
+
+/// Makes a new note.
+export component NewTile inherits Rectangle {
+    callback clicked;
+    border-radius: 18px;
+    border-width: 1.5px;
+    border-color: touch.has-hover ? #ffffff66 : #ffffff33;
+    background: touch.has-hover ? #ffffff0d : transparent;
+    animate background, border-color { duration: Motion.fast; }
+    accessible-role: button;
+    accessible-label: "New note";
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Icon {
+            width: 14px;
+            text: "\u{E710}";
+            font-size: 12px;
+            color: #ffffffb0;
+        }
+        Text {
+            text: "New";
+            font-size: 12px;
+            color: #ffffffb0;
+            vertical-alignment: center;
+        }
+    }
+}
+
+/// Which page of the grid is shown.
+export component PageDots inherits HorizontalLayout {
+    in property <int> count;
+    in-out property <int> page;
+    alignment: center;
+    spacing: 5px;
+    for i in root.count: Rectangle {
+        y: (parent.height - 6px) / 2;
+        width: i == root.page ? 16px : 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: i == root.page ? white : #ffffff40;
+        animate width { duration: Motion.normal; }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.page = i; }
+        }
+    }
+}

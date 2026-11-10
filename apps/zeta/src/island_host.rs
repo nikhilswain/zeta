@@ -18,6 +18,7 @@ use zeta_ui::island::goo::{self, Goo, Pose};
 use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin};
 use zeta_ui::island::music::{self, Tab, panel_height};
 use zeta_ui::island::presence::{PopupLife, Presence};
+use zeta_ui::island::workspace::{self as workspace_grid, Item as Tile, NoteTileView};
 use zeta_ui::island::{
     ChannelView, IslandUi, LinkView, LyricsState, MediaButton, MusicView, OutputView, TimerAction,
     TimerMode, TimerState, TimerView, tiles,
@@ -178,7 +179,7 @@ struct Surface {
     /// The Workspace and calendar generations and the minute the Today tab
     /// last showed.
     today_shown: Option<(u64, u64, i64)>,
-    today_cards: Vec<today::CardSlot>,
+    board_shown: Option<(bool, bool)>,
     /// A task that came due, shown on the resting pill until the island is
     /// opened or a while has passed.
     reminder: Option<(String, Instant)>,
@@ -317,7 +318,7 @@ impl Surface {
             files_shown: None,
             fetching: false,
             today_shown: None,
-            today_cards: Vec::new(),
+            board_shown: None,
             reminder: None,
             dirty: true,
         })
@@ -1055,12 +1056,15 @@ impl Inner {
     /// or tasks change, and each minute for the times shown. A task coming
     /// due chimes and takes the resting pill; true while one does.
     fn show_today(&mut self, now: Instant) -> bool {
-        let (installed, dir, choices) = {
+        let (installed, dir, (board, carry)) = {
             let runtime = self.runtime.borrow();
             (
                 runtime.settings().is_installed(Feature::Scratchpad),
                 runtime.data_root().to_path_buf(),
-                today::default_choices(!runtime.settings().workspace.calendars.is_empty()),
+                (
+                    runtime.settings().workspace.board,
+                    runtime.settings().workspace.carry_over,
+                ),
             )
         };
         let Some(top) = self.top.as_mut() else {
@@ -1104,35 +1108,43 @@ impl Inner {
         let reminding = top.reminder.is_some();
         let now = clock;
         let calendars = crate::calendar::with(|c| c.generation());
-        let (cards, _) = today::layout(&choices);
         let shown = (
             crate::workspace::generation(),
             calendars.unwrap_or(0),
             now.unix / 60,
         );
-        if top.today_shown == Some(shown) && top.today_cards == cards {
+        if top.today_shown == Some(shown) && top.board_shown == Some((board, carry)) {
             return reminding;
         }
-        let mut view = crate::workspace::with(&dir, |ws| {
-            today::view(&ws.tasks, &ws.notes, now, ws.save_failed)
+        let (view, tiles) = crate::workspace::with(&dir, |ws| {
+            let view = today::view(
+                &ws.tasks,
+                &ws.notes,
+                now.today(),
+                now,
+                carry,
+                ws.save_failed,
+            );
+            let tiles: Vec<NoteTileView> = ws
+                .notes
+                .pads
+                .iter()
+                .map(|pad| NoteTileView::new(pad, now.unix))
+                .collect();
+            (view, tiles)
         });
-        if calendars.is_some() {
+        let event = calendars.and_then(|_| {
             let (from, to) = today::calendar_window(now);
-            let (events, problem) = crate::calendar::with(|c| {
-                let problem = c
-                    .statuses()
-                    .into_iter()
-                    .find(|s| !s.loaded)
-                    .and_then(|s| s.error);
-                (c.between(from, to, now), problem)
-            })
-            .unwrap_or_default();
-            today::add_events(&mut view, &events, now, problem.as_deref());
-        } else {
-            view.calendar_empty = "Add a calendar in Settings > Scratchpad".into();
+            crate::calendar::with(|c| today::next_event(&c.between(from, to, now), now)).flatten()
+        });
+        let mut items: Vec<Tile> = Vec::new();
+        if event.is_some() {
+            items.push(Tile::Event);
         }
-        top.ui.set_today(&view, &cards);
-        top.today_cards = cards;
+        items.extend(tiles.iter().enumerate().map(|(i, t)| Tile::Note(i, t.size)));
+        let placed = workspace_grid::pack(&items, board);
+        top.ui.set_workspace(&view, &tiles, event.as_ref(), &placed);
+        top.board_shown = Some((board, carry));
         // Loading may have moved the generation.
         top.today_shown = Some((crate::workspace::generation(), shown.1, shown.2));
         reminding
@@ -1646,13 +1658,22 @@ fn hwnd_of(window: &slint::Window) -> Option<zeta_win::HWND> {
 /// field that is clicked takes the keyboard for the island.
 fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) {
     let dir = runtime.borrow().data_root().to_path_buf();
-    let at = dir.clone();
+    let (at, window) = (dir.clone(), Rc::downgrade(ui));
     ui.on_task_add(move |text| {
         crate::workspace::with(&at, |ws| {
             if ws.tasks.add(&text, crate::workspace::now()).is_some() {
                 ws.tasks_changed();
             }
         });
+        if let Some(ui) = window.upgrade() {
+            ui.set_hint("");
+        }
+    });
+    let window = Rc::downgrade(ui);
+    ui.on_task_typed(move |text| {
+        if let Some(ui) = window.upgrade() {
+            ui.set_hint(&today::hint(&text, crate::workspace::now()));
+        }
     });
     let at = dir.clone();
     ui.on_task_toggle(move |id| {
@@ -1670,24 +1691,25 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
             }
         });
     });
-    ui.on_note_add(move |line| {
-        crate::workspace::with(&dir, |ws| {
-            let now = crate::workspace::now().unix;
-            let id = match ws.notes.selected() {
-                Some(pad) => pad.id,
-                None => ws.notes.add_from(Template::Note, now).unwrap_or(0),
-            };
-            let mut text = ws.notes.get(id).map(|p| p.text.clone()).unwrap_or_default();
-            if !text.is_empty() && !text.ends_with('\n') {
-                text.push('\n');
+    let at = dir.clone();
+    ui.on_new_note(move || {
+        crate::workspace::with(&at, |ws| {
+            if ws
+                .notes
+                .add_from(Template::Note, crate::workspace::now().unix)
+                .is_some()
+            {
+                ws.notes_changed();
             }
-            text.push_str(&line);
-            ws.notes.set_text(id, &text, now);
-            ws.notes_changed();
         });
     });
     let opener = runtime.clone();
-    ui.on_open_notes(move || crate::scratchpad::open(&opener.borrow()));
+    ui.on_open_note(move |id| {
+        crate::workspace::with(&dir, |ws| {
+            ws.notes.select(id);
+        });
+        crate::scratchpad::open(&opener.borrow());
+    });
     let (window, keys) = (Rc::downgrade(ui), extras.clone());
     ui.on_wants_keys(move || {
         let Some(ui) = window.upgrade() else { return };
@@ -1710,6 +1732,80 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
             fluent::bring_forward(before);
         }
     });
+}
+
+/// Sample notes, tasks and an event for the Workspace shots, not the
+/// user's.
+fn smoke_workspace(ui: &IslandUi, board: bool) {
+    use zeta_workspace::calendar::Occurrence;
+    use zeta_workspace::clock::{DAY, Date, Now};
+    use zeta_workspace::notes::Notebook;
+    let now = Now {
+        unix: Date::new(2026, 11, 10).days() * DAY + 14 * 3600 + 20 * 60,
+        offset: 0,
+    };
+    let mut tasks = zeta_workspace::tasks::TaskList::default();
+    tasks.add("Prep slides for review at 5pm !", now);
+    tasks.add("Pay electricity bill #home", now);
+    tasks.add_on("Call mom", Some(now.today().add_days(-1)), now);
+    let done = tasks.add("Stand-up notes", now).unwrap_or(0);
+    tasks.toggle(done, now);
+    let mut book = Notebook::default();
+    let samples: [(&str, Template, &str); 5] = [
+        (
+            "Ideas",
+            Template::Note,
+            "## Landing page\nLead with the notch\n- weekly review **Fri**\n- ask Sam about the API\n> The notch is the product.",
+        ),
+        (
+            "Groceries",
+            Template::Checklist,
+            "- [ ] oat milk\n- [ ] eggs\n- [x] bread\n- [ ] coffee",
+        ),
+        (
+            "Trip to Goa",
+            Template::Checklist,
+            "- [ ] book cab\n- [ ] pack charger",
+        ),
+        (
+            "Standup notes",
+            Template::Note,
+            "yesterday: island tabs\ntoday: the bento grid",
+        ),
+        (
+            "Reading",
+            Template::Note,
+            "1. Piranesi\n2. Tomorrow, and tomorrow",
+        ),
+    ];
+    book.pads.clear();
+    for (name, template, text) in samples {
+        if let Some(id) = book.add_from(template, now.unix - 600) {
+            book.rename(id, name);
+            book.set_text(id, text, now.unix - 120);
+        }
+    }
+    book.set_pinned(book.pads[0].id, true);
+    let view = today::view(&tasks, &book, now.today(), now, true, false);
+    let tiles: Vec<NoteTileView> = book
+        .pads
+        .iter()
+        .map(|pad| NoteTileView::new(pad, now.unix))
+        .collect();
+    let at = |minutes: i64| now.unix + minutes * 60;
+    let events = [Occurrence {
+        title: "1:1 with Priya".into(),
+        location: String::new(),
+        start: at(25),
+        end: at(55),
+        all_day: false,
+    }];
+    let event = today::next_event(&events, now);
+    let mut items = vec![Tile::Event];
+    items.extend(tiles.iter().enumerate().map(|(i, t)| Tile::Note(i, t.size)));
+    let placed = workspace_grid::pack(&items, board);
+    ui.set_workspace(&view, &tiles, event.as_ref(), &placed);
+    ui.set_hint(if board { "" } else { "Tmrw 5:00 PM · #home" });
 }
 
 /// `zeta --island-smoke`: draw the island in each pose off-screen, with a
@@ -1790,9 +1886,9 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ),
         ("downloads", Pose::open(music::downloads_height(5)), false),
         ("rest-downloading", Pose::Rest { wide: true }, false),
-        ("today", workspace_pose(), false),
+        ("workspace", workspace_pose(), false),
         ("rest-reminder", Pose::Rest { wide: true }, true),
-        ("today-calendar", workspace_pose(), false),
+        ("workspace-board", workspace_pose(), false),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -1917,58 +2013,18 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         timer.clock = "18:42".into();
         timer.progress = 0.25;
     }
-    ui.set_timer((name.contains("timer") || name.starts_with("today")).then_some(&timer));
+    ui.set_timer((name.contains("timer") || name.starts_with("workspace")).then_some(&timer));
     match name {
         "links" => ui.set_tab(Tab::Links),
         "timer" | "timer-running" => ui.set_tab(Tab::Timer),
         "rest-reminder" => ui.set_reminder("Call mom"),
-        "today" | "today-calendar" => {
-            // Sample tasks and a note, not the user's, with every tab offered.
-            use zeta_workspace::clock::{DAY, Date, Now};
-            let now = Now {
-                unix: Date::new(2026, 11, 9).days() * DAY + 15 * 3600,
-                offset: 0,
-            };
-            let mut tasks = zeta_workspace::tasks::TaskList::default();
-            tasks.add("Review the island PR at 5pm", now);
-            tasks.add("Call the bank", now);
-            tasks.add("Send the invoice tomorrow", now);
-            let done = tasks.add("Stand-up notes", now).unwrap_or(0);
-            tasks.toggle(done, now);
-            let mut book = zeta_workspace::notes::Notebook::default();
-            book.set_text(
-                1,
-                "Lead the landing page with the notch.
-Weekly review on Fridays.
-Ask Sam about the API limits.",
-                now.unix,
-            );
+        "workspace" | "workspace-board" => {
             ui.set_system_on(true);
             ui.set_mixer_on(true);
             ui.set_downloads_on(true);
             ui.set_today_on(true);
             ui.set_tab(Tab::Workspace);
-            let mut view = today::view(&tasks, &book, now, false);
-            if name == "today-calendar" {
-                use zeta_workspace::calendar::Occurrence;
-                let at =
-                    |hour: i64, minute: i64| now.unix_at(now.today(), hour * 3600 + minute * 60);
-                let event = |title: &str, start: i64, minutes: i64| Occurrence {
-                    title: title.into(),
-                    location: String::new(),
-                    start,
-                    end: start + minutes * 60,
-                    all_day: false,
-                };
-                let events = [
-                    event("Design review", at(14, 45), 45),
-                    event("1:1 with Priya", at(16, 0), 30),
-                    event("Gym", at(24 + 7, 0), 60),
-                ];
-                today::add_events(&mut view, &events, now, None);
-            }
-            let calendar = name == "today-calendar";
-            ui.set_today(&view, &today::layout(&today::default_choices(calendar)).0);
+            smoke_workspace(ui, name == "workspace-board");
         }
         "mixer" | "rest-mic" => {
             ui.set_mixer_on(true);

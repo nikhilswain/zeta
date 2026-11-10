@@ -1,151 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What the island's Today tab shows, from the Workspace's notes and tasks.
+//! What the Today tile shows, and the next calendar event's tile.
 
 use zeta_workspace::calendar::Occurrence;
-use zeta_workspace::clock::{self, DAY, Now};
-use zeta_workspace::notes::{self, Notebook};
+use zeta_workspace::clock::{self, DAY, Date, Now};
+use zeta_workspace::notes::Notebook;
 use zeta_workspace::tasks::{Task, TaskList};
-
-/// Characters of the note shown on its card.
-const NOTE_SHOWN: usize = 400;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CardKind {
-    Tasks,
-    Notes,
-    Focus,
-    Calendar,
-}
-
-/// Every card, in the order offered.
-pub const ALL_CARDS: [CardKind; 4] = [
-    CardKind::Tasks,
-    CardKind::Calendar,
-    CardKind::Notes,
-    CardKind::Focus,
-];
-
-/// Columns across the island: a wide card takes two.
-pub const COLUMNS: u32 = 4;
-
-/// A card as the user arranged it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CardChoice {
-    pub kind: CardKind,
-    pub on: bool,
-    pub wide: bool,
-}
-
-/// The arrangement before the user changes it: the calendar takes the
-/// timer's place once a feed is added.
-pub fn default_choices(has_calendar: bool) -> Vec<CardChoice> {
-    ALL_CARDS
-        .iter()
-        .map(|&kind| CardChoice {
-            kind,
-            on: match kind {
-                CardKind::Calendar => has_calendar,
-                CardKind::Focus => !has_calendar,
-                _ => true,
-            },
-            wide: kind == CardKind::Tasks,
-        })
-        .collect()
-}
-
-/// Saved choices made whole: unknown kinds dropped, repeats dropped, and
-/// cards added since appended (off).
-pub fn complete(mut choices: Vec<CardChoice>) -> Vec<CardChoice> {
-    let mut seen = Vec::new();
-    choices.retain(|c| {
-        let fresh = !seen.contains(&c.kind);
-        seen.push(c.kind);
-        fresh
-    });
-    for kind in ALL_CARDS {
-        if !choices.iter().any(|c| c.kind == kind) {
-            choices.push(CardChoice {
-                kind,
-                on: false,
-                wide: false,
-            });
-        }
-    }
-    choices
-}
-
-/// The cards shown: those switched on, in order, while they fit across;
-/// and for each choice whether it was left out for lack of room.
-pub fn layout(choices: &[CardChoice]) -> (Vec<CardSlot>, Vec<bool>) {
-    let mut used = 0;
-    let mut slots = Vec::new();
-    let left_out = choices
-        .iter()
-        .map(|c| {
-            if !c.on {
-                return false;
-            }
-            let width = if c.wide { 2 } else { 1 };
-            if used + width > COLUMNS {
-                return true;
-            }
-            used += width;
-            slots.push(CardSlot {
-                kind: c.kind,
-                wide: c.wide,
-            });
-            false
-        })
-        .collect();
-    (slots, left_out)
-}
-
-impl CardKind {
-    pub fn key(self) -> &'static str {
-        match self {
-            CardKind::Tasks => "tasks",
-            CardKind::Notes => "notes",
-            CardKind::Focus => "focus",
-            CardKind::Calendar => "calendar",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<CardKind> {
-        ALL_CARDS.iter().copied().find(|k| k.key() == key)
-    }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            CardKind::Tasks => "Tasks",
-            CardKind::Notes => "Notes",
-            CardKind::Focus => "Focus timer",
-            CardKind::Calendar => "Calendar",
-        }
-    }
-
-    pub fn index(self) -> i32 {
-        match self {
-            CardKind::Tasks => 0,
-            CardKind::Notes => 1,
-            CardKind::Focus => 2,
-            CardKind::Calendar => 3,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CardSlot {
-    pub kind: CardKind,
-    pub wide: bool,
-}
-
-/// Events shown on the calendar card at most.
-const EVENTS_SHOWN: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventRowView {
     pub time: String,
     pub title: String,
+    pub live: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventTileView {
+    pub title: String,
+    pub when: String,
     pub live: bool,
 }
 
@@ -156,64 +27,67 @@ pub struct TaskRowView {
     pub when: String,
     pub overdue: bool,
     pub done: bool,
+    pub high: bool,
+    pub tags: String,
+    pub from: String,
+    /// The colour of the note it mirrors, -1 for none.
+    pub note: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TodayView {
     pub date: String,
+    pub is_today: bool,
     pub left: usize,
     pub done: usize,
-    pub note_name: String,
-    pub note_text: String,
-    pub note_words: usize,
     pub problem: String,
     pub tasks: Vec<TaskRowView>,
-    pub calendar_note: String,
-    pub calendar_empty: String,
-    pub events: Vec<EventRowView>,
 }
 
-/// The window the calendar card covers: from now to the end of tomorrow.
+/// The window the next-event tile looks in: from now to the end of tomorrow.
 pub fn calendar_window(now: Now) -> (i64, i64) {
     (now.unix, now.unix_at(now.today().add_days(2), 0))
 }
 
-/// Fill the calendar card from the occurrences in [`calendar_window`];
-/// `problem` is why a feed failed.
-pub fn add_events(
-    view: &mut TodayView,
-    occurrences: &[Occurrence],
-    now: Now,
-    problem: Option<&str>,
-) {
-    let today = now.today();
-    let today_count = occurrences
+/// The event on now, or the next one to start.
+pub fn next_event(occurrences: &[Occurrence], now: Now) -> Option<EventTileView> {
+    let o = occurrences
         .iter()
-        .filter(|o| now.split(o.start).0 <= today)
-        .count();
-    view.events = occurrences
+        .filter(|o| !o.all_day && o.end > now.unix)
+        .min_by_key(|o| o.start)?;
+    let live = o.start <= now.unix;
+    let (day, seconds) = now.split(o.start);
+    let when = if live {
+        format!("until {}", clock::clock_text(now.split(o.end).1))
+    } else if o.start - now.unix <= 3600 {
+        format!("in {} min", ((o.start - now.unix) / 60).max(1))
+    } else if day == now.today() {
+        format!("at {}", clock::clock_text(seconds))
+    } else {
+        format!("Tmrw {}", clock::clock_text(seconds))
+    };
+    Some(EventTileView {
+        title: o.title.clone(),
+        when,
+        live,
+    })
+}
+
+/// Rows for a list of events.
+pub fn event_rows(occurrences: &[Occurrence], now: Now) -> Vec<EventRowView> {
+    occurrences
         .iter()
-        .take(EVENTS_SHOWN)
         .map(|o| EventRowView {
             time: event_time(o, now),
             title: o.title.clone(),
             live: o.start <= now.unix && now.unix < o.end,
         })
-        .collect();
-    view.calendar_note = match problem {
-        Some(_) => "Offline".into(),
-        None if today_count == 0 => String::new(),
-        None => format!("{today_count} today"),
-    };
-    view.calendar_empty = match problem {
-        Some(problem) => problem.to_string(),
-        None => "Nothing else today or tomorrow".into(),
-    };
+        .collect()
 }
 
 /// "9:00 – 9:30 AM"-style times, shortened: "9:00 AM", "All day",
 /// "Tmrw 9:00 AM".
-fn event_time(o: &Occurrence, now: Now) -> String {
+pub fn event_time(o: &Occurrence, now: Now) -> String {
     let today = now.today();
     let (day, seconds) = now.split(o.start);
     let tomorrow = day > today;
@@ -245,51 +119,97 @@ fn event_time(o: &Occurrence, now: Now) -> String {
     }
 }
 
-/// Today's tasks still to do, then the ones done today; the selected note.
-pub fn view(tasks: &TaskList, book: &Notebook, now: Now, save_failed: bool) -> TodayView {
-    let today = now.today();
-    let to_do = tasks.to_do(today, now, true);
-    let done = tasks.done_on(today, now);
+/// `day`'s tasks still to do (on today with the leftovers when they carry
+/// over), then the ones done that day.
+pub fn view(
+    tasks: &TaskList,
+    book: &Notebook,
+    day: Date,
+    now: Now,
+    carry: bool,
+    save_failed: bool,
+) -> TodayView {
+    let to_do = tasks.to_do(day, now, carry);
+    let done = tasks.done_on(day, now);
     let rows = to_do
         .iter()
-        .map(|task| row(task, now, false))
-        .chain(done.iter().map(|task| row(task, now, true)))
+        .map(|task| row(task, book, day, now, false))
+        .chain(done.iter().map(|task| row(task, book, day, now, true)))
         .collect();
-    let pad = book.selected();
     TodayView {
-        date: clock::date_text(today),
+        date: clock::date_text(day),
+        is_today: day == now.today(),
         left: to_do.len(),
         done: done.len(),
-        note_name: pad.map(|p| p.name.clone()).unwrap_or_default(),
-        note_text: pad
-            .map(|p| p.text.chars().take(NOTE_SHOWN).collect())
-            .unwrap_or_default(),
-        note_words: pad.map_or(0, |p| notes::words(&p.text)),
         problem: if save_failed {
             "Could not save".into()
         } else {
             String::new()
         },
         tasks: rows,
-        ..TodayView::default()
     }
 }
 
-fn row(task: &Task, now: Now, done: bool) -> TaskRowView {
+fn row(task: &Task, book: &Notebook, day: Date, now: Now, done: bool) -> TaskRowView {
     let (when, overdue) = match task.due {
-        Some(due) if !done => when(due.unix, due.timed, now),
+        Some(due) if !done && due.timed => when(due.unix, true, now),
+        Some(due) if !done => {
+            let (_, overdue) = when(due.unix, false, now);
+            (String::new(), overdue)
+        }
         _ => (String::new(), false),
+    };
+    let from = match task.due.map(|d| now.split(d.unix).0) {
+        Some(date) if !done && date < day => {
+            if date.add_days(1) == day {
+                "from yesterday".into()
+            } else {
+                format!("from {}", clock::WEEKDAYS[date.weekday() as usize])
+            }
+        }
+        _ => String::new(),
     };
     TaskRowView {
         id: task.id,
         title: task.title.clone(),
-        when,
+        // A leftover says where it came from instead of its date.
+        when: if from.is_empty() { when } else { String::new() },
         overdue,
         done,
+        high: task.high,
+        tags: task
+            .tags
+            .iter()
+            .map(|t| format!("#{t}"))
+            .collect::<Vec<_>>()
+            .join(" "),
+        from,
+        note: task
+            .line
+            .and_then(|link| book.get(link.pad))
+            .map_or(-1, |pad| i32::from(pad.color)),
     }
 }
 
+/// What the add line understood from `text`: "Tmrw 5:00 PM · #home · ⚑".
+pub fn hint(text: &str, now: Now) -> String {
+    if text.trim().is_empty() {
+        return String::new();
+    }
+    let parsed = zeta_workspace::when::parse_task(text, now);
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(due) = parsed.due {
+        parts.push(when(due.unix, due.timed, now).0);
+    }
+    parts.extend(parsed.tags.iter().map(|t| format!("#{t}")));
+    if parsed.high {
+        parts.push("⚑".into());
+    }
+    parts.join(" · ")
+}
+
 /// "5:00 PM" today, "Yesterday", "Tue", "3 Dec"; and whether it is late.
+/// A task with no time is late only once its day has passed.
 pub fn when(unix: i64, timed: bool, now: Now) -> (String, bool) {
     let today = now.today();
     let (date, seconds) = now.split(unix);
@@ -319,6 +239,16 @@ mod tests {
         }
     }
 
+    fn event(title: &str, start: i64, end: i64, all_day: bool) -> Occurrence {
+        Occurrence {
+            title: title.into(),
+            location: String::new(),
+            start,
+            end,
+            all_day,
+        }
+    }
+
     #[test]
     fn due_times_read_naturally() {
         let now = now();
@@ -333,70 +263,58 @@ mod tests {
     }
 
     #[test]
-    fn cards_fill_four_columns_in_order() {
-        let choices = default_choices(false);
-        let (slots, out) = layout(&choices);
-        let kinds: Vec<CardKind> = slots.iter().map(|s| s.kind).collect();
-        assert_eq!(kinds, [CardKind::Tasks, CardKind::Notes, CardKind::Focus]);
-        assert!(out.iter().all(|o| !o));
-        let (slots, _) = layout(&default_choices(true));
-        assert_eq!(slots[1].kind, CardKind::Calendar);
-
-        let mut all_on = default_choices(true);
-        all_on.iter_mut().for_each(|c| c.on = true);
-        let (slots, out) = layout(&all_on);
-        assert_eq!(slots.len(), 3, "a wide card and two more fill it");
-        assert_eq!(out, [false, false, false, true]);
-
-        let saved = vec![
-            CardChoice {
-                kind: CardKind::Focus,
-                on: true,
-                wide: true,
-            },
-            CardChoice {
-                kind: CardKind::Focus,
-                on: false,
-                wide: false,
-            },
-        ];
-        let whole = complete(saved);
-        assert_eq!(whole.len(), 4);
-        assert_eq!(whole[0].kind, CardKind::Focus);
-        assert!(whole[1..].iter().all(|c| !c.on));
-        assert_eq!(CardKind::from_key("calendar"), Some(CardKind::Calendar));
+    fn event_rows_read_like_a_calendar() {
+        let now = now();
+        let today = now.unix_at(now.today(), 0);
+        let rows = event_rows(
+            &[
+                event("Trip", today, today + DAY, true),
+                event("Stand-up", now.unix - 600, now.unix + 300, false),
+                event("Review", today + 15 * 3600, today + 15 * 3600 + 1800, false),
+                event("Gym", today + DAY + 7 * 3600, today + DAY + 8 * 3600, false),
+            ],
+            now,
+        );
+        assert_eq!(rows[0].time, "All day");
+        assert!(rows[1].live);
+        assert_eq!(rows[1].time, "Now – 10:05 AM");
+        assert_eq!(rows[2].time, "3:00 – 3:30 PM");
+        assert_eq!(rows[3].time, "Tmrw 7:00 AM");
     }
 
     #[test]
-    fn the_calendar_card_shows_what_is_on_and_next() {
+    fn the_next_event_is_on_or_coming() {
         let now = now();
-        let event = |title: &str, start: i64, end: i64, all_day: bool| Occurrence {
-            title: title.into(),
-            location: String::new(),
-            start,
-            end,
-            all_day,
-        };
         let today = now.unix_at(now.today(), 0);
-        let occurrences = [
-            event("Trip", today, today + DAY, true),
-            event("Stand-up", now.unix - 600, now.unix + 300, false),
-            event("Review", today + 15 * 3600, today + 15 * 3600 + 1800, false),
-            event("Gym", today + DAY + 7 * 3600, today + DAY + 8 * 3600, false),
-        ];
-        let mut view = TodayView::default();
-        add_events(&mut view, &occurrences, now, None);
-        assert_eq!(view.calendar_note, "3 today");
-        assert_eq!(view.events[0].time, "All day");
-        assert!(view.events[1].live);
-        assert_eq!(view.events[1].time, "Now – 10:05 AM");
-        assert_eq!(view.events[2].time, "3:00 – 3:30 PM");
-        assert_eq!(view.events[3].time, "Tmrw 7:00 AM");
-        add_events(&mut view, &[], now, Some("timed out"));
+        assert_eq!(next_event(&[], now), None);
+        let soon = event("1:1", now.unix + 25 * 60, now.unix + 3600, false);
+        let later = event("Review", today + 15 * 3600, today + 16 * 3600, false);
+        let all_day = event("Trip", today, today + DAY, true);
+        let next = next_event(&[later.clone(), all_day, soon], now).unwrap();
         assert_eq!(
-            (view.calendar_note.as_str(), view.calendar_empty.as_str()),
-            ("Offline", "timed out")
+            (next.title.as_str(), next.when.as_str()),
+            ("1:1", "in 25 min")
         );
+        assert_eq!(
+            next_event(std::slice::from_ref(&later), now).unwrap().when,
+            "at 3:00 PM"
+        );
+        let on = event("Stand-up", now.unix - 60, now.unix + 900, false);
+        let next = next_event(&[on, later], now).unwrap();
+        assert!(next.live);
+        assert_eq!(next.when, "until 10:15 AM");
+    }
+
+    #[test]
+    fn the_hint_says_what_was_understood() {
+        let now = now();
+        assert_eq!(
+            hint("call mom tom 5pm #home !", now),
+            "Tmrw 5:00 PM · #home · ⚑"
+        );
+        assert_eq!(hint("pay rent fri", now), "Fri");
+        assert_eq!(hint("just words", now), "");
+        assert_eq!(hint("", now), "");
     }
 
     #[test]
@@ -404,16 +322,22 @@ mod tests {
         let now = now();
         let mut tasks = TaskList::default();
         let first = tasks.add("Ship the island at 5pm", now).unwrap();
-        tasks.add("Water plants", now);
+        tasks.add("Water plants #home !", now);
+        tasks.add_on("Old one", Some(now.today().add_days(-1)), now);
         tasks.toggle(first, now);
-        let mut book = Notebook::default();
-        book.set_text(1, "one two three", now.unix);
-        let view = view(&tasks, &book, now, false);
-        assert_eq!((view.left, view.done), (1, 1));
-        assert_eq!(view.tasks[0].title, "Water plants");
-        assert!(view.tasks[1].done);
-        assert_eq!(view.tasks[1].when, "", "done tasks drop their time");
-        assert_eq!(view.note_words, 3);
+        let book = Notebook::default();
+        let view = view(&tasks, &book, now.today(), now, true, false);
+        assert_eq!((view.left, view.done), (2, 1));
+        assert_eq!(view.tasks[0].title, "Old one");
+        assert_eq!(view.tasks[0].from, "from yesterday");
+        assert_eq!(view.tasks[0].when, "");
+        assert_eq!(view.tasks[1].tags, "#home");
+        assert!(view.tasks[1].high);
+        assert!(view.tasks[2].done);
+        assert_eq!(view.tasks[2].when, "", "done tasks drop their time");
         assert_eq!(view.date, "Mon 9 Nov");
+        assert!(view.is_today);
+        let tomorrow = super::view(&tasks, &book, now.today().add_days(1), now, true, false);
+        assert!(!tomorrow.is_today && tomorrow.tasks.is_empty());
     }
 }
