@@ -16,6 +16,7 @@ use zeta_ui::flyout::Rect;
 use zeta_ui::island::Repeat as RepeatView;
 use zeta_ui::island::calendar as cal;
 use zeta_ui::island::editor::{self, EditorView};
+use zeta_ui::island::glance;
 use zeta_ui::island::goo::{self, Goo, Pose};
 use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin};
 use zeta_ui::island::music::{self, Tab, panel_height};
@@ -80,6 +81,12 @@ const LYRICS_SETTLE: Duration = Duration::from_millis(400);
 const LYRICS_KEPT: usize = 16;
 /// How long a task that came due holds the resting pill.
 const REMINDER_SHOWN: Duration = Duration::from_secs(60);
+/// The morning glance stays this long on the resting pill.
+const GLANCE_SHOWN: Duration = Duration::from_secs(5);
+/// Pill glyphs: a bell, a forward arrow, a sun.
+const BELL: &str = "\u{EA8F}";
+const MOVE_ON: &str = "\u{E72A}";
+const SUN: &str = "\u{E706}";
 /// How long the island may wait for the keyboard after asking for it.
 const TYPING_GRACE: Duration = Duration::from_millis(400);
 
@@ -121,6 +128,16 @@ struct Extras {
     cal: RefCell<CalState>,
     /// Close the island on the next beat (capture saved or cancelled).
     close_island: Cell<bool>,
+    /// Open the island on the Workspace on the next beat.
+    open_island: Cell<bool>,
+    /// What the resting pill's message is: 0 a task due, 1 the evening
+    /// prompt, 2 the morning glance.
+    pill: Cell<u8>,
+    /// Drop the pill's message on the next beat.
+    clear_pill: Cell<bool>,
+    /// The days the evening prompt and the morning glance last showed.
+    evening_day: Cell<Option<Date>>,
+    glance_day: Cell<Option<Date>>,
     /// The search hits on show, in row order.
     hits: RefCell<Vec<zeta_workspace::search::Hit>>,
 }
@@ -180,6 +197,8 @@ struct Inner {
     extras: Rc<Extras>,
     /// Pictures fetched for drops, waiting to go on the shelf.
     fetched: Fetched,
+    /// Page titles fetched for links dropped into the Drops note.
+    titles: Titles,
     /// Bumped whenever the links change, so each window catches up.
     links_gen: u64,
     /// What is playing, when it was sampled, its cover, and the watcher's
@@ -333,6 +352,7 @@ impl IslandHost {
             music_gen: 1,
             sought: None,
             fetched: Fetched::default(),
+            titles: Titles::default(),
             lyrics: None,
             lyrics_seen: None,
             lyrics_asked: None,
@@ -1043,6 +1063,11 @@ impl Inner {
                 if self.extras.close_island.take() {
                     top.presence.close_now();
                 }
+                if self.extras.open_island.take() {
+                    top.ui.set_tab(Tab::Workspace);
+                    top.ui.set_workspace_view(0);
+                    top.presence.open_now(t_ms);
+                }
                 let pose = top
                     .presence
                     .update(t_ms, inside, top.file_over.get(), wide, size);
@@ -1188,15 +1213,14 @@ impl Inner {
     /// or tasks change, and each minute for the times shown. A task coming
     /// due chimes and takes the resting pill; true while one does.
     fn show_today(&mut self, now: Instant) -> bool {
-        let (installed, dir, (board, carry)) = {
+        let (installed, dir, (board, carry), (evening_on, glance_on)) = {
             let runtime = self.runtime.borrow();
+            let ws = &runtime.settings().workspace;
             (
                 runtime.settings().is_installed(Feature::Scratchpad),
                 runtime.data_root().to_path_buf(),
-                (
-                    runtime.settings().workspace.board,
-                    runtime.settings().workspace.carry_over,
-                ),
+                (ws.board, ws.carry_over),
+                (ws.carry_over && ws.evening_prompt, ws.morning_glance),
             )
         };
         let Some(top) = self.top.as_mut() else {
@@ -1225,17 +1249,57 @@ impl Inner {
             } else {
                 task.title.clone()
             };
+            top.ui.set_reminder_icon(BELL);
             top.ui.set_reminder(&text);
             top.reminder = Some((text, now));
+            self.extras.pill.set(0);
             if !top.presence.is_open() {
                 top.ui.set_tab(Tab::Workspace);
             }
         }
+        if top.reminder.is_none() && !top.presence.is_open() {
+            let today = clock.today();
+            let mut said = None;
+            if evening_on && glance::should_prompt(self.extras.evening_day.get(), clock, usize::MAX)
+            {
+                let left =
+                    crate::workspace::with(&dir, |ws| glance::left_today(&ws.tasks, clock).count());
+                if glance::should_prompt(None, clock, left) {
+                    self.extras.evening_day.set(Some(today));
+                    said = Some((format!("Move {left} to tomorrow?"), MOVE_ON, 1));
+                }
+            }
+            if said.is_none()
+                && glance_on
+                && let Some(idle) = zeta_win::idle_ms()
+                && glance::should_glance(self.extras.glance_day.get(), clock, idle)
+            {
+                self.extras.glance_day.set(Some(today));
+                let events = occurrences(clock, today, today.add_days(1));
+                let text = crate::workspace::with(&dir, |ws| {
+                    glance::glance_text(&ws.tasks, &events, clock)
+                });
+                said = text.map(|text| (text, SUN, 2));
+            }
+            if let Some((text, glyph, kind)) = said {
+                top.ui.set_reminder_icon(glyph);
+                top.ui.set_reminder(&text);
+                top.reminder = Some((text, now));
+                self.extras.pill.set(kind);
+            }
+        }
+        let shown_for = if self.extras.pill.get() == 2 {
+            GLANCE_SHOWN
+        } else {
+            REMINDER_SHOWN
+        };
+        let cleared = self.extras.clear_pill.take();
         if let Some((_, since)) = &top.reminder
-            && (top.presence.is_open() || now.duration_since(*since) >= REMINDER_SHOWN)
+            && (cleared || top.presence.is_open() || now.duration_since(*since) >= shown_for)
         {
             top.reminder = None;
             top.ui.set_reminder("");
+            self.extras.pill.set(0);
         }
         let reminding = top.reminder.is_some();
         let expired = self
@@ -1625,6 +1689,22 @@ impl Inner {
     /// them opens to show them.
     fn take_drops(&mut self, t_ms: u64) {
         let now = unix_now();
+        let (drops_on, root) = {
+            let runtime = self.runtime.borrow();
+            (
+                runtime.settings().is_installed(Feature::Scratchpad)
+                    && runtime.settings().workspace.drops,
+                runtime.data_root().to_path_buf(),
+            )
+        };
+        let titled: Vec<(String, String)> = self
+            .titles
+            .lock()
+            .map(|mut ready| ready.drain(..).collect())
+            .unwrap_or_default();
+        if !titled.is_empty() {
+            give_titles(&root, &titled);
+        }
         let ready: Vec<(String, Vec<u8>)> = self
             .fetched
             .lock()
@@ -1645,6 +1725,13 @@ impl Inner {
             .flatten()
         {
             let drops: Vec<Dropped> = surface.dropped.borrow_mut().drain(..).collect();
+            let (to_note, drops): (Vec<Dropped>, Vec<Dropped>) = drops
+                .into_iter()
+                .partition(|d| drops_on && matches!(d, Dropped::Text(_) | Dropped::Link(_)));
+            if !to_note.is_empty() {
+                drop_to_note(&root, to_note, &self.titles);
+                surface.presence.open_now(t_ms);
+            }
             if drops.is_empty() {
                 continue;
             }
@@ -1664,6 +1751,88 @@ impl Inner {
 /// Where the shelf keeps what it made files of itself.
 fn kept_dir(runtime: &Runtime) -> PathBuf {
     runtime.data_root().join("shelf-drops")
+}
+
+/// Page titles for dropped links: (address, title).
+type Titles = std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>;
+const TITLE_MAX: u32 = 2 << 20;
+const TITLE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Text and links dropped on the island go to the Drops note, one line
+/// each; a lone https address has its page title looked up.
+fn drop_to_note(dir: &std::path::Path, drops: Vec<Dropped>, titles: &Titles) {
+    use zeta_workspace::drops;
+    let now = crate::workspace::now().unix;
+    crate::workspace::with(dir, |ws| {
+        let id = ws.notes.drops_pad(now);
+        let mut text = ws.notes.get(id).map(|p| p.text.clone()).unwrap_or_default();
+        for dropped in drops {
+            let (Dropped::Text(raw) | Dropped::Link(raw)) = dropped else {
+                continue;
+            };
+            let raw = raw.trim();
+            if raw.is_empty() {
+                continue;
+            }
+            text = drops::append(&text, &drops::line(raw));
+            if raw.starts_with("https://") && !raw.contains(char::is_whitespace) {
+                fetch_title(raw.to_string(), titles.clone());
+            }
+        }
+        if ws.notes.set_text(id, &text, now) {
+            ws.notes_changed();
+        }
+    });
+}
+
+/// Put fetched titles on their links' lines in the Drops note.
+fn give_titles(dir: &std::path::Path, titled: &[(String, String)]) {
+    use zeta_workspace::drops;
+    let now = crate::workspace::now().unix;
+    crate::workspace::with(dir, |ws| {
+        let Some(pad) = ws.notes.pads.iter().find(|p| p.drops) else {
+            return;
+        };
+        let (id, mut text) = (pad.id, pad.text.clone());
+        let mut changed = false;
+        for (url, title) in titled {
+            if let Some(next) = drops::titled(&text, url, title) {
+                text = next;
+                changed = true;
+            }
+        }
+        if changed && ws.notes.set_text(id, &text, now) {
+            ws.notes_changed();
+        }
+    });
+}
+
+/// Look a page's title up on a worker; only the host is ever logged.
+fn fetch_title(url: String, titles: Titles) {
+    let work = move || {
+        zeta_win::web::init_thread();
+        match zeta_win::web::get_bytes(&url, TITLE_MAX, TITLE_TIMEOUT) {
+            Ok(Some(bytes)) => {
+                let html = String::from_utf8_lossy(&bytes);
+                if let Some(title) = zeta_workspace::drops::page_title(&html)
+                    && let Ok(mut ready) = titles.lock()
+                {
+                    ready.push((url, title));
+                }
+            }
+            Ok(None) => {}
+            Err(err) => elog!(
+                "drops: title for {} failed: {err}",
+                crate::calendar::host(&url)
+            ),
+        }
+    };
+    if let Err(err) = std::thread::Builder::new()
+        .name("zeta-title".into())
+        .spawn(work)
+    {
+        elog!("drops: cannot look the title up: {err}");
+    }
 }
 
 /// Files made from fetched pictures, for the next beat to put on the shelf.
@@ -1894,6 +2063,25 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
             search_open(&ui, &open_at, &open_keep, i);
         },
     );
+    let (at, keep) = (dir.clone(), extras.clone());
+    ui.on_pill(move || match keep.pill.get() {
+        1 => {
+            let now = crate::workspace::now();
+            let tomorrow = now.today().add_days(1);
+            crate::workspace::with(&at, |ws| {
+                let left: Vec<u64> = glance::left_today(&ws.tasks, now).map(|t| t.id).collect();
+                let mut moved = false;
+                for id in left {
+                    moved |= ws.tasks.set_day(id, Some(tomorrow), now);
+                }
+                if moved {
+                    ws.tasks_changed();
+                }
+            });
+            keep.clear_pill.set(true);
+        }
+        _ => keep.open_island.set(true),
+    });
     let (at, keep, gone) = (dir.clone(), extras.clone(), extras.clone());
     ui.on_capture(
         move |text| {
@@ -2867,6 +3055,8 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ("rest-downloading", Pose::Rest { wide: true }, false),
         ("workspace", workspace_pose(), false),
         ("rest-reminder", Pose::Rest { wide: true }, true),
+        ("rest-evening", Pose::Rest { wide: true }, true),
+        ("rest-glance", Pose::Rest { wide: true }, true),
         ("workspace-board", workspace_pose(), false),
         ("workspace-note-menu", workspace_pose(), false),
         ("workspace-more", workspace_pose(), false),
@@ -3009,7 +3199,18 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
     match name {
         "links" => ui.set_tab(Tab::Links),
         "timer" | "timer-running" => ui.set_tab(Tab::Timer),
-        "rest-reminder" => ui.set_reminder("Call mom"),
+        "rest-reminder" => {
+            ui.set_reminder_icon(BELL);
+            ui.set_reminder("Call mom");
+        }
+        "rest-evening" => {
+            ui.set_reminder_icon(MOVE_ON);
+            ui.set_reminder("Move 2 to tomorrow?");
+        }
+        "rest-glance" => {
+            ui.set_reminder_icon(SUN);
+            ui.set_reminder("3 tasks · 1st 9:30 AM");
+        }
         "note-open" | "note-markdown" => {
             ui.set_today_on(true);
             ui.set_tab(Tab::Workspace);

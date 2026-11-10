@@ -1250,6 +1250,9 @@ export component Island inherits Window {
     callback search-open(int);
     /// A task that just came due: the resting pill shows it.
     in property <string> reminder;
+    in property <string> reminder-icon: "\u{EA8F}";
+    /// The resting pill's message was clicked.
+    callback pill-clicked();
     /// A field was clicked: the island must take the keyboard.
     callback wants-keys();
     /// Escape in a field: give the keyboard back.
@@ -1486,7 +1489,7 @@ export component Island inherits Window {
             spacing: 6px;
             alignment: center;
             Icon {
-                text: "\u{EA8F}";
+                text: root.reminder-icon;
                 font-size: 12px;
                 color: #30d158;
                 vertical-alignment: center;
@@ -1499,6 +1502,10 @@ export component Island inherits Window {
                 vertical-alignment: center;
                 overflow: elide;
             }
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.pill-clicked(); }
         }
     }
 

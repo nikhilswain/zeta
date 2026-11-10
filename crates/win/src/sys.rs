@@ -2,13 +2,29 @@
 //! Read-only system queries. Nothing here changes state.
 
 use windows::Win32::Foundation::RECT;
-use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::SystemInformation::{GetTickCount, GetTickCount64};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, SM_CMONITORS, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     SystemParametersInfoW,
 };
 
 use crate::{Error, Result};
+
+/// Milliseconds since the last keyboard or mouse input in this session.
+pub fn idle_ms() -> Option<u64> {
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: `info` is a live local with its size set; the call only reads.
+    if !unsafe { GetLastInputInfo(&mut info) }.as_bool() {
+        return None;
+    }
+    // SAFETY: no arguments; reads the tick count.
+    let now = unsafe { GetTickCount() };
+    Some(u64::from(now.wrapping_sub(info.dwTime)))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ScreenInfo {

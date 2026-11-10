@@ -18,14 +18,15 @@ fn hour(now: Now) -> i64 {
 }
 
 /// Open tasks due today or left from before (not the Inbox).
-pub fn left_today<'a>(tasks: &'a TaskList, now: Now) -> impl Iterator<Item = &'a Task> {
+pub fn left_today(tasks: &TaskList, now: Now) -> impl Iterator<Item = &Task> {
     let today = now.today();
     tasks.tasks.iter().filter(move |t| {
         t.done.is_none() && !t.inbox && t.due.is_some_and(|d| now.split(d.unix).0 <= today)
     })
 }
 
-/// "3 tasks · first meeting 9:30 AM", or `None` with nothing ahead.
+/// "3 tasks · 1st 9:30 AM" (the first meeting), or `None` with nothing
+/// ahead. Short enough for the resting pill.
 pub fn glance_text(tasks: &TaskList, events: &[Occurrence], now: Now) -> Option<String> {
     let count = left_today(tasks, now).count();
     let today = now.today();
@@ -44,7 +45,10 @@ pub fn glance_text(tasks: &TaskList, events: &[Occurrence], now: Now) -> Option<
         (None, None) => None,
         (Some(t), None) => Some(t),
         (None, Some(m)) => Some(capitalise(&m)),
-        (Some(t), Some(m)) => Some(format!("{t} · {m}")),
+        (Some(t), Some(_)) => Some(format!(
+            "{t} · 1st {}",
+            clock::clock_text(now.split(first.map_or(0, |o| o.start)).1)
+        )),
     }
 }
 
@@ -102,7 +106,7 @@ mod tests {
         ];
         assert_eq!(
             glance_text(&tasks, &events, now).as_deref(),
-            Some("2 tasks · first meeting 9:30 AM")
+            Some("2 tasks · 1st 9:30 AM")
         );
         let empty = TaskList::default();
         assert_eq!(

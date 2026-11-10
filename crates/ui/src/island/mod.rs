@@ -972,6 +972,15 @@ impl IslandUi {
     }
 
     /// What the resting pill says about a task that came due; "" for none.
+    /// The glyph before the pill's message (a bell by default).
+    pub fn set_reminder_icon(&self, glyph: &str) {
+        self.window.set_reminder_icon(glyph.into());
+    }
+
+    pub fn on_pill(&self, f: impl Fn() + 'static) {
+        self.window.on_pill_clicked(f);
+    }
+
     pub fn set_reminder(&self, text: &str) {
         self.window.set_reminder(text.into());
     }
