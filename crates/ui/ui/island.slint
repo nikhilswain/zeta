@@ -6,9 +6,10 @@ import { WorkspaceGrid, ViewSwitch } from "workspace/workspace.slint";
 import { NoteMenu, NewMenu, MoreMenu, TaskMenu, UndoToast, TrashRowData } from "workspace/menu.slint";
 import { NoteEditor, EditorRowData, JumpData } from "workspace/editor.slint";
 import { WeekBoard, WeekColumnData } from "workspace/week.slint";
+import { SearchPanel, SearchHitData } from "workspace/search.slint";
 import { CalendarView, CalCellData, DayRowData, MiniMonthData } from "workspace/calendar.slint";
 import { NoteTileData, NoteLineData, EventTileData, TileSlotData } from "workspace/tiles.slint";
-import { TaskRowData, TodayData, EventRowData } from "workspace/today.slint";
+import { TaskRowData, TodayData, EventRowData, AddLine } from "workspace/today.slint";
 import "../fonts/Inter.ttf";
 
 
@@ -1238,6 +1239,15 @@ export component Island inherits Window {
     callback open-settings();
     callback undo();
     callback ws-search();
+    /// Capture from anywhere: one add line over the Workspace.
+    in-out property <bool> cap-on;
+    callback cap-submit(string);
+    callback cap-cancel();
+    in-out property <bool> ws-searching;
+    in-out property <string> ws-query;
+    in property <[SearchHitData]> ws-hits;
+    callback search-changed(string);
+    callback search-open(int);
     /// A task that just came due: the resting pill shows it.
     in property <string> reminder;
     /// A field was clicked: the island must take the keyboard.
@@ -1583,7 +1593,10 @@ export component Island inherits Window {
                 icon: "\u{E721}";
                 label: "Search";
                 compact: true;
-                clicked => { root.ws-search(); }
+                clicked => {
+                    root.ws-searching = !root.ws-searching;
+                    root.ws-search();
+                }
             }
             if root.tab == 7 && root.today-on: IslandButton {
                 icon: "\u{E710}";
@@ -1809,6 +1822,68 @@ export component Island inherits Window {
                 root.ed-back();
             }
             wants-keys => { root.wants-keys(); }
+        }
+        if root.tab == 7 && root.today-on && root.ws-searching: SearchPanel {
+            x: 12px;
+            y: 46px;
+            width: parent.width - 24px;
+            height: parent.height - 46px - 12px;
+            hits: root.ws-hits;
+            query <=> root.ws-query;
+            changed(text) => { root.search-changed(text); }
+            open(i) => {
+                root.ws-searching = false;
+                root.search-open(i);
+            }
+            close => {
+                root.ws-searching = false;
+                root.keys-done();
+            }
+            wants-keys => { root.wants-keys(); }
+        }
+        if root.tab == 7 && root.today-on && root.cap-on: Rectangle {
+            x: 12px;
+            y: 46px;
+            width: parent.width - 24px;
+            height: 76px;
+            border-radius: 14px;
+            background: #1c1c1ef8;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000099;
+            TouchArea { }
+            Text {
+                x: 14px;
+                y: 9px;
+                text: "Capture";
+                font-size: 11px;
+                font-weight: 650;
+                color: #ffffff99;
+            }
+            Text {
+                x: parent.width - self.width - 14px;
+                y: 9px;
+                text: "Enter saves · Esc cancels · n  adds to your note";
+                font-size: 10.5px;
+                color: #ffffff66;
+            }
+            cap-line := AddLine {
+                x: 10px;
+                y: 32px;
+                width: parent.width - 20px;
+                height: 34px;
+                dark: true;
+                placeholder: "Add a task for today";
+                init => { self.take-focus(); }
+                submitted(text) => {
+                    root.cap-on = false;
+                    root.cap-submit(text);
+                }
+                wants-keys => { root.wants-keys(); }
+                done => {
+                    root.cap-on = false;
+                    root.cap-cancel();
+                }
+            }
         }
         // After the editor closes, a second Escape hands the keyboard back.
         ws-esc := FocusScope {

@@ -119,6 +119,10 @@ struct Extras {
     today_tab: Cell<u8>,
     /// What the Calendar shows.
     cal: RefCell<CalState>,
+    /// Close the island on the next beat (capture saved or cancelled).
+    close_island: Cell<bool>,
+    /// The search hits on show, in row order.
+    hits: RefCell<Vec<zeta_workspace::search::Hit>>,
 }
 
 /// The Calendar's place: its mode, the month shown and the picked day.
@@ -281,6 +285,32 @@ impl IslandHost {
         top.ui.set_workspace_view(0);
         top.ui.set_editor_still(true);
         open_editor(&top.ui, &dir, &extras, None);
+        top.presence.open_now(t_ms);
+        take_keys(&top.ui, &extras);
+    }
+
+    /// Capture from anywhere: open the island on one add line; the hotkey
+    /// again cancels.
+    pub fn capture(&self) {
+        let mut inner = self.inner.borrow_mut();
+        let inner = &mut *inner;
+        let t_ms = Instant::now().duration_since(inner.epoch).as_millis() as u64;
+        let extras = inner.extras.clone();
+        let Some(top) = inner.top.as_mut() else {
+            return;
+        };
+        if !top.ui.today_on() {
+            return;
+        }
+        if top.ui.capture_on() && top.ui.has_focus() {
+            top.ui.set_capture(false);
+            give_keys_back(&extras);
+            top.presence.close_now();
+            return;
+        }
+        top.ui.set_tab(Tab::Workspace);
+        top.ui.set_capture(false);
+        top.ui.set_capture(true);
         top.presence.open_now(t_ms);
         take_keys(&top.ui, &extras);
     }
@@ -1010,6 +1040,9 @@ impl Inner {
                 };
                 let wide =
                     !items.is_empty() || playing || timing || mic_muted || fetching || reminding;
+                if self.extras.close_island.take() {
+                    top.presence.close_now();
+                }
                 let pose = top
                     .presence
                     .update(t_ms, inside, top.file_over.get(), wide, size);
@@ -1847,6 +1880,32 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
         let Some(ui) = window.upgrade() else { return };
         calendar_event(&ui, &at, &keep, &settings, event);
     });
+    let (at, keep, window) = (dir.clone(), extras.clone(), Rc::downgrade(ui));
+    let (open_at, open_keep, open_window) = (dir.clone(), extras.clone(), Rc::downgrade(ui));
+    ui.on_search(
+        move |query| {
+            let Some(ui) = window.upgrade() else { return };
+            search_changed(&ui, &at, &keep, &query);
+        },
+        move |i| {
+            let Some(ui) = open_window.upgrade() else {
+                return;
+            };
+            search_open(&ui, &open_at, &open_keep, i);
+        },
+    );
+    let (at, keep, gone) = (dir.clone(), extras.clone(), extras.clone());
+    ui.on_capture(
+        move |text| {
+            crate::capture::save(&at, &text);
+            give_keys_back(&keep);
+            keep.close_island.set(true);
+        },
+        move || {
+            give_keys_back(&gone);
+            gone.close_island.set(true);
+        },
+    );
     let (to, add_at) = (dir.clone(), dir.clone());
     ui.on_week(
         move |id, column| {
@@ -1927,6 +1986,59 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
     });
     let keys = extras.clone();
     ui.on_keys_done(move || give_keys_back(&keys));
+}
+
+/// Days of events search looks through, either side of today.
+const SEARCH_BACK: i64 = 60;
+const SEARCH_AHEAD: i64 = 365;
+
+fn search_changed(ui: &IslandUi, dir: &std::path::Path, extras: &Extras, query: &str) {
+    let now = crate::workspace::now();
+    let today = now.today();
+    let events = occurrences(
+        now,
+        today.add_days(-SEARCH_BACK),
+        today.add_days(SEARCH_AHEAD),
+    );
+    let hits = crate::workspace::with(dir, |ws| {
+        zeta_workspace::search::find(query, &ws.notes, &ws.tasks, &events)
+    });
+    ui.set_search_hits(&zeta_ui::island::search_rows(&hits, now));
+    *extras.hits.borrow_mut() = hits;
+}
+
+/// A hit opened: a note in the editor, a task on its day in Today, an event
+/// on its day in the Calendar.
+fn search_open(ui: &IslandUi, dir: &std::path::Path, extras: &Extras, i: usize) {
+    use zeta_workspace::search::Kind;
+    let Some(hit) = extras.hits.borrow().get(i).cloned() else {
+        return;
+    };
+    let now = crate::workspace::now();
+    let day = hit.when.map(|at| now.split(at).0);
+    match hit.kind {
+        Kind::Note => {
+            ui.set_workspace_view(0);
+            ui.set_editor_still(false);
+            open_editor(ui, dir, extras, Some(hit.id));
+        }
+        Kind::Task => {
+            ui.set_workspace_view(0);
+            if let Some(day) = day {
+                extras.day.set(day.days() - now.today().days());
+            }
+        }
+        Kind::Event => {
+            let mut cal = extras.cal.borrow_mut();
+            if let Some(day) = day {
+                cal.picked = Some(day);
+                cal.month = Some((day.year, day.month));
+            }
+            cal.mode = 0;
+            cal.generation = cal.generation.wrapping_add(1);
+            ui.set_workspace_view(2);
+        }
+    }
 }
 
 /// Occurrences between two local days, `[from, to)`, from every feed.
@@ -2486,6 +2598,43 @@ fn smoke_workspace(ui: &IslandUi, board: bool, tab: u8) {
     ui.set_editor(None, 0, None);
     ui.show_menu(0, 0.0, 0.0, 0);
     ui.set_workspace_view(0);
+    ui.set_capture(false);
+    ui.hide_search();
+}
+
+/// Sample search hits, not the user's.
+fn smoke_search(ui: &IslandUi) {
+    use zeta_workspace::clock::{DAY, Now};
+    use zeta_workspace::notes::{Notebook, Template};
+    let now = Now {
+        unix: Date::new(2026, 11, 10).days() * DAY + 14 * 3600,
+        offset: 0,
+    };
+    let mut book = Notebook::default();
+    let trip = book.add_from(Template::Note, now.unix).unwrap_or(0);
+    book.rename(trip, "Pune trip");
+    book.set_text(
+        trip,
+        "Pack charger\nBook the train early, window seat",
+        now.unix,
+    );
+    let list = book.add_from(Template::Note, now.unix).unwrap_or(0);
+    book.rename(list, "Weekend");
+    book.set_text(list, "Train set for Ravi's birthday", now.unix);
+    let mut tasks = zeta_workspace::tasks::TaskList::default();
+    tasks.add("Book train tickets #travel", now);
+    tasks.add_on("Pay for train pass", Some(now.today().add_days(3)), now);
+    let events = [Occurrence {
+        title: "Train to Pune".into(),
+        location: "Platform 4".into(),
+        start: now.unix_at(Date::new(2026, 11, 20), 7 * 3600),
+        end: now.unix_at(Date::new(2026, 11, 20), 9 * 3600),
+        all_day: false,
+        color: 4,
+    }];
+    let hits = zeta_workspace::search::find("train", &book, &tasks, &events);
+    ui.set_search_hits(&zeta_ui::island::search_rows(&hits, now));
+    ui.show_search("train");
 }
 
 /// A sample Calendar, not the user's.
@@ -2722,6 +2871,8 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ("workspace-note-menu", workspace_pose(), false),
         ("workspace-more", workspace_pose(), false),
         ("week", workspace_pose(), false),
+        ("search", workspace_pose(), false),
+        ("capture", workspace_pose(), false),
         ("calendar-month", workspace_pose(), false),
         ("calendar-month-panel", workspace_pose(), false),
         ("calendar-day", workspace_pose(), false),
@@ -2875,6 +3026,18 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                 _ => 1,
             };
             smoke_calendar(ui, mode, name == "calendar-month-panel");
+        }
+        "search" => {
+            ui.set_today_on(true);
+            ui.set_tab(Tab::Workspace);
+            smoke_workspace(ui, false, 0);
+            smoke_search(ui);
+        }
+        "capture" => {
+            ui.set_today_on(true);
+            ui.set_tab(Tab::Workspace);
+            smoke_workspace(ui, false, 0);
+            ui.set_capture(true);
         }
         "week" => {
             ui.set_today_on(true);

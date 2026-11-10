@@ -54,6 +54,41 @@ pub const KEY_M: u32 = VK_M.0 as u32;
 pub const KEY_R: u32 = VK_R.0 as u32;
 pub const KEY_ENTER: u32 = VK_RETURN.0 as u32;
 pub const KEY_F13: u32 = VK_F13.0 as u32;
+pub const KEY_SPACE: u32 = 0x20;
+
+/// "Ctrl+Alt+Space" as (modifiers, virtual key). A letter, digit, Space or
+/// F1..F24 with at least one modifier; anything else is `None`.
+pub fn parse_chord(text: &str) -> Option<(u32, u32)> {
+    let mut modifiers = 0;
+    let mut key = None;
+    for part in text.split('+').map(str::trim) {
+        let lower = part.to_ascii_lowercase();
+        match lower.as_str() {
+            "ctrl" | "control" => modifiers |= CTRL,
+            "alt" => modifiers |= ALT,
+            "shift" => modifiers |= SHIFT,
+            "win" => modifiers |= WIN,
+            _ if key.is_some() => return None,
+            "space" => key = Some(KEY_SPACE),
+            _ => {
+                let chars: Vec<char> = part.chars().collect();
+                key = Some(match chars.as_slice() {
+                    [c] if c.is_ascii_alphanumeric() => c.to_ascii_uppercase() as u32,
+                    ['F' | 'f', rest @ ..] => {
+                        let n: u32 = rest.iter().collect::<String>().parse().ok()?;
+                        if !(1..=24).contains(&n) {
+                            return None;
+                        }
+                        0x6F + n
+                    }
+                    _ => return None,
+                });
+            }
+        }
+    }
+    (modifiers != 0).then_some(())?;
+    key.map(|k| (modifiers, k))
+}
 
 /// Registered chords; unregisters everything on drop.
 #[derive(Debug, Default)]
@@ -118,6 +153,18 @@ impl Drop for Hotkeys {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chords_parse() {
+        assert_eq!(parse_chord("Ctrl+Alt+Space"), Some((CTRL | ALT, KEY_SPACE)));
+        assert_eq!(parse_chord("shift + ctrl + k"), Some((CTRL | SHIFT, 0x4B)));
+        assert_eq!(parse_chord("Alt+F9"), Some((ALT, 0x78)));
+        assert_eq!(parse_chord("Ctrl+7"), Some((CTRL, 0x37)));
+        assert_eq!(parse_chord("Space"), None);
+        assert_eq!(parse_chord("Ctrl+"), None);
+        assert_eq!(parse_chord("Ctrl+A+B"), None);
+        assert_eq!(parse_chord("Ctrl+F30"), None);
+    }
 
     #[test]
     fn duplicate_registration_is_rejected_and_released_on_drop() {

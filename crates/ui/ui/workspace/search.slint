@@ -1,0 +1,171 @@
+// Search across notes, tasks and events, over the Workspace.
+
+import { Icon, Motion } from "../controls.slint";
+
+export struct SearchHitData {
+    /// 0 note, 1 task, 2 event.
+    kind: int,
+    title: string,
+    snippet: string,
+    when: string,
+    /// "Notes", "Tasks", "Events" on the first hit of its kind.
+    heading: string,
+}
+
+export component SearchPanel inherits Rectangle {
+    in property <[SearchHitData]> hits;
+    in-out property <string> query <=> input.text;
+    callback changed(string);
+    callback open(int);
+    callback close();
+    callback wants-keys();
+    border-radius: 14px;
+    background: #141416;
+    init => {
+        input.focus();
+        root.wants-keys();
+    }
+    TouchArea { }
+    Rectangle {
+        x: 10px;
+        y: 10px;
+        width: parent.width - 20px;
+        height: 32px;
+        border-radius: 10px;
+        background: #ffffff1a;
+        Icon {
+            x: 10px;
+            width: 14px;
+            text: "\u{E721}";
+            font-size: 11px;
+            color: #ffffffa0;
+        }
+        FocusScope {
+            x: 32px;
+            width: parent.width - 32px - 34px;
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.close();
+                    return accept;
+                }
+                if event.text == Key.Return && root.hits.length > 0 {
+                    root.open(0);
+                    return accept;
+                }
+                reject
+            }
+            input := TextInput {
+                width: parent.width;
+                height: parent.height;
+                font-size: 13px;
+                color: white;
+                selection-background-color: #ffffff40;
+                vertical-alignment: center;
+                single-line: true;
+                accessible-role: text-input;
+                accessible-label: "Search notes, tasks and events";
+                edited => { root.changed(self.text); }
+            }
+            Text {
+                visible: input.text == "";
+                width: parent.width;
+                height: parent.height;
+                text: "Search notes, tasks and events";
+                font-size: 13px;
+                color: #ffffff60;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            x: parent.width - 30px;
+            y: 4px;
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: close.has-hover ? #ffffff26 : transparent;
+            accessible-role: button;
+            accessible-label: "Close search";
+            Icon {
+                text: "\u{E711}";
+                font-size: 10px;
+                color: #ffffffcc;
+            }
+            close := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.close(); }
+            }
+        }
+    }
+    Flickable {
+        x: 10px;
+        y: 50px;
+        width: parent.width - 20px;
+        height: parent.height - 58px;
+        VerticalLayout {
+            alignment: start;
+            for hit[i] in root.hits: VerticalLayout {
+                if hit.heading != "": Text {
+                    height: 24px;
+                    text: hit.heading;
+                    font-size: 10.5px;
+                    font-weight: 650;
+                    color: #ffffff80;
+                    vertical-alignment: bottom;
+                }
+                Rectangle {
+                    height: 30px;
+                    border-radius: 8px;
+                    background: touch.has-hover ? #ffffff1a : transparent;
+                    accessible-role: button;
+                    accessible-label: hit.title;
+                    Icon {
+                        x: 8px;
+                        width: 16px;
+                        text: hit.kind == 0 ? "\u{E70B}" : hit.kind == 1 ? "\u{E73A}" : "\u{E787}";
+                        font-size: 11px;
+                        color: hit.kind == 0 ? #ffd60a : hit.kind == 1 ? #30d158 : #64d2ff;
+                    }
+                    title := Text {
+                        x: 32px;
+                        width: min(self.preferred-width, parent.width * 0.5);
+                        height: parent.height;
+                        text: hit.title;
+                        font-size: 12px;
+                        color: white;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        x: title.x + title.width + 10px;
+                        width: parent.width - self.x - when.width - 18px;
+                        height: parent.height;
+                        text: hit.snippet;
+                        font-size: 11px;
+                        color: #ffffff80;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    when := Text {
+                        x: parent.width - self.width - 8px;
+                        height: parent.height;
+                        text: hit.when;
+                        font-size: 10.5px;
+                        color: #ffffff80;
+                        vertical-alignment: center;
+                    }
+                    touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open(i); }
+                    }
+                }
+            }
+            if root.hits.length == 0 && input.text != "": Text {
+                height: 30px;
+                text: "Nothing found.";
+                font-size: 12px;
+                color: #ffffff80;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

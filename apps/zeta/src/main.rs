@@ -28,6 +28,7 @@ macro_rules! elog {
     }};
 }
 mod calendar;
+mod capture;
 mod downloads;
 mod island_host;
 mod lyrics;
@@ -424,6 +425,7 @@ const CLEAN_CLIPBOARD_HOTKEY: u32 = 15;
 const MIC_MUTE_HOTKEY: u32 = 16;
 const PASTE_PLAIN_HOTKEY: u32 = 17;
 pub(crate) const SCRATCHPAD_HOTKEY: u32 = 18;
+pub(crate) const CAPTURE_HOTKEY: u32 = 19;
 
 /// Install the hook for a few seconds and print every wheel event it sees.
 /// This is the diagnostic for "does my input reach the hook at all".
@@ -1170,7 +1172,12 @@ fn hotkey_list() -> i32 {
         SCRATCHPAD_HOTKEY,
         "Ctrl+Alt+N"
     );
-    out!("{} shortcut(s)", bindings::BINDINGS.len() + 4);
+    out!(
+        "{:<4} {:<24} capture a task or a note line",
+        CAPTURE_HOTKEY,
+        "Ctrl+Alt+Space (settable)"
+    );
+    out!("{} shortcut(s)", bindings::BINDINGS.len() + 5);
     0
 }
 
@@ -1339,6 +1346,21 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
     {
         elog!("hotkey Ctrl+Alt+N unavailable: {err}");
         unavailable.push(SCRATCHPAD_HOTKEY);
+    }
+    let workspace = &settings.workspace;
+    if settings.is_installed(Feature::Scratchpad) && workspace.capture {
+        match zeta_win::hotkeys::parse_chord(&workspace.capture_key) {
+            Some((modifiers, key)) => {
+                if let Err(err) = hotkeys.register(CAPTURE_HOTKEY, modifiers, key) {
+                    elog!("hotkey {} unavailable: {err}", workspace.capture_key);
+                    unavailable.push(CAPTURE_HOTKEY);
+                }
+            }
+            None => {
+                elog!("capture key {:?} not understood", workspace.capture_key);
+                unavailable.push(CAPTURE_HOTKEY);
+            }
+        }
     }
     unavailable
 }
@@ -1527,6 +1549,11 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                 match event {
                     TrayEvent::ShowSettings(page) => host.borrow_mut().show(page.as_deref()),
                     TrayEvent::LeftClick => host.borrow_mut().toggle_flyout(),
+                    TrayEvent::Hotkey(id) if id == CAPTURE_HOTKEY => {
+                        if let Some(island) = &island {
+                            island.capture();
+                        }
+                    }
                     TrayEvent::Hotkey(id) if id == SCRATCHPAD_HOTKEY => {
                         if let Some(island) = &island {
                             island.open_note();

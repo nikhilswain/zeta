@@ -66,6 +66,12 @@ impl Presence {
         self.left_at = Some(t_ms);
     }
 
+    /// Close now, whatever the pointer does.
+    pub fn close_now(&mut self) {
+        self.open = false;
+        self.left_at = None;
+    }
+
     pub fn is_open(&self) -> bool {
         self.open
     }

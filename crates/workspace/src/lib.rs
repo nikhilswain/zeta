@@ -8,6 +8,7 @@ pub mod clock;
 pub mod links;
 pub mod markdown;
 pub mod notes;
+pub mod search;
 pub mod store;
 pub mod tasks;
 pub mod when;

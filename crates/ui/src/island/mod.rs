@@ -243,6 +243,54 @@ fn grain() -> slint::Image {
     slint::Image::from_rgba8_premultiplied(buf)
 }
 
+/// A search hit as shown: kind 0 note, 1 task, 2 event.
+#[derive(Debug, Clone, Default)]
+pub struct SearchHitShown {
+    pub kind: i32,
+    pub title: String,
+    pub snippet: String,
+    pub when: String,
+    pub heading: String,
+}
+
+/// Search hits as rows, with a heading on the first of each kind.
+pub fn search_rows(
+    hits: &[zeta_workspace::search::Hit],
+    now: zeta_workspace::clock::Now,
+) -> Vec<SearchHitShown> {
+    use zeta_workspace::search::Kind;
+    let mut last = None;
+    hits.iter()
+        .map(|h| {
+            let heading = if last == Some(h.kind) {
+                String::new()
+            } else {
+                last = Some(h.kind);
+                match h.kind {
+                    Kind::Note => "Notes",
+                    Kind::Task => "Tasks",
+                    Kind::Event => "Events",
+                }
+                .to_string()
+            };
+            SearchHitShown {
+                kind: match h.kind {
+                    Kind::Note => 0,
+                    Kind::Task => 1,
+                    Kind::Event => 2,
+                },
+                title: h.title.clone(),
+                snippet: h.snippet.clone(),
+                when: h
+                    .when
+                    .map(|at| zeta_workspace::clock::date_text(now.split(at).0))
+                    .unwrap_or_default(),
+                heading,
+            }
+        })
+        .collect()
+}
+
 /// What the Calendar shows.
 #[derive(Debug, Clone, Default)]
 pub struct CalendarShown {
@@ -1073,8 +1121,53 @@ impl IslandUi {
             .on_open_settings(move || f(NoteChange::Settings));
     }
 
-    pub fn on_search(&self, f: impl Fn() + 'static) {
-        self.window.on_ws_search(f);
+    /// Search: the query as typed, and a hit opened by index.
+    pub fn on_search(&self, changed: impl Fn(String) + 'static, open: impl Fn(usize) + 'static) {
+        self.window
+            .on_search_changed(move |text| changed(text.to_string()));
+        self.window
+            .on_search_open(move |i| open(usize::try_from(i).unwrap_or(0)));
+    }
+
+    pub fn set_search_hits(&self, hits: &[SearchHitShown]) {
+        let rows: Vec<crate::SearchHitData> = hits
+            .iter()
+            .map(|h| crate::SearchHitData {
+                kind: h.kind,
+                title: h.title.as_str().into(),
+                snippet: h.snippet.as_str().into(),
+                when: h.when.as_str().into(),
+                heading: h.heading.as_str().into(),
+            })
+            .collect();
+        self.window
+            .set_ws_hits(slint::ModelRc::new(VecModel::from(rows)));
+    }
+
+    pub fn capture_on(&self) -> bool {
+        self.window.get_cap_on()
+    }
+
+    /// Show or hide the capture line.
+    pub fn set_capture(&self, on: bool) {
+        self.window.set_cap_on(on);
+    }
+
+    /// Capture: the text saved with Enter, or Escape.
+    pub fn on_capture(&self, saved: impl Fn(String) + 'static, cancelled: impl Fn() + 'static) {
+        self.window
+            .on_cap_submit(move |text| saved(text.to_string()));
+        self.window.on_cap_cancel(cancelled);
+    }
+
+    pub fn hide_search(&self) {
+        self.window.set_ws_searching(false);
+    }
+
+    /// Open search with a query typed in (for the smoke shots).
+    pub fn show_search(&self, query: &str) {
+        self.window.set_ws_query(query.into());
+        self.window.set_ws_searching(true);
     }
 
     /// Recently deleted notes: (id, name, "2h ago").

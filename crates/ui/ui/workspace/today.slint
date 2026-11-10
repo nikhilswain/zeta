@@ -56,6 +56,9 @@ export component AddLine inherits Rectangle {
     callback edited(string);
     callback wants-keys();
     callback done();
+    public function take-focus() {
+        input.focus();
+    }
     height: 28px;
     border-radius: 9px;
     background: root.dark
