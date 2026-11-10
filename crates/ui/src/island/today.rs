@@ -201,6 +201,7 @@ fn row(task: &Task, book: &Notebook, day: Date, now: Now, done: bool) -> TaskRow
         raw: TaskList::edit_text(task),
         note: task
             .line
+            .as_ref()
             .and_then(|link| book.get(link.pad))
             .map_or(-1, |pad| i32::from(pad.color)),
     }

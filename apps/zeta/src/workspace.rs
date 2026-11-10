@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The Workspace's notes and tasks, held once on the UI thread and shared
-//! by the scratchpad window, the island's Workspace tab and the settings
-//! page. Changes are written half a second after the last one, and at quit.
+//! by the island's Workspace tab and the settings page. Dated checkbox
+//! lines in notes are kept in step with their tasks. Changes are written
+//! half a second after the last one, and at quit.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -68,12 +69,22 @@ pub fn generation() -> u64 {
 impl State {
     pub fn notes_changed(&mut self) {
         self.notes_dirty = true;
+        self.link();
         self.changed();
     }
 
     pub fn tasks_changed(&mut self) {
         self.tasks_dirty = true;
+        self.link();
         self.changed();
+    }
+
+    /// Dated checkbox lines and their tasks follow each other.
+    fn link(&mut self) {
+        if zeta_workspace::links::sync(&mut self.notes, &mut self.tasks, now()) {
+            self.notes_dirty = true;
+            self.tasks_dirty = true;
+        }
     }
 
     fn changed(&mut self) {

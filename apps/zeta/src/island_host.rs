@@ -1921,25 +1921,34 @@ fn save_lines(
     id: u64,
     lines: &[Line],
     redraw: Option<(usize, Option<usize>)>,
-) -> bool {
+) -> Option<Vec<Line>> {
     let now = crate::workspace::now().unix;
     let shown = crate::workspace::with(dir, |ws| {
         if ws.notes.set_text(id, &markdown::join(lines), now) {
             ws.notes_changed();
         }
+        // Linking may have marked or ticked lines.
         let pad = ws.notes.get(id)?;
+        let stored = markdown::lines(&pad.text);
         let index = ws.notes.pads.iter().position(|p| p.id == id)?;
-        Some((EditorView::new(pad, lines, &ws.notes, now), index))
+        Some((EditorView::new(pad, &stored, &ws.notes, now), index, stored))
     });
-    let Some((view, index)) = shown else {
+    let Some((view, index, stored)) = shown else {
         ui.set_editor(None, 0, None);
-        return false;
+        return None;
     };
     match redraw {
         Some((row, cursor)) => ui.set_editor(Some((&view, index)), row, cursor),
-        None => ui.set_editor_meta(&view.meta, &view.name),
+        None => {
+            ui.set_editor_meta(&view.meta, &view.name);
+            for (row, line) in stored.iter().enumerate() {
+                if lines.get(row) != Some(line) {
+                    ui.set_editor_row(row, &editor::row(line));
+                }
+            }
+        }
     }
-    true
+    Some(stored)
 }
 
 fn editor_event(ui: &IslandUi, dir: &std::path::Path, extras: &Extras, event: EditorEvent) {
@@ -2008,11 +2017,8 @@ fn editor_event(ui: &IslandUi, dir: &std::path::Path, extras: &Extras, event: Ed
             (lines, Some((row, None)))
         }
     };
-    if save_lines(ui, dir, id, &lines, redraw) {
-        *extras.editing.borrow_mut() = Some((id, lines));
-    } else {
-        extras.editing.borrow_mut().take();
-    }
+    let stored = save_lines(ui, dir, id, &lines, redraw);
+    *extras.editing.borrow_mut() = stored.map(|lines| (id, lines));
 }
 
 /// The note menu changed the open note: show it again, or close it when
@@ -2026,13 +2032,14 @@ fn editor_follow(ui: &IslandUi, dir: &std::path::Path, extras: &Extras) {
         ui.set_editor(None, 0, None);
         extras.editing.borrow_mut().take();
     } else {
-        save_lines(
+        let stored = save_lines(
             ui,
             dir,
             id,
             &lines,
             Some((lines.len().saturating_sub(1), None)),
         );
+        *extras.editing.borrow_mut() = stored.map(|lines| (id, lines));
     }
 }
 

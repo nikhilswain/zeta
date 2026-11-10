@@ -229,6 +229,8 @@ impl Notebook {
         copy.meeting = None;
         copy.daily = None;
         copy.pinned = false;
+        // Its checkbox lines become tasks of their own.
+        copy.text = crate::links::strip(&copy.text);
         let new = copy.id;
         self.pads.insert(i + 1, copy);
         Some(new)
@@ -327,7 +329,9 @@ impl Notebook {
     pub fn restore(&mut self, id: u64) -> bool {
         match self.trash.iter().position(|t| t.pad.id == id) {
             Some(i) => {
-                let pad = self.trash.remove(i).pad;
+                let mut pad = self.trash.remove(i).pad;
+                // Its tasks went with it; its lines make new ones.
+                pad.text = crate::links::strip(&pad.text);
                 self.pads.push(pad);
                 true
             }

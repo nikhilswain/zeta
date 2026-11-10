@@ -177,8 +177,9 @@ pub fn toggle_mark(line: &mut Line, mark: Mark) {
 /// struck text stay, anything else that is markup is escaped, and web
 /// addresses become links.
 pub fn inline(body: &str) -> String {
+    let body = crate::links::strip(body);
     let mut out = String::with_capacity(body.len() + 8);
-    let mut rest = body;
+    let mut rest = body.as_str();
     while !rest.is_empty() {
         let at = ["https://", "http://"]
             .iter()

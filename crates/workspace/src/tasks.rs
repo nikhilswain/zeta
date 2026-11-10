@@ -10,10 +10,17 @@ use crate::when::{self, Due};
 pub const KEEP_DONE_DAYS: i64 = 30;
 
 /// A task that mirrors a checkbox line in a note.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LineLink {
     pub pad: u64,
     pub key: u64,
+    /// The line's tick when last synced, to tell which side changed.
+    #[serde(default)]
+    pub ticked: bool,
+    /// The line's text when last read, so relative dates ("tmrw") keep the
+    /// day they were written on.
+    #[serde(default)]
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

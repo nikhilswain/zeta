@@ -3,14 +3,20 @@
 //! them. The row with the cursor is edited as typed; the others render.
 
 use super::workspace::NoteLineView;
+use zeta_workspace::links;
 use zeta_workspace::markdown::{self, Line, Mark};
 use zeta_workspace::notes::{Notebook, Pad};
 
-/// The note with row `row` now reading `raw`.
+/// The note with row `row` now reading `raw`. A line that names a task
+/// keeps naming it when the typed text has lost the invisible marker.
 pub fn edit(lines: &[Line], row: usize, raw: &str) -> Vec<Line> {
     let mut out = lines.to_vec();
     if let Some(line) = out.get_mut(row) {
+        let key = links::key_of(&line.body);
         *line = markdown::parse_line(raw);
+        if let Some(key) = key.filter(|_| links::key_of(raw).is_none()) {
+            line.body.push_str(&links::marker(key));
+        }
     }
     out
 }
@@ -201,6 +207,15 @@ mod tests {
             ["1. a", "b", "3. c"],
             "a run keeps its first number"
         );
+    }
+
+    #[test]
+    fn edits_keep_a_task_marker() {
+        let marked = format!("- [ ] call mom tmrw{}", links::marker(7));
+        let note = lines(&marked);
+        let out = edit(&note, 0, "- [ ] call mom tmrw 5pm");
+        assert_eq!(links::key_of(&out[0].body), Some(7));
+        assert_eq!(links::strip(&raw(&out[0])), "- [ ] call mom tmrw 5pm");
     }
 
     #[test]
