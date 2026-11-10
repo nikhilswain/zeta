@@ -22,6 +22,7 @@ pub mod mixer;
 mod monitors;
 pub mod outputs;
 pub mod paste;
+pub mod pick;
 pub mod ports;
 pub mod screen;
 pub mod scroll;

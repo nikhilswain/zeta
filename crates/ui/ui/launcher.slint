@@ -37,7 +37,8 @@ export component Launcher inherits Window {
         search.focus();
     }
     changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
-    background: root.backdrop ? transparent : Palette.background;
+    // Solid: the blur of a frameless window often comes out fully see-through.
+    background: Palette.background;
 
     function step(by: int) {
         if root.items.length > 0 {

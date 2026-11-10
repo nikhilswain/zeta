@@ -23,7 +23,7 @@ pub struct Shot {
 }
 
 pub fn capture() -> Result<Shot> {
-    // SAFETY: plain metric reads.
+    // SAFETY: pure queries.
     let (left, top, width, height) = unsafe {
         (
             GetSystemMetrics(SM_XVIRTUALSCREEN),
@@ -32,6 +32,19 @@ pub fn capture() -> Result<Shot> {
             GetSystemMetrics(SM_CYVIRTUALSCREEN),
         )
     };
+    capture_rect(left, top, width, height, true)
+}
+
+/// The pixel at a screen point, as (r, g, b). Leaves out layered windows
+/// (CAPTUREBLT makes the pointer flicker when asked many times a second).
+pub fn pixel(x: i32, y: i32) -> Option<(u8, u8, u8)> {
+    let shot = capture_rect(x, y, 1, 1, false).ok()?;
+    let [b, g, r, _] = shot.bgra.get(..4)?.try_into().ok()?;
+    Some((r, g, b))
+}
+
+/// A rectangle of the screen; `layered` includes layered windows.
+pub fn capture_rect(left: i32, top: i32, width: i32, height: i32, layered: bool) -> Result<Shot> {
     if width <= 0 || height <= 0 {
         return Err(Error::Unavailable("screen size"));
     }
@@ -55,7 +68,11 @@ pub fn capture() -> Result<Shot> {
             screen,
             left,
             top,
-            SRCCOPY | CAPTUREBLT,
+            if layered {
+                SRCCOPY | CAPTUREBLT
+            } else {
+                SRCCOPY
+            },
         );
         SelectObject(memory, old);
         let mut info = BITMAPINFO {

@@ -1,148 +1,186 @@
-// The color picker: the frozen screen, with a magnifier under the pointer.
+// The color picker: a pill that follows the pointer with the color under
+// it, then a small card with the picked color in each format.
 
-export component Picker inherits Window {
+import { Palette } from "std-widgets.slint";
+import { Icon, Tone, Motion } from "controls.slint";
+
+/// Follows the pointer while picking. Never takes focus or clicks.
+export component PickTip inherits Window {
     no-frame: true;
     always-on-top: true;
     title: "Zeta color picker";
-    background: #000;
-    /// The screen as it was when the picker opened.
-    in property <image> shot;
-    /// The pixels around the pointer, one image pixel per screen pixel.
-    in property <image> loupe;
-    in property <string> label;
-    in property <string> format;
+    background: transparent;
+    width: 148px;
+    height: 44px;
     in property <color> swatch;
-    /// Where the picked pixel is.
-    in property <length> px;
-    in property <length> py;
-    callback hover(length, length);
-    callback pick();
-    callback nudge(int, int);
-    callback cycle();
-    callback cancel();
+    in property <string> label;
 
-    property <length> cell: 16px;
-    property <length> lens: self.cell * 11;
-    // The magnifier sits below-right of the pointer, flipping near an edge.
-    property <length> lx: root.px + 24px + root.lens > root.width ? root.px - 24px - root.lens : root.px + 24px;
-    property <length> ly: root.py + 24px + root.lens + 40px > root.height ? root.py - 24px - root.lens - 40px : root.py + 24px;
-
-    Image {
-        width: root.width;
-        height: root.height;
-        source: root.shot;
-        image-fit: fill;
-    }
-
-    TouchArea {
-        mouse-cursor: crosshair;
-        changed mouse-x => { root.hover(self.mouse-x, self.mouse-y); }
-        changed mouse-y => { root.hover(self.mouse-x, self.mouse-y); }
-        clicked => { root.pick(); }
-    }
-
-    keys := FocusScope {
-        init => { self.focus(); }
-        key-pressed(event) => {
-            if event.text == Key.Escape { root.cancel(); return accept; }
-            if event.text == Key.Return || event.text == " " { root.pick(); return accept; }
-            if event.text == Key.Tab { root.cycle(); return accept; }
-            if event.text == Key.LeftArrow { root.nudge(-1, 0); return accept; }
-            if event.text == Key.RightArrow { root.nudge(1, 0); return accept; }
-            if event.text == Key.UpArrow { root.nudge(0, -1); return accept; }
-            if event.text == Key.DownArrow { root.nudge(0, 1); return accept; }
-            reject
-        }
-    }
-
-    // The hint, top centre.
     Rectangle {
-        x: (root.width - self.width) / 2;
-        y: 16px;
-        width: hint.preferred-width + 24px;
-        height: 30px;
-        border-radius: 15px;
-        background: #1c1c1ee6;
-        hint := Text {
-            text: "Click to copy  ·  Arrows move a pixel  ·  Tab: HEX / RGB / HSL  ·  Esc to cancel";
-            color: #ffffffd9;
-            font-size: 12px;
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        border-radius: 10px;
+        background: #202020;
+        border-width: 1px;
+        border-color: #ffffff26;
+        drop-shadow-blur: 0;
+        Rectangle {
+            x: 6px;
+            y: 6px;
+            width: parent.height - 12px;
+            height: parent.height - 12px;
+            border-radius: 6px;
+            background: root.swatch;
+            border-width: 1px;
+            border-color: #ffffff40;
+        }
+        Text {
+            x: parent.height + 2px;
+            width: parent.width - parent.height - 8px;
+            height: parent.height;
+            text: root.label;
+            font-size: 15px;
+            font-weight: 600;
+            color: white;
             vertical-alignment: center;
         }
     }
+}
 
-    // The magnifier.
-    Rectangle {
-        x: root.lx;
-        y: root.ly;
-        width: root.lens + 4px;
-        height: root.lens + 4px + 40px;
-        border-radius: 12px;
-        background: #1c1c1e;
-        drop-shadow-blur: 12px;
-        drop-shadow-color: #00000080;
-        Rectangle {
-            x: 2px;
-            y: 2px;
-            width: root.lens;
-            height: root.lens;
-            border-radius: 10px;
-            clip: true;
-            Image {
-                width: parent.width;
-                height: parent.height;
-                source: root.loupe;
-                image-fit: fill;
-                image-rendering: pixelated;
-            }
-            // The picked pixel.
-            Rectangle {
-                x: root.cell * 5 - 1px;
-                y: root.cell * 5 - 1px;
-                width: root.cell + 2px;
-                height: root.cell + 2px;
-                border-width: 1px;
-                border-color: #000;
+export struct FormatRow {
+    name: string,
+    value: string,
+}
+
+/// The picked color: copy it as HEX, RGB or HSL, pick again, or go back to
+/// a recent color.
+export component PickCard inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    title: "Zeta color";
+    width: 300px;
+    height: root.recent.length > 0 ? 246px : 206px;
+    in property <bool> dark: true;
+    in property <color> swatch;
+    in property <[FormatRow]> rows;
+    in property <[color]> recent;
+    /// The row just copied, or -1.
+    in-out property <int> copied: -1;
+    callback copy(int);
+    callback again();
+    callback recall(int);
+    callback dismiss();
+
+    init => {
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+        keys.focus();
+    }
+    background: Palette.background;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            reject
+        }
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                height: 40px;
                 Rectangle {
-                    x: 1px;
-                    y: 1px;
-                    width: root.cell;
-                    height: root.cell;
+                    width: 40px;
+                    border-radius: 8px;
+                    background: root.swatch;
                     border-width: 1px;
-                    border-color: #fff;
+                    border-color: Tone.card-border;
+                }
+                Text {
+                    text: root.copied >= 0 ? "Copied " + root.rows[root.copied].name : "Color";
+                    font-size: 13px;
+                    color: Tone.secondary-text;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                again := Rectangle {
+                    width: 36px;
+                    border-radius: 6px;
+                    background: again-touch.has-hover ? Tone.subtle-hover : transparent;
+                    Icon { text: "\u{EF3C}"; }
+                    again-touch := TouchArea {
+                        clicked => { root.again(); }
+                    }
+                }
+                Rectangle {
+                    width: 36px;
+                    border-radius: 6px;
+                    background: close-touch.has-hover ? Tone.subtle-hover : transparent;
+                    Icon { text: "\u{E711}"; font-size: 12px; }
+                    close-touch := TouchArea {
+                        clicked => { root.dismiss(); }
+                    }
                 }
             }
-        }
-        HorizontalLayout {
-            x: 10px;
-            y: root.lens + 4px;
-            width: root.lens - 16px;
-            height: 40px;
-            spacing: 8px;
-            alignment: start;
-            Rectangle {
-                y: 12px;
-                width: 16px;
-                height: 16px;
-                border-radius: 4px;
-                background: root.swatch;
+
+            for row[i] in root.rows: Rectangle {
+                height: 36px;
+                border-radius: 6px;
+                background: touch.has-hover ? Tone.card-hover : Tone.card;
                 border-width: 1px;
-                border-color: #ffffff40;
+                border-color: Tone.card-border;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    Text {
+                        width: 40px;
+                        text: row.name;
+                        font-size: 11px;
+                        color: Tone.secondary-text;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: row.value;
+                        font-size: 13px;
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Icon {
+                        width: 20px;
+                        font-size: 14px;
+                        text: root.copied == i ? "\u{E73E}" : "\u{E8C8}";
+                        color: root.copied == i ? Palette.accent-background : Tone.secondary-text;
+                    }
+                }
+                accessible-role: button;
+                accessible-label: "Copy " + row.value;
+                accessible-action-default => { root.copy(i); }
+                touch := TouchArea {
+                    clicked => { root.copy(i); }
+                }
             }
-            Text {
-                text: root.label;
-                color: #fff;
-                font-size: 12px;
-                font-weight: 600;
-                vertical-alignment: center;
-                overflow: elide;
-                horizontal-stretch: 1;
-            }
-            Text {
-                text: root.format;
-                color: #ffffff80;
-                font-size: 10px;
-                vertical-alignment: center;
+
+            if root.recent.length > 0: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                height: 30px;
+                for c[i] in root.recent: Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    y: 4px;
+                    border-radius: 11px;
+                    background: c;
+                    border-width: dot.has-hover ? 2px : 1px;
+                    border-color: dot.has-hover ? Palette.foreground : Tone.card-border;
+                    dot := TouchArea {
+                        clicked => { root.recall(i); }
+                    }
+                }
             }
         }
     }

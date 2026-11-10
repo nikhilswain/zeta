@@ -1331,28 +1331,32 @@ fn pick_color(runtime: &std::rc::Rc<std::cell::RefCell<runtime::Runtime>>) {
     if !settings.is_installed(Feature::ColorPicker) {
         return;
     }
-    let format = zeta_ui::color::Format::from_index(settings.color_picker.format);
-    let runtime = runtime.clone();
-    picker::start(
-        format,
-        Box::new(move |color, format| {
-            let picked = color.map(|color| {
-                let text = color.text(format);
-                match zeta_win::clipboard::write_text(&text) {
-                    Ok(()) => out!("color picker: copied {text}"),
-                    Err(err) => elog!("color picker: cannot copy: {err}"),
-                }
-                color.hex()
-            });
-            runtime.borrow_mut().update(|s| {
+    let format = {
+        let runtime = runtime.clone();
+        move || zeta_ui::color::Format::from_index(runtime.borrow().settings().color_picker.format)
+    };
+    let (r1, r2) = (runtime.clone(), runtime.clone());
+    let picked_format = format.clone();
+    picker::start(std::rc::Rc::new(picker::Hooks {
+        picked: Box::new(move |color| {
+            copy_text(&color.text(picked_format()));
+            r1.borrow_mut().update(|s| {
                 let picker = &mut s.color_picker;
-                picker.format = format.index();
-                if let Some(hex) = &picked {
-                    picker.history = zeta_ui::color::remember(&picker.history, hex);
-                }
+                picker.history = zeta_ui::color::remember(&picker.history, &color.hex());
             });
         }),
-    );
+        copy: Box::new(copy_text),
+        history: Box::new(move || r2.borrow().settings().color_picker.history.clone()),
+        format: Box::new(format),
+        dark: ui_host::is_dark(settings.appearance),
+    }));
+}
+
+fn copy_text(text: &str) {
+    match zeta_win::clipboard::write_text(text) {
+        Ok(()) => out!("color picker: copied {text}"),
+        Err(err) => elog!("color picker: cannot copy: {err}"),
+    }
 }
 
 /// Returns the ids that could not be registered (another app owns the keys).
