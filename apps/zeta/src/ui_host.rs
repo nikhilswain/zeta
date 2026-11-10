@@ -352,6 +352,47 @@ impl UiHost {
         });
 
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_side_buttons(move |change| {
+            use zeta_ui::window::SideChange;
+            let ui = weak.upgrade()?;
+            let mut list = parse_excluded(&runtime.borrow().settings().mouse.back_forward_apps);
+            let refused = match change {
+                SideChange::Browse => {
+                    let owner = hwnd_of(ui.window()).map_or(0, |hwnd| hwnd.0 as isize);
+                    let send = ui.side_sender();
+                    std::thread::spawn(move || {
+                        if let Some(path) =
+                            fluent::pick_program(owner, "Choose an app for the side buttons")
+                        {
+                            send(path.display().to_string());
+                        }
+                    });
+                    None
+                }
+                SideChange::Remove(app) => {
+                    list.retain(|seen| !seen.eq_ignore_ascii_case(&app));
+                    runtime
+                        .borrow_mut()
+                        .update(|s| s.mouse.back_forward_apps = join_excluded(&list));
+                    None
+                }
+                SideChange::Add(entry) => {
+                    if add_excluded(&mut list, &entry) {
+                        runtime
+                            .borrow_mut()
+                            .update(|s| s.mouse.back_forward_apps = join_excluded(&list));
+                        None
+                    } else if add_excluded(&mut Vec::new(), &entry) {
+                        Some("That app is already in the list".to_string())
+                    } else {
+                        Some("Type a program name ending in .exe, like discord.exe".to_string())
+                    }
+                }
+            };
+            refresh(&ui, &runtime.borrow());
+            refused
+        });
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
         ui.on_pins(move |change| {
             use zeta_ui::window::PinChange;
             let ui = weak.upgrade()?;
@@ -937,6 +978,10 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
         })
         .collect();
     ui.set_pins(&pins);
+    ui.set_side_buttons(
+        runtime.settings().is_installed(Feature::MouseNavigation),
+        &parse_excluded(&runtime.settings().mouse.back_forward_apps),
+    );
     let picker = &runtime.settings().color_picker;
     ui.set_color_picker(picker.format, &picker.history);
     if ui.showing(PageId::Ports) && runtime.settings().is_installed(Feature::PortManager) {

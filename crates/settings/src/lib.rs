@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 28] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 29] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -54,6 +54,7 @@ pub const IMPLEMENTED_FEATURES: [Feature; 28] = [
     Feature::ColorPicker,
     Feature::TextSnippets,
     Feature::QuickLauncher,
+    Feature::MouseNavigation,
 ];
 
 /// The whole persisted state.
@@ -75,10 +76,20 @@ pub struct Settings {
     pub color_picker: ColorPickerSettings,
     pub snippets: SnippetSettings,
     pub launcher: LauncherSettings,
+    pub mouse: MouseSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
     pub appearance: Appearance,
+}
+
+/// Mouse side buttons.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MouseSettings {
+    /// Programs (comma-separated, like `discord.exe`) where the side buttons
+    /// go Back and Forward.
+    pub back_forward_apps: String,
 }
 
 /// The quick launcher's pins, in order.
@@ -375,6 +386,7 @@ impl Default for Settings {
             color_picker: ColorPickerSettings::default(),
             snippets: SnippetSettings::default(),
             launcher: LauncherSettings::default(),
+            mouse: MouseSettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
         }

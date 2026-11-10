@@ -295,6 +295,55 @@ impl SettingsUi {
         }
     }
 
+    /// The Scrolling page's side-button apps; hidden when `show` is false.
+    pub fn set_side_buttons(&self, show: bool, apps: &[String]) {
+        let wheel = self.window.global::<Wheel>();
+        wheel.set_show_side(show);
+        let shown: Vec<String> = wheel
+            .get_side_apps()
+            .iter()
+            .map(|a| a.to_string())
+            .collect();
+        if shown != apps {
+            wheel.set_side_apps(model(apps.iter().map(|a| a.as_str().into()).collect()));
+        }
+    }
+
+    /// `f` returns why an add was refused.
+    pub fn on_side_buttons(&self, f: impl Fn(SideChange) -> Option<String> + 'static) {
+        let f = Rc::new(f);
+        let wheel = self.window.global::<Wheel>();
+        let g = f.clone();
+        let weak = self.window.as_weak();
+        wheel.on_side_add(move |entry| {
+            let error = g(SideChange::Add(entry.to_string()));
+            if let Some(window) = weak.upgrade() {
+                let wheel = window.global::<Wheel>();
+                if error.is_none() {
+                    wheel.set_side_new("".into());
+                }
+                wheel.set_side_error(error.unwrap_or_default().into());
+            }
+        });
+        let g = f.clone();
+        wheel.on_side_remove(move |app| {
+            g(SideChange::Remove(app.to_string()));
+        });
+        wheel.on_side_browse(move || {
+            f(SideChange::Browse);
+        });
+    }
+
+    /// For the Open dialog's thread: adds the program it picked.
+    pub fn side_sender(&self) -> impl Fn(String) + Send + 'static {
+        let weak = self.window.as_weak();
+        move |path| {
+            let _ = weak.upgrade_in_event_loop(move |window| {
+                window.global::<Wheel>().invoke_side_add(path.into());
+            });
+        }
+    }
+
     /// The launcher page's pins: (name, target, missing).
     pub fn set_pins(&self, pins: &[(String, String, bool)]) {
         let global = self.window.global::<crate::Pins>();
@@ -1257,6 +1306,14 @@ fn clip_row_data(row: &ClipRow) -> ClipRowData {
             })
             .unwrap_or_default(),
     }
+}
+
+/// What the side-buttons list asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SideChange {
+    Add(String),
+    Remove(String),
+    Browse,
 }
 
 /// What the launcher page asks for.

@@ -137,6 +137,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         Feature::TextSnippets => Some(PageId::Snippets),
         Feature::QuickLauncher => Some(PageId::Launcher),
         Feature::ScrollInverter
+        | Feature::MouseNavigation
         | Feature::ScrollHorizontal
         | Feature::SmoothScroll
         | Feature::LinearScroll => Some(PageId::Scrolling),

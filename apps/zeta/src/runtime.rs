@@ -33,12 +33,15 @@ pub trait Services {
     fn battery_discharging(&self) -> Option<u8>;
     /// Run text snippets with these (trigger, text) pairs; `None` stops them.
     fn snippets(&mut self, list: Option<crate::snippets::List>);
+    /// Side buttons go Back/Forward in these programs; `None` stops it.
+    fn side_buttons(&mut self, apps: Option<Vec<String>>);
 }
 
 pub struct RealServices {
     keep_awake: KeepAwake,
     scroll: Option<ScrollHook>,
     snippets: Option<crate::snippets::Snippets>,
+    side_buttons: Option<zeta_win::sidebuttons::SideButtons>,
     hotkeys: zeta_win::hotkeys::Hotkeys,
 }
 
@@ -48,6 +51,7 @@ impl RealServices {
             keep_awake: KeepAwake::new(),
             scroll: None,
             snippets: None,
+            side_buttons: None,
             hotkeys,
         }
     }
@@ -87,6 +91,23 @@ impl Services for RealServices {
     }
     fn battery_discharging(&self) -> Option<u8> {
         zeta_win::battery_discharging()
+    }
+    fn side_buttons(&mut self, apps: Option<Vec<String>>) {
+        match (apps, &self.side_buttons) {
+            (None, _) => {
+                if self.side_buttons.take().is_some() {
+                    out!("side buttons: mouse hook removed");
+                }
+            }
+            (Some(apps), Some(running)) => running.update(&apps),
+            (Some(apps), None) => match zeta_win::sidebuttons::SideButtons::start(&apps) {
+                Ok(running) => {
+                    out!("side buttons: mouse hook installed");
+                    self.side_buttons = Some(running);
+                }
+                Err(err) => elog!("side buttons: cannot start: {err}"),
+            },
+        }
     }
     fn snippets(&mut self, list: Option<crate::snippets::List>) {
         match (list, &self.snippets) {
@@ -669,6 +690,13 @@ impl<S: Services> Runtime<S> {
                 .collect()
         });
         self.services.snippets(snippets);
+        // Only while some app is listed: an empty list needs no hook.
+        let side =
+            zeta_ui::pages::scrolling::parse_excluded(&self.settings.mouse.back_forward_apps);
+        self.services.side_buttons(
+            (self.settings.is_installed(Feature::MouseNavigation) && !side.is_empty())
+                .then_some(side),
+        );
         self.unavailable_hotkeys = self.services.configure_hotkeys(&self.settings);
 
         let preferences = scroll_preferences(&self.settings);
@@ -817,6 +845,7 @@ mod tests {
 
     impl Services for Fake {
         fn snippets(&mut self, _: Option<crate::snippets::List>) {}
+        fn side_buttons(&mut self, _: Option<Vec<String>>) {}
         fn scroll_start(&mut self, _: zeta_scroll::Preferences) -> Result<(), String> {
             let mut state = self.0.borrow_mut();
             match state.scroll_error.clone() {

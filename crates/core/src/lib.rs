@@ -21,7 +21,7 @@ pub use permission::Permission;
 pub use windows_generated::{WindowsSupport, windows_support};
 
 /// The features that have a working Windows implementation today.
-pub const IMPLEMENTED: [Feature; 28] = [
+pub const IMPLEMENTED: [Feature; 29] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -50,6 +50,7 @@ pub const IMPLEMENTED: [Feature; 28] = [
     Feature::ColorPicker,
     Feature::TextSnippets,
     Feature::QuickLauncher,
+    Feature::MouseNavigation,
 ];
 
 pub fn is_implemented(feature: Feature) -> bool {

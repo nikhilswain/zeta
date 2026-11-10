@@ -453,7 +453,7 @@ fn foreground_app(shared: &Shared) -> String {
     name
 }
 
-fn process_name(pid: u32) -> Option<String> {
+pub(crate) fn process_name(pid: u32) -> Option<String> {
     // SAFETY: a query-only handle, closed below.
     let handle: HANDLE =
         unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;

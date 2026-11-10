@@ -36,6 +36,13 @@ export global Wheel {
     callback browse();
     callback flip-touchpad();
     callback touchpad-settings();
+    in property <bool> show-side;
+    in property <[string]> side-apps;
+    in-out property <string> side-new;
+    in-out property <string> side-error;
+    callback side-add(string);
+    callback side-remove(string);
+    callback side-browse();
 }
 
 component SectionTitle inherits Text {
@@ -206,6 +213,57 @@ export component ScrollingPage inherits VerticalLayout {
                 text: "Remove";
                 accessible-label: "Remove " + app;
                 clicked => { Wheel.unexclude(app); }
+            }
+        }
+    }
+
+    if Wheel.show-side: VerticalLayout {
+        spacing: 4px;
+        Rectangle { height: 16px; }
+        SectionTitle { text: "Side buttons: Back and Forward"; }
+        Text {
+            text: "In these apps the mouse's side buttons go Back and Forward (as Alt+Left and Alt+Right). Other apps, games included, get the buttons as they are.";
+            font-size: 12px;
+            wrap: word-wrap;
+            color: Tone.secondary-text;
+        }
+        Rectangle { height: 2px; }
+        HorizontalLayout {
+            spacing: 8px;
+            LineEdit {
+                placeholder-text: "Program name, like discord.exe";
+                accessible-label: "Add an app for side buttons";
+                text <=> Wheel.side-new;
+                horizontal-stretch: 1;
+                edited => { Wheel.side-error = ""; }
+                accepted(text) => { Wheel.side-add(text); }
+            }
+            Button {
+                text: "Add";
+                enabled: Wheel.side-new != "";
+                clicked => { Wheel.side-add(Wheel.side-new); }
+            }
+            Button {
+                text: "Browse\u{2026}";
+                accessible-label: "Browse for an app for side buttons";
+                clicked => { Wheel.side-browse(); }
+            }
+        }
+        if Wheel.side-error != "": Text {
+            text: Wheel.side-error;
+            font-size: 12px;
+            color: Tone.caution;
+        }
+        if Wheel.side-apps.length > 0: CardGroup {
+            for app in Wheel.side-apps: SettingCard {
+                nested: true;
+                inset: 16px;
+                title: app;
+                Button {
+                    text: "Remove";
+                    accessible-label: "Remove " + app + " from side buttons";
+                    clicked => { Wheel.side-remove(app); }
+                }
             }
         }
     }
