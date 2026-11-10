@@ -1,0 +1,149 @@
+// The color picker: the frozen screen, with a magnifier under the pointer.
+
+export component Picker inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    title: "Zeta color picker";
+    background: #000;
+    /// The screen as it was when the picker opened.
+    in property <image> shot;
+    /// The pixels around the pointer, one image pixel per screen pixel.
+    in property <image> loupe;
+    in property <string> label;
+    in property <string> format;
+    in property <color> swatch;
+    /// Where the picked pixel is.
+    in property <length> px;
+    in property <length> py;
+    callback hover(length, length);
+    callback pick();
+    callback nudge(int, int);
+    callback cycle();
+    callback cancel();
+
+    property <length> cell: 16px;
+    property <length> lens: self.cell * 11;
+    // The magnifier sits below-right of the pointer, flipping near an edge.
+    property <length> lx: root.px + 24px + root.lens > root.width ? root.px - 24px - root.lens : root.px + 24px;
+    property <length> ly: root.py + 24px + root.lens + 40px > root.height ? root.py - 24px - root.lens - 40px : root.py + 24px;
+
+    Image {
+        width: root.width;
+        height: root.height;
+        source: root.shot;
+        image-fit: fill;
+    }
+
+    TouchArea {
+        mouse-cursor: crosshair;
+        changed mouse-x => { root.hover(self.mouse-x, self.mouse-y); }
+        changed mouse-y => { root.hover(self.mouse-x, self.mouse-y); }
+        clicked => { root.pick(); }
+    }
+
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.cancel(); return accept; }
+            if event.text == Key.Return || event.text == " " { root.pick(); return accept; }
+            if event.text == Key.Tab { root.cycle(); return accept; }
+            if event.text == Key.LeftArrow { root.nudge(-1, 0); return accept; }
+            if event.text == Key.RightArrow { root.nudge(1, 0); return accept; }
+            if event.text == Key.UpArrow { root.nudge(0, -1); return accept; }
+            if event.text == Key.DownArrow { root.nudge(0, 1); return accept; }
+            reject
+        }
+    }
+
+    // The hint, top centre.
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 16px;
+        width: hint.preferred-width + 24px;
+        height: 30px;
+        border-radius: 15px;
+        background: #1c1c1ee6;
+        hint := Text {
+            text: "Click to copy  ·  Arrows move a pixel  ·  Tab: HEX / RGB / HSL  ·  Esc to cancel";
+            color: #ffffffd9;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+
+    // The magnifier.
+    Rectangle {
+        x: root.lx;
+        y: root.ly;
+        width: root.lens + 4px;
+        height: root.lens + 4px + 40px;
+        border-radius: 12px;
+        background: #1c1c1e;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000080;
+        Rectangle {
+            x: 2px;
+            y: 2px;
+            width: root.lens;
+            height: root.lens;
+            border-radius: 10px;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.loupe;
+                image-fit: fill;
+                image-rendering: pixelated;
+            }
+            // The picked pixel.
+            Rectangle {
+                x: root.cell * 5 - 1px;
+                y: root.cell * 5 - 1px;
+                width: root.cell + 2px;
+                height: root.cell + 2px;
+                border-width: 1px;
+                border-color: #000;
+                Rectangle {
+                    x: 1px;
+                    y: 1px;
+                    width: root.cell;
+                    height: root.cell;
+                    border-width: 1px;
+                    border-color: #fff;
+                }
+            }
+        }
+        HorizontalLayout {
+            x: 10px;
+            y: root.lens + 4px;
+            width: root.lens - 16px;
+            height: 40px;
+            spacing: 8px;
+            alignment: start;
+            Rectangle {
+                y: 12px;
+                width: 16px;
+                height: 16px;
+                border-radius: 4px;
+                background: root.swatch;
+                border-width: 1px;
+                border-color: #ffffff40;
+            }
+            Text {
+                text: root.label;
+                color: #fff;
+                font-size: 12px;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.format;
+                color: #ffffff80;
+                font-size: 10px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

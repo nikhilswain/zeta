@@ -5,6 +5,7 @@ slint::include_modules!();
 
 pub use slint;
 
+pub mod color;
 pub mod features;
 pub mod flyout;
 pub mod home;

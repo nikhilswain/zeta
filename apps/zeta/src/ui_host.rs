@@ -351,6 +351,33 @@ impl UiHost {
             }
         });
 
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_color_picker(move |change| {
+            use zeta_ui::color::{Format, Rgb};
+            use zeta_ui::window::ColorPickerChange;
+            {
+                let mut runtime = runtime.borrow_mut();
+                match change {
+                    ColorPickerChange::Format(format) => {
+                        runtime.update(|s| s.color_picker.format = format)
+                    }
+                    ColorPickerChange::Clear => runtime.update(|s| s.color_picker.history.clear()),
+                    ColorPickerChange::Copy(hex) => {
+                        let format = Format::from_index(runtime.settings().color_picker.format);
+                        if let Some(color) = Rgb::parse_hex(&hex) {
+                            let text = color.text(format);
+                            match zeta_win::clipboard::write_text(&text) {
+                                Ok(()) => out!("color picker: copied {text}"),
+                                Err(err) => elog!("color picker: cannot copy: {err}"),
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &runtime.borrow());
+            }
+        });
         let (weak, runtime, tray) = (Rc::downgrade(&ui), self.runtime.clone(), self.tray.clone());
         ui.on_keep_awake(move |change| {
             {
@@ -775,6 +802,8 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
         chime: ws.chime,
     });
     ui.set_calendars(&calendar_rows(runtime));
+    let picker = &runtime.settings().color_picker;
+    ui.set_color_picker(picker.format, &picker.history);
     if ui.showing(PageId::Ports) && runtime.settings().is_installed(Feature::PortManager) {
         ui.set_ports(read_ports());
     }
@@ -1097,6 +1126,7 @@ impl StatusSource for Runtime {
             PageId::CleanUrl => "Cleans the copied link when you press the shortcut".into(),
             PageId::Ports => "See which apps listen on which ports".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
+            PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Island => {
                 let shelf = match self.shelf().map(|shelf| shelf.items.len()) {
                     Some(1) => "1 item on the shelf".to_string(),

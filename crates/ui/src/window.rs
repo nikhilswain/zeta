@@ -268,6 +268,43 @@ impl SettingsUi {
         self.window.global::<Home>().set_cards(model(rows));
     }
 
+    /// The color picker page: the copy format (0 HEX, 1 RGB, 2 HSL) and the
+    /// recent colors as HEX, newest first.
+    pub fn set_color_picker(&self, format: u8, history: &[String]) {
+        let swatches = self.window.global::<crate::Swatches>();
+        let shown: Vec<String> = swatches
+            .get_recent()
+            .iter()
+            .map(|s| s.hex.to_string())
+            .collect();
+        if swatches.get_format() != i32::from(format) {
+            swatches.set_format(i32::from(format));
+        }
+        if shown != history {
+            let rows = history
+                .iter()
+                .filter_map(|hex| {
+                    let c = crate::color::Rgb::parse_hex(hex)?;
+                    Some(crate::SwatchData {
+                        hex: hex.as_str().into(),
+                        color: slint::Color::from_rgb_u8(c.r, c.g, c.b),
+                    })
+                })
+                .collect();
+            swatches.set_recent(model(rows));
+        }
+    }
+
+    pub fn on_color_picker(&self, f: impl Fn(ColorPickerChange) + 'static) {
+        let f = Rc::new(f);
+        let swatches = self.window.global::<crate::Swatches>();
+        let g = f.clone();
+        swatches.on_format_picked(move |i| g(ColorPickerChange::Format(i.clamp(0, 2) as u8)));
+        let g = f.clone();
+        swatches.on_copy(move |hex| g(ColorPickerChange::Copy(hex.to_string())));
+        swatches.on_clear(move || f(ColorPickerChange::Clear));
+    }
+
     pub fn set_keep_awake(&self, view: &KeepAwakeView) {
         {
             let mut state = self.state.borrow_mut();
@@ -1093,6 +1130,15 @@ fn clip_row_data(row: &ClipRow) -> ClipRowData {
     }
 }
 
+/// What the color picker page asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ColorPickerChange {
+    Format(u8),
+    /// Copy a recent color (as HEX) again, in the chosen format.
+    Copy(String),
+    Clear,
+}
+
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items))
 }
@@ -1367,6 +1413,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Island => "\u{E8BD}",
         PageId::Ports => "\u{E968}",
         PageId::Scratchpad => "\u{E70B}",
+        PageId::ColorPicker => "\u{E790}",
     }
 }
 

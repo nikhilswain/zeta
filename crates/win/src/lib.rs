@@ -21,6 +21,7 @@ mod monitors;
 pub mod outputs;
 pub mod paste;
 pub mod ports;
+pub mod screen;
 pub mod scroll;
 pub mod sound;
 pub mod stats;

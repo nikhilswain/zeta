@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 25] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 26] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -51,6 +51,7 @@ pub const IMPLEMENTED_FEATURES: [Feature; 25] = [
     Feature::NotchDownloads,
     Feature::PortManager,
     Feature::Scratchpad,
+    Feature::ColorPicker,
 ];
 
 /// The whole persisted state.
@@ -69,10 +70,21 @@ pub struct Settings {
     pub island: IslandSettings,
     pub scratchpad: ScratchpadSettings,
     pub workspace: WorkspaceSettings,
+    pub color_picker: ColorPickerSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
     pub appearance: Appearance,
+}
+
+/// The color picker: how colors are copied, and the last ones picked.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColorPickerSettings {
+    /// 0 HEX, 1 RGB, 2 HSL.
+    pub format: u8,
+    /// Newest first, as HEX.
+    pub history: Vec<String>,
 }
 
 /// The scratchpad's notes.
@@ -317,6 +329,7 @@ impl Default for Settings {
             island: IslandSettings::default(),
             scratchpad: ScratchpadSettings::default(),
             workspace: WorkspaceSettings::default(),
+            color_picker: ColorPickerSettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
         }
@@ -364,6 +377,14 @@ impl Settings {
     /// load, never on save (a user's file is only rewritten with valid data).
     pub fn sanitize(&mut self) -> Vec<Warning> {
         let mut warnings = Vec::new();
+        let picker = &mut self.color_picker;
+        picker.format = picker.format.min(2);
+        picker.history.retain(|hex| {
+            hex.len() == 7
+                && hex.starts_with('#')
+                && hex[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        });
+        picker.history.truncate(12);
 
         let loaded_schema = self.schema_version;
         if loaded_schema > SCHEMA_VERSION {
@@ -556,7 +577,7 @@ mod tests {
             assert!(availability.is_installed(feature));
             assert!(settings.is_installed(feature));
         }
-        assert!(!availability.is_installed(Feature::ColorPicker));
+        assert!(!availability.is_installed(Feature::Screenshot));
         assert_eq!(settings.schema_version, SCHEMA_VERSION);
         assert!(settings.keep_awake.include_display);
     }

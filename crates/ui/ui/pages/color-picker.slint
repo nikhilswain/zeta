@@ -1,0 +1,87 @@
+// Color picker: the shortcut, how colors are copied, and the last few picked.
+
+import { ComboBox, Button } from "std-widgets.slint";
+import { SettingCard, CardGroup, KeyCap, Tone } from "../controls.slint";
+
+export struct SwatchData {
+    hex: string,
+    color: color,
+}
+
+export global Swatches {
+    in-out property <int> format;
+    in property <[SwatchData]> recent;
+    callback format-picked(int);
+    callback copy(string);
+    callback clear();
+}
+
+export component ColorPickerPage inherits VerticalLayout {
+    spacing: 4px;
+
+    CardGroup {
+        SettingCard {
+            icon: "\u{E790}";
+            title: "Pick a color";
+            description: "Press the shortcut anywhere, then click a pixel. Arrows move a pixel, Esc cancels";
+            HorizontalLayout {
+                spacing: 4px;
+                KeyCap { text: "Ctrl"; }
+                KeyCap { text: "Alt"; }
+                KeyCap { text: "P"; }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Copy as";
+            description: "Tab switches it while picking";
+            ComboBox {
+                width: 220px;
+                model: ["HEX  #3A7BD5", "RGB  rgb(58, 123, 213)", "HSL  hsl(215, 65%, 53%)"];
+                current-index <=> Swatches.format;
+                accessible-label: "Copy as";
+                selected => { Swatches.format-picked(self.current-index); }
+            }
+        }
+    }
+
+    Rectangle { height: 16px; }
+
+    CardGroup {
+        SettingCard {
+            icon: "\u{E81C}";
+            title: "Recent colors";
+            description: Swatches.recent.length == 0 ? "Colors you pick show here" : "Click one to copy it again";
+            Button {
+                text: "Clear";
+                enabled: Swatches.recent.length > 0;
+                clicked => { Swatches.clear(); }
+            }
+        }
+        if Swatches.recent.length > 0: Rectangle {
+            height: 60px;
+            background: Tone.card;
+            HorizontalLayout {
+                padding-left: 56px;
+                padding-top: 12px;
+                padding-bottom: 16px;
+                spacing: 8px;
+                alignment: start;
+                for swatch in Swatches.recent: Rectangle {
+                    width: 32px;
+                    border-radius: 6px;
+                    background: swatch.color;
+                    border-width: touch.has-hover ? 2px : 1px;
+                    border-color: touch.has-hover ? Tone.card-border.darker(0.6) : Tone.card-border;
+                    accessible-role: button;
+                    accessible-label: "Copy " + swatch.hex;
+                    accessible-action-default => { Swatches.copy(swatch.hex); }
+                    touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Swatches.copy(swatch.hex); }
+                    }
+                }
+            }
+        }
+    }
+}

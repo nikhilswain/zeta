@@ -186,7 +186,9 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         Feature::QuickLauncher => "Open a floating panel with your favorite tools.",
         Feature::QuickToggles => "Flip common switches like dark mode from one place.",
         Feature::QuitApps => "Close several running apps in one go.",
-        Feature::ColorPicker => "Pick any color on screen and copy its code.",
+        Feature::ColorPicker => {
+            "Ctrl+Alt+P picks any color on screen and copies it as HEX, RGB or HSL."
+        }
         Feature::ScreenOCR => "Copy text or QR codes from anything on screen.",
         Feature::CleaningMode => "Lock the keyboard while you wipe it down.",
         Feature::MediaTools => "Compress videos, images and GIFs.",

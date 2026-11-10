@@ -68,6 +68,7 @@ fn shortcut(page: PageId) -> Option<&'static str> {
         PageId::WindowLayout => Some("Ctrl+Alt+←"),
         PageId::CleanUrl => Some("Ctrl+Alt+L"),
         PageId::Scratchpad => Some("Ctrl+Alt+N"),
+        PageId::ColorPicker => Some("Ctrl+Alt+P"),
         _ => None,
     }
 }

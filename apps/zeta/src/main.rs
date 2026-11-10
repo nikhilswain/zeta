@@ -35,6 +35,7 @@ mod lyrics;
 mod mic;
 mod mixer;
 mod monitor;
+mod picker;
 mod runtime;
 #[allow(dead_code)]
 mod status;
@@ -115,6 +116,7 @@ fn run() -> i32 {
         Some("--ui") => open_settings(args.get(1).map(String::as_str)),
         Some("--ui-smoke") => ui_smoke(),
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
+        Some("--picker-smoke") => picker::smoke(Store::resolve().root()),
         Some("--lyrics-probe") => lyrics::probe(&args),
         Some("--stats-probe") => {
             let mut sampler = zeta_win::stats::Sampler::new();
@@ -426,6 +428,7 @@ const MIC_MUTE_HOTKEY: u32 = 16;
 const PASTE_PLAIN_HOTKEY: u32 = 17;
 pub(crate) const SCRATCHPAD_HOTKEY: u32 = 18;
 pub(crate) const CAPTURE_HOTKEY: u32 = 19;
+const COLOR_PICKER_HOTKEY: u32 = 20;
 
 /// Install the hook for a few seconds and print every wheel event it sees.
 /// This is the diagnostic for "does my input reach the hook at all".
@@ -1177,7 +1180,12 @@ fn hotkey_list() -> i32 {
         CAPTURE_HOTKEY,
         "Ctrl+Alt+Space (settable)"
     );
-    out!("{} shortcut(s)", bindings::BINDINGS.len() + 5);
+    out!(
+        "{:<4} {:<24} pick a color on screen",
+        COLOR_PICKER_HOTKEY,
+        "Ctrl+Alt+P"
+    );
+    out!("{} shortcut(s)", bindings::BINDINGS.len() + 6);
     0
 }
 
@@ -1295,6 +1303,36 @@ fn layout_service(settings: &Settings) -> Option<LayoutService> {
     Some(layout)
 }
 
+/// Open the color picker; a picked color is copied and remembered.
+fn pick_color(runtime: &std::rc::Rc<std::cell::RefCell<runtime::Runtime>>) {
+    let settings = runtime.borrow().settings().clone();
+    if !settings.is_installed(Feature::ColorPicker) {
+        return;
+    }
+    let format = zeta_ui::color::Format::from_index(settings.color_picker.format);
+    let runtime = runtime.clone();
+    picker::start(
+        format,
+        Box::new(move |color, format| {
+            let picked = color.map(|color| {
+                let text = color.text(format);
+                match zeta_win::clipboard::write_text(&text) {
+                    Ok(()) => out!("color picker: copied {text}"),
+                    Err(err) => elog!("color picker: cannot copy: {err}"),
+                }
+                color.hex()
+            });
+            runtime.borrow_mut().update(|s| {
+                let picker = &mut s.color_picker;
+                picker.format = format.index();
+                if let Some(hex) = &picked {
+                    picker.history = zeta_ui::color::remember(&picker.history, hex);
+                }
+            });
+        }),
+    );
+}
+
 /// Returns the ids that could not be registered (another app owns the keys).
 fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settings) -> Vec<u32> {
     let mut unavailable = Vec::new();
@@ -1362,6 +1400,16 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
             }
         }
     }
+    if settings.is_installed(Feature::ColorPicker)
+        && let Err(err) = hotkeys.register(
+            COLOR_PICKER_HOTKEY,
+            zeta_win::hotkeys::CTRL | zeta_win::hotkeys::ALT,
+            zeta_win::hotkeys::KEY_P,
+        )
+    {
+        elog!("hotkey Ctrl+Alt+P unavailable: {err}");
+        unavailable.push(COLOR_PICKER_HOTKEY);
+    }
     unavailable
 }
 
@@ -1382,7 +1430,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 20] = [
+const SMOKE_PAGES: [&str; 21] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1403,6 +1451,7 @@ const SMOKE_PAGES: [&str; 20] = [
     "ports",
     "scratchpad",
     "scratchpad-calendars",
+    "color-picker",
 ];
 
 /// `zeta --ui-smoke`: every settings page, shown without focus, saved as PNG.
@@ -1560,6 +1609,7 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                             island.capture();
                         }
                     }
+                    TrayEvent::Hotkey(id) if id == COLOR_PICKER_HOTKEY => pick_color(&runtime),
                     TrayEvent::Hotkey(id) if id == SCRATCHPAD_HOTKEY => {
                         if let Some(island) = &island {
                             island.open_note();
