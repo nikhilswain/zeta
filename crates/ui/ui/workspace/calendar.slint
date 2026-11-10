@@ -1,0 +1,445 @@
+// The Calendar: a month grid with a dot per event, a collapsible panel for
+// the picked day, a day's timed list, and a year of tiny months.
+
+import { Icon, Motion } from "../controls.slint";
+import { AddLine } from "today.slint";
+
+export struct CalCellData {
+    day: int,
+    out: bool,
+    today: bool,
+    picked: bool,
+    dots: [int],
+}
+
+export struct DayRowData {
+    /// "9:30 AM", "All day", "" for an untimed task.
+    time: string,
+    title: string,
+    color: int,
+    now: bool,
+    /// The task's id, or -1 for an event.
+    task: int,
+    done: bool,
+    location: string,
+}
+
+export struct MiniMonthData {
+    name: string,
+    offset: int,
+    levels: [int],
+}
+
+export global CalColors {
+    /// A feed's colour by index; 6 is tasks' green.
+    pure public function of(index: int) -> color {
+        if index == 1 { return #bf9fff; }
+        if index == 2 { return #ff9f0a; }
+        if index == 3 { return #ff6482; }
+        if index == 4 { return #ffd60a; }
+        if index == 5 { return #5ac8fa; }
+        if index == 6 { return #30d158; }
+        return #64d2ff;
+    }
+}
+
+component SmallButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> on;
+    callback clicked;
+    width: self.label != "" ? text.preferred-width + 16px : 24px;
+    height: 24px;
+    border-radius: 12px;
+    background: root.on ? #ffffff2e : touch.has-hover ? #ffffff1a : transparent;
+    accessible-role: button;
+    accessible-label: root.label != "" ? root.label : root.icon;
+    if root.label == "": Icon {
+        text: root.icon;
+        font-size: 10px;
+        color: #ffffffcc;
+    }
+    text := Text {
+        visible: root.label != "";
+        text: root.label;
+        font-size: 11.5px;
+        color: white;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Segment inherits Rectangle {
+    in-out property <int> value;
+    callback changed(int);
+    width: row.preferred-width + 6px;
+    height: 26px;
+    border-radius: 13px;
+    background: #ffffff14;
+    row := HorizontalLayout {
+        x: 3px;
+        y: 3px;
+        height: 20px;
+        for label[i] in ["Day", "Month", "Year"]: Rectangle {
+            width: t.preferred-width + 18px;
+            border-radius: 10px;
+            background: i == root.value ? #ffffff33 : transparent;
+            accessible-role: tab;
+            accessible-label: label;
+            t := Text {
+                text: label;
+                font-size: 11px;
+                font-weight: i == root.value ? 650 : 400;
+                color: i == root.value ? white : #ffffffa0;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.value = i;
+                    root.changed(i);
+                }
+            }
+        }
+    }
+}
+
+component MonthGrid inherits Rectangle {
+    in property <[CalCellData]> cells;
+    callback pick(int);
+    callback open(int);
+    property <length> head: 18px;
+    property <length> cell-w: root.width / 7;
+    property <length> cell-h: (root.height - root.head) / 6;
+    for name[i] in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]: Text {
+        x: i * root.cell-w;
+        y: 0;
+        width: root.cell-w;
+        height: root.head;
+        text: name;
+        font-size: 10px;
+        color: #ffffff70;
+        horizontal-alignment: center;
+    }
+    for cell[i] in root.cells: Rectangle {
+        x: mod(i, 7) * root.cell-w;
+        y: root.head + floor(i / 7) * root.cell-h;
+        width: root.cell-w;
+        height: root.cell-h;
+        border-radius: 8px;
+        background: cell.picked && !cell.today ? #ffffff1f : touch.has-hover ? #ffffff0f : transparent;
+        accessible-role: button;
+        accessible-label: "Day " + cell.day;
+        Rectangle {
+            y: 3px;
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            background: cell.today ? #ff453a : transparent;
+            Text {
+                text: cell.day;
+                font-size: 11.5px;
+                font-weight: cell.today ? 700 : 400;
+                color: cell.today ? white : cell.out ? #ffffff40 : #ffffffde;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            y: 28px;
+            height: 5px;
+            alignment: center;
+            spacing: 3px;
+            for dot in cell.dots: Rectangle {
+                width: 5px;
+                height: 5px;
+                border-radius: 2.5px;
+                background: CalColors.of(dot);
+                opacity: cell.out ? 0.4 : 1;
+            }
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.pick(i); }
+            double-clicked => { root.open(i); }
+        }
+    }
+}
+
+component DayList inherits Rectangle {
+    in property <[DayRowData]> rows;
+    in property <bool> roomy;
+    callback toggle(int);
+    callback notes(int);
+    Flickable {
+        width: parent.width;
+        height: parent.height;
+        VerticalLayout {
+            alignment: start;
+            spacing: 4px;
+            for row[i] in root.rows: Rectangle {
+                height: root.roomy && row.location != "" ? 42px : 32px;
+                border-radius: 8px;
+                background: row.now ? #ffffff1f : hover.has-hover ? #ffffff12 : #ffffff0a;
+                hover := TouchArea { }
+                Rectangle {
+                    x: 6px;
+                    y: 6px;
+                    width: 3px;
+                    height: parent.height - 12px;
+                    border-radius: 1.5px;
+                    background: CalColors.of(row.color);
+                }
+                if row.task >= 0: Rectangle {
+                    x: 15px;
+                    y: (parent.height - 13px) / 2;
+                    width: 13px;
+                    height: 13px;
+                    border-radius: 6.5px;
+                    border-width: row.done ? 0 : 1.3px;
+                    border-color: #ffffff99;
+                    background: row.done ? CalColors.of(6) : transparent;
+                    accessible-role: checkbox;
+                    accessible-checked: row.done;
+                    accessible-label: row.title;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.toggle(row.task); }
+                    }
+                }
+                Text {
+                    x: row.task >= 0 ? 34px : 16px;
+                    y: 0;
+                    width: 70px;
+                    height: 32px;
+                    text: row.now ? "Now" : row.time;
+                    font-size: 10.5px;
+                    font-weight: row.now ? 700 : 400;
+                    color: row.now ? #64d2ff : #ffffff99;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    x: (row.task >= 0 ? 34px : 16px) + 72px;
+                    width: parent.width - self.x - (hover.has-hover && row.task < 0 ? 84px : 8px);
+                    alignment: center;
+                    Text {
+                        text: row.title;
+                        font-size: 12px;
+                        color: row.done ? #ffffff60 : white;
+                        overflow: elide;
+                    }
+                    if root.roomy && row.location != "": Text {
+                        text: row.location;
+                        font-size: 10px;
+                        color: #ffffff80;
+                        overflow: elide;
+                    }
+                }
+                if hover.has-hover && row.task < 0: SmallButton {
+                    x: parent.width - self.width - 6px;
+                    y: (parent.height - self.height) / 2;
+                    label: "Start notes";
+                    clicked => { root.notes(i); }
+                }
+            }
+            if root.rows.length == 0: Text {
+                height: 32px;
+                text: "Nothing on this day.";
+                font-size: 11.5px;
+                color: #ffffff80;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component YearGrid inherits Rectangle {
+    in property <[MiniMonthData]> months;
+    callback open(int);
+    property <length> gap: 10px;
+    property <length> box-w: (root.width - 5 * root.gap) / 6;
+    property <length> box-h: (root.height - root.gap) / 2;
+    for m[i] in root.months: Rectangle {
+        x: mod(i, 6) * (root.box-w + root.gap);
+        y: floor(i / 6) * (root.box-h + root.gap);
+        width: root.box-w;
+        height: root.box-h;
+        border-radius: 10px;
+        background: touch.has-hover ? #ffffff14 : #ffffff0a;
+        accessible-role: button;
+        accessible-label: m.name;
+        Text {
+            x: 8px;
+            y: 6px;
+            text: m.name;
+            font-size: 11px;
+            font-weight: 650;
+            color: white;
+        }
+        for level[d] in m.levels: Rectangle {
+            x: 8px + mod(d + m.offset, 7) * ((root.box-w - 16px) / 7);
+            y: 26px + floor((d + m.offset) / 7) * 11px;
+            width: (root.box-w - 16px) / 7 - 2px;
+            height: 9px;
+            border-radius: 2px;
+            background: level == 0 ? #ffffff14 : level == 1 ? #64d2ff59 : level == 2 ? #64d2ffa6 : #64d2ff;
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.open(i); }
+        }
+    }
+}
+
+export component CalendarView inherits Rectangle {
+    /// 0 day, 1 month, 2 year.
+    in-out property <int> mode: 1;
+    in-out property <bool> panel;
+    /// "November 2026", "Tue 10 Nov", "2026".
+    in property <string> title;
+    in property <[CalCellData]> cells;
+    in property <[DayRowData]> rows;
+    /// The picked day, for the panel: "Tue 10 Nov".
+    in property <string> day-title;
+    in property <[MiniMonthData]> months;
+    callback set-mode(int);
+    callback set-panel(bool);
+    /// Move by a month (or a day, or a year, by mode).
+    callback step(int);
+    callback today();
+    callback pick(int);
+    callback open-day(int);
+    callback open-month(int);
+    callback toggle(int);
+    callback notes(int);
+    callback add(string);
+    callback wants-keys();
+    callback keys-done();
+    property <bool> side: root.mode == 1 && root.panel;
+
+    // Header: the title with its arrows, Today, the panel switch; the mode.
+    HorizontalLayout {
+        y: 0;
+        height: 26px;
+        width: parent.width;
+        spacing: 4px;
+        SmallButton {
+            y: 1px;
+            icon: "\u{E76B}";
+            clicked => { root.step(-1); }
+        }
+        Text {
+            text: root.title;
+            font-size: 14px;
+            font-weight: 700;
+            color: white;
+            vertical-alignment: center;
+        }
+        SmallButton {
+            y: 1px;
+            icon: "\u{E76C}";
+            clicked => { root.step(1); }
+        }
+        SmallButton {
+            y: 1px;
+            label: "Today";
+            clicked => { root.today(); }
+        }
+        if root.mode == 1: SmallButton {
+            y: 1px;
+            icon: root.panel ? "\u{E89F}" : "\u{E8A0}";
+            on: root.panel;
+            clicked => {
+                root.panel = !root.panel;
+                root.set-panel(root.panel);
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Segment {
+            value <=> root.mode;
+            changed(m) => { root.set-mode(m); }
+        }
+    }
+
+    if root.mode == 1: MonthGrid {
+        x: 0;
+        y: 34px;
+        width: root.side ? 330px : parent.width;
+        height: parent.height - 34px;
+        cells: root.cells;
+        animate width { duration: Motion.normal; }
+        pick(i) => { root.pick(i); }
+        open(i) => {
+            if !root.panel {
+                root.open-day(i);
+            }
+        }
+    }
+    if root.side: Rectangle {
+        x: 342px;
+        y: 34px;
+        width: parent.width - 342px;
+        height: parent.height - 34px;
+        border-radius: 12px;
+        background: #ffffff0a;
+        Text {
+            x: 10px;
+            y: 8px;
+            text: root.day-title;
+            font-size: 12.5px;
+            font-weight: 650;
+            color: white;
+        }
+        DayList {
+            x: 8px;
+            y: 30px;
+            width: parent.width - 16px;
+            height: parent.height - 30px - 42px;
+            rows: root.rows;
+            toggle(id) => { root.toggle(id); }
+            notes(i) => { root.notes(i); }
+        }
+        AddLine {
+            x: 8px;
+            y: parent.height - self.height - 8px;
+            width: parent.width - 16px;
+            placeholder: "Add to " + root.day-title;
+            dark: true;
+            submitted(text) => { root.add(text); }
+            wants-keys => { root.wants-keys(); }
+            done => { root.keys-done(); }
+        }
+    }
+    if root.mode == 0: Rectangle {
+        y: 34px;
+        height: parent.height - 34px;
+        DayList {
+            width: parent.width;
+            height: parent.height - 40px;
+            rows: root.rows;
+            roomy: true;
+            toggle(id) => { root.toggle(id); }
+            notes(i) => { root.notes(i); }
+        }
+        AddLine {
+            y: parent.height - self.height;
+            width: parent.width;
+            placeholder: "Add to " + root.day-title;
+            dark: true;
+            submitted(text) => { root.add(text); }
+            wants-keys => { root.wants-keys(); }
+            done => { root.keys-done(); }
+        }
+    }
+    if root.mode == 2: YearGrid {
+        y: 34px;
+        height: parent.height - 34px;
+        months: root.months;
+        open(i) => { root.open-month(i); }
+    }
+}

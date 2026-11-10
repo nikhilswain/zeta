@@ -349,6 +349,7 @@ mod tests {
             start,
             end,
             all_day,
+            color: 0,
         }
     }
 

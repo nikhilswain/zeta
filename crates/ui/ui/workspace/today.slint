@@ -44,6 +44,10 @@ export struct TodayData {
 /// never takes focus by itself.
 export component AddLine inherits Rectangle {
     in property <string> placeholder;
+    /// On the island's black instead of paper.
+    in property <bool> dark;
+    property <color> ink: root.dark ? white : Paper.ink;
+    property <color> faint: root.dark ? #ffffff80 : Paper.faint;
     in property <string> hint;
     /// The hint has a time to ring at.
     in property <bool> bell;
@@ -54,7 +58,9 @@ export component AddLine inherits Rectangle {
     callback done();
     height: 28px;
     border-radius: 9px;
-    background: input.has-focus ? #0000001f : touch.has-hover ? #00000017 : #0000000f;
+    background: root.dark
+        ? (input.has-focus ? #ffffff26 : touch.has-hover ? #ffffff1f : #ffffff14)
+        : (input.has-focus ? #0000001f : touch.has-hover ? #00000017 : #0000000f);
     animate background { duration: Motion.fast; }
     touch := TouchArea {
         mouse-cursor: text;
@@ -68,7 +74,7 @@ export component AddLine inherits Rectangle {
         width: 14px;
         text: "\u{E710}";
         font-size: 10px;
-        color: Paper.faint;
+        color: root.faint;
     }
     FocusScope {
         x: 26px;
@@ -86,8 +92,8 @@ export component AddLine inherits Rectangle {
             width: parent.width;
             height: parent.height;
             font-size: 12px;
-            color: Paper.ink;
-            selection-background-color: #00000033;
+            color: root.ink;
+            selection-background-color: root.dark ? #ffffff40 : #00000033;
             vertical-alignment: center;
             single-line: true;
             accessible-role: text-input;
@@ -112,7 +118,7 @@ export component AddLine inherits Rectangle {
             height: parent.height;
             text: root.placeholder;
             font-size: 12px;
-            color: #1d1d1f73;
+            color: root.dark ? #ffffff66 : #1d1d1f73;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -122,14 +128,14 @@ export component AddLine inherits Rectangle {
         width: 12px;
         text: "\u{EA8F}";
         font-size: 10px;
-        color: Paper.faint;
+        color: root.faint;
     }
     hint := Text {
         x: parent.width - self.width - 8px;
         height: parent.height;
         text: root.hint;
         font-size: 10.5px;
-        color: Paper.faint;
+        color: root.faint;
         vertical-alignment: center;
     }
 }

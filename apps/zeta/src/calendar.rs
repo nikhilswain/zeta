@@ -21,6 +21,8 @@ const CACHE_DIR: &str = "calendars";
 pub struct Feed {
     pub name: String,
     pub url: String,
+    /// Its events' colour, 0..6.
+    pub color: u8,
 }
 
 /// How a feed is doing, for the settings page.
@@ -114,8 +116,14 @@ impl Calendars {
         let mut all: Vec<Occurrence> = shared
             .feeds
             .iter()
-            .filter_map(|f| f.calendar.as_ref())
-            .flat_map(|c| c.between(from, to, now))
+            .filter_map(|f| f.calendar.as_ref().map(|c| (c, f.feed.color)))
+            .flat_map(|(c, color)| {
+                let mut list = c.between(from, to, now);
+                for o in &mut list {
+                    o.color = color;
+                }
+                list
+            })
             .collect();
         all.sort_by_key(|o| (o.start, !o.all_day));
         all

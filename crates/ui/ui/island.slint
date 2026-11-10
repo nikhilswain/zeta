@@ -6,6 +6,7 @@ import { WorkspaceGrid, ViewSwitch } from "workspace/workspace.slint";
 import { NoteMenu, NewMenu, MoreMenu, TaskMenu, UndoToast, TrashRowData } from "workspace/menu.slint";
 import { NoteEditor, EditorRowData, JumpData } from "workspace/editor.slint";
 import { WeekBoard, WeekColumnData } from "workspace/week.slint";
+import { CalendarView, CalCellData, DayRowData, MiniMonthData } from "workspace/calendar.slint";
 import { NoteTileData, NoteLineData, EventTileData, TileSlotData } from "workspace/tiles.slint";
 import { TaskRowData, TodayData, EventRowData } from "workspace/today.slint";
 import "../fonts/Inter.ttf";
@@ -1168,6 +1169,22 @@ export component Island inherits Window {
     in-out property <int> ws-menu-index;
     in property <[EventRowData]> ws-events;
     in property <[WeekColumnData]> ws-week;
+    in-out property <int> cal-mode: 1;
+    in-out property <bool> cal-panel;
+    in property <string> cal-title;
+    in property <[CalCellData]> cal-cells;
+    in property <[DayRowData]> cal-rows;
+    in property <string> cal-day-title;
+    in property <[MiniMonthData]> cal-months;
+    callback cal-mode-set(int);
+    callback cal-panel-set(bool);
+    callback cal-step(int);
+    callback cal-today();
+    callback cal-pick(int);
+    callback cal-open-day(int);
+    callback cal-open-month(int);
+    callback cal-notes(int);
+    callback cal-add(string);
     /// A task dropped on a Week column (0 the Inbox).
     callback week-drop(int, int);
     callback week-add(int, string);
@@ -1717,6 +1734,31 @@ export component Island inherits Window {
             keys-done => { root.keys-done(); }
         }
 
+        if root.tab == 7 && root.today-on && root.ws-view == 2: CalendarView {
+            x: 12px;
+            y: 50px;
+            width: parent.width - 24px;
+            height: parent.height - 50px - 12px;
+            mode <=> root.cal-mode;
+            panel <=> root.cal-panel;
+            title: root.cal-title;
+            cells: root.cal-cells;
+            rows: root.cal-rows;
+            day-title: root.cal-day-title;
+            months: root.cal-months;
+            set-mode(m) => { root.cal-mode-set(m); }
+            set-panel(on) => { root.cal-panel-set(on); }
+            step(n) => { root.cal-step(n); }
+            today => { root.cal-today(); }
+            pick(i) => { root.cal-pick(i); }
+            open-day(i) => { root.cal-open-day(i); }
+            open-month(i) => { root.cal-open-month(i); }
+            toggle(id) => { root.task-toggle(id); }
+            notes(i) => { root.cal-notes(i); }
+            add(text) => { root.cal-add(text); }
+            wants-keys => { root.wants-keys(); }
+            keys-done => { root.keys-done(); }
+        }
         if root.tab == 7 && root.today-on && root.ws-view == 1: WeekBoard {
             x: 12px;
             y: 46px;

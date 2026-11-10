@@ -1557,6 +1557,7 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                                     .map(|f| calendar::Feed {
                                         name: f.name.clone(),
                                         url: f.url.clone(),
+                                        color: f.color,
                                     })
                                     .collect(),
                             );

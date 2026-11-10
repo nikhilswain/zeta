@@ -14,17 +14,18 @@ use zeta_core::Feature;
 use zeta_shelf::Item;
 use zeta_ui::flyout::Rect;
 use zeta_ui::island::Repeat as RepeatView;
+use zeta_ui::island::calendar as cal;
 use zeta_ui::island::editor::{self, EditorView};
 use zeta_ui::island::goo::{self, Goo, Pose};
 use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin};
 use zeta_ui::island::music::{self, Tab, panel_height};
 use zeta_ui::island::presence::{PopupLife, Presence};
 use zeta_ui::island::workspace::{self as workspace_grid, Item as Tile, NoteTileView};
+use zeta_ui::island::{CalEvent, CalendarShown, EditorEvent, NoteChange, TodayEvent};
 use zeta_ui::island::{
     ChannelView, IslandUi, LinkView, LyricsState, MediaButton, MusicView, OutputView, TimerAction,
     TimerMode, TimerState, TimerView, tiles,
 };
-use zeta_ui::island::{EditorEvent, NoteChange, TodayEvent};
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::slint::{self, Image};
 use zeta_win::RECT;
@@ -33,6 +34,8 @@ use zeta_win::fluent;
 use zeta_win::island as os;
 use zeta_win::media::{Command, Media, NowPlaying, Repeat};
 use zeta_win::volume;
+use zeta_workspace::calendar::Occurrence;
+use zeta_workspace::clock::Date;
 use zeta_workspace::markdown::{self, Line, Mark};
 use zeta_workspace::notes::Template;
 
@@ -114,6 +117,34 @@ struct Extras {
     day: Cell<i64>,
     /// The Today tile's tab: 0 to do, 1 done.
     today_tab: Cell<u8>,
+    /// What the Calendar shows.
+    cal: RefCell<CalState>,
+}
+
+/// The Calendar's place: its mode, the month shown and the picked day.
+struct CalState {
+    /// 0 day, 1 month, 2 year.
+    mode: i32,
+    /// (year, month); `None` until first shown, then today's.
+    month: Option<(i32, u32)>,
+    picked: Option<Date>,
+    /// The picked day's events, by row, for "Start notes".
+    rows: Vec<Option<Occurrence>>,
+    /// Moves on every change, so the island redraws.
+    generation: u32,
+}
+
+impl Default for CalState {
+    /// Month is where the Calendar starts.
+    fn default() -> Self {
+        Self {
+            mode: 1,
+            month: None,
+            picked: None,
+            rows: Vec::new(),
+            generation: 0,
+        }
+    }
 }
 
 /// Opens a Settings page by its key.
@@ -206,8 +237,8 @@ struct Surface {
     /// The Workspace and calendar generations and the minute the Today tab
     /// last showed.
     today_shown: Option<(u64, u64, i64)>,
-    /// The look, carry-over, day, tab and view last drawn.
-    board_shown: Option<(bool, bool, i64, u8, i32)>,
+    /// The look, carry-over, day, tab, view and calendar change last drawn.
+    board_shown: Option<(bool, bool, i64, u8, i32, u32)>,
     /// A task that came due, shown on the resting pill until the island is
     /// opened or a while has passed.
     reminder: Option<(String, Instant)>,
@@ -1194,7 +1225,14 @@ impl Inner {
         let day = now.today().add_days(self.extras.day.get());
         let tab = self.extras.today_tab.get();
         let shown_view = top.ui.workspace_view_shown();
-        let look = (board, carry, self.extras.day.get(), tab, shown_view);
+        let look = (
+            board,
+            carry,
+            self.extras.day.get(),
+            tab,
+            shown_view,
+            self.extras.cal.borrow().generation,
+        );
         if top.today_shown == Some(shown) && top.board_shown == Some(look) {
             return reminding;
         }
@@ -1240,6 +1278,11 @@ impl Inner {
         items.extend(tiles.iter().enumerate().map(|(i, t)| Tile::Note(i, t.size)));
         let placed = workspace_grid::pack(&items, board);
         top.ui.set_workspace(&view, &tiles, event.as_ref(), &placed);
+        if shown_view == 2 {
+            let panel = self.runtime.borrow().settings().workspace.day_panel;
+            let shown = calendar_shown(&dir, &self.extras, now, calendars.is_some(), panel);
+            top.ui.set_calendar(&shown);
+        }
         if shown_view == 1 {
             let today = now.today();
             let (from, to) = (
@@ -1794,6 +1837,16 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
     });
     let (at, keep) = (dir.clone(), extras.clone());
     ui.on_today(move |event| today_event(&at, &keep, event));
+    let (at, keep, window, settings) = (
+        dir.clone(),
+        extras.clone(),
+        Rc::downgrade(ui),
+        runtime.clone(),
+    );
+    ui.on_calendar(move |event| {
+        let Some(ui) = window.upgrade() else { return };
+        calendar_event(&ui, &at, &keep, &settings, event);
+    });
     let (to, add_at) = (dir.clone(), dir.clone());
     ui.on_week(
         move |id, column| {
@@ -1874,6 +1927,166 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
     });
     let keys = extras.clone();
     ui.on_keys_done(move || give_keys_back(&keys));
+}
+
+/// Occurrences between two local days, `[from, to)`, from every feed.
+fn occurrences(now: zeta_workspace::clock::Now, from: Date, to: Date) -> Vec<Occurrence> {
+    crate::calendar::with(|c| c.between(now.unix_at(from, 0), now.unix_at(to, 0), now))
+        .unwrap_or_default()
+}
+
+/// Build what the Calendar shows from its state.
+fn calendar_shown(
+    dir: &std::path::Path,
+    extras: &Extras,
+    now: zeta_workspace::clock::Now,
+    feeds: bool,
+    panel: bool,
+) -> CalendarShown {
+    let mut state = extras.cal.borrow_mut();
+    let today = now.today();
+    let picked = *state.picked.get_or_insert(today);
+    let (year, month) = *state.month.get_or_insert((picked.year, picked.month));
+    let mode = state.mode;
+    let fetch = |from: Date, to: Date| {
+        if feeds {
+            occurrences(now, from, to)
+        } else {
+            Vec::new()
+        }
+    };
+    let day_events = fetch(picked, picked.add_days(1));
+    let mut shown = CalendarShown {
+        mode,
+        panel,
+        day_title: zeta_workspace::clock::date_text(picked),
+        ..CalendarShown::default()
+    };
+    crate::workspace::with(dir, |ws| {
+        shown.rows = cal::day_view(picked, &day_events, &ws.tasks, now);
+        match mode {
+            1 => {
+                let first = Date::new(year, month, 1);
+                let start = first.add_days(-i64::from(first.weekday()));
+                let events = fetch(start, start.add_days(42));
+                let view = cal::month_view(year, month, picked, &events, &ws.tasks, now);
+                shown.title = view.title;
+                shown.cells = view.cells;
+            }
+            2 => {
+                let events = fetch(Date::new(year, 1, 1), Date::new(year + 1, 1, 1));
+                shown.months = cal::year_view(year, &events, &ws.tasks, now);
+                shown.title = year.to_string();
+            }
+            _ => shown.title = zeta_workspace::clock::date_text(picked),
+        }
+    });
+    // Rows line up with the day's events first, as day_view orders them.
+    state.rows = shown
+        .rows
+        .iter()
+        .map(|row| {
+            row.task
+                .is_none()
+                .then(|| day_events.iter().find(|o| o.title == row.title).cloned())
+                .flatten()
+        })
+        .collect();
+    shown
+}
+
+/// The Calendar asked for another view, day or month, or a change.
+fn calendar_event(
+    ui: &IslandUi,
+    dir: &std::path::Path,
+    extras: &Extras,
+    runtime: &Rc<RefCell<Runtime>>,
+    event: CalEvent,
+) {
+    let now = crate::workspace::now();
+    let today = now.today();
+    let mut open_note = None;
+    {
+        let mut state = extras.cal.borrow_mut();
+        let picked = state.picked.unwrap_or(today);
+        let (year, month) = state.month.unwrap_or((picked.year, picked.month));
+        let first = Date::new(year, month, 1);
+        let cell = |i: usize| first.add_days(i as i64 - i64::from(first.weekday()));
+        match event {
+            CalEvent::Mode(mode) => state.mode = mode,
+            CalEvent::Panel(on) => {
+                runtime.borrow_mut().update(|s| s.workspace.day_panel = on);
+            }
+            CalEvent::Step(n) => match state.mode {
+                0 => {
+                    let day = picked.add_days(i64::from(n));
+                    state.picked = Some(day);
+                    state.month = Some((day.year, day.month));
+                }
+                2 => state.month = Some((year + n, month)),
+                _ => state.month = Some(cal::step_month(year, month, n)),
+            },
+            CalEvent::Today => {
+                state.picked = Some(today);
+                state.month = Some((today.year, today.month));
+            }
+            CalEvent::Pick(i) => {
+                let day = cell(i);
+                state.picked = Some(day);
+                state.month = Some((day.year, day.month));
+            }
+            CalEvent::OpenDay(i) => {
+                let day = cell(i);
+                state.picked = Some(day);
+                state.month = Some((day.year, day.month));
+                state.mode = 0;
+            }
+            CalEvent::OpenMonth(i) => {
+                state.month = Some((year, i as u32 + 1));
+                state.mode = 1;
+            }
+            CalEvent::Notes(i) => {
+                if let Some(Some(o)) = state.rows.get(i) {
+                    let (day, seconds) = now.split(o.start);
+                    let when = if o.all_day {
+                        zeta_workspace::clock::date_text(day)
+                    } else {
+                        format!(
+                            "{} · {}",
+                            zeta_workspace::clock::date_text(day),
+                            zeta_workspace::clock::clock_text(seconds)
+                        )
+                    };
+                    let template = Template::Meeting {
+                        title: o.title.clone(),
+                        when,
+                        location: o.location.clone(),
+                        key: format!("{}@{}", o.title, o.start),
+                    };
+                    open_note = crate::workspace::with(dir, |ws| {
+                        let id = ws.notes.add_from(template, now.unix);
+                        if id.is_some() {
+                            ws.notes_changed();
+                        }
+                        id
+                    });
+                }
+            }
+            CalEvent::Add(text) => {
+                crate::workspace::with(dir, |ws| {
+                    if ws.tasks.add_on(&text, Some(picked), now).is_some() {
+                        ws.tasks_changed();
+                    }
+                });
+            }
+        }
+        state.generation = state.generation.wrapping_add(1);
+    }
+    if let Some(id) = open_note {
+        ui.set_workspace_view(0);
+        ui.set_editor_still(true);
+        open_editor(ui, dir, extras, Some(id));
+    }
 }
 
 /// The Today tile changed a task or the day it shows.
@@ -2260,6 +2473,7 @@ fn smoke_workspace(ui: &IslandUi, board: bool, tab: u8) {
         start: at(25),
         end: at(55),
         all_day: false,
+        color: 0,
     }];
     let event = today::next_event(&events, now);
     view.events = today::event_rows(&events, now);
@@ -2272,6 +2486,69 @@ fn smoke_workspace(ui: &IslandUi, board: bool, tab: u8) {
     ui.set_editor(None, 0, None);
     ui.show_menu(0, 0.0, 0.0, 0);
     ui.set_workspace_view(0);
+}
+
+/// A sample Calendar, not the user's.
+fn smoke_calendar(ui: &IslandUi, mode: i32, panel: bool) {
+    use zeta_workspace::clock::{DAY, Now};
+    let now = Now {
+        unix: Date::new(2026, 11, 10).days() * DAY + 14 * 3600 + 50 * 60,
+        offset: 0,
+    };
+    let at = |day: u32, hour: i64, minute: i64| {
+        now.unix_at(Date::new(2026, 11, day), hour * 3600 + minute * 60)
+    };
+    let event = |title: &str, start: i64, minutes: i64, color: u8, location: &str| Occurrence {
+        title: title.into(),
+        location: location.into(),
+        start,
+        end: start + minutes * 60,
+        all_day: false,
+        color,
+    };
+    let mut events = vec![
+        event("Standup", at(10, 9, 30), 15, 0, ""),
+        event("1:1 with Priya", at(10, 14, 45), 30, 1, "Room 4B"),
+        event("Design review", at(10, 16, 0), 60, 0, "Zoom"),
+        event("Dentist", at(12, 15, 0), 45, 3, "Indiranagar"),
+        event("Diwali dinner", at(8, 19, 0), 120, 2, ""),
+        event("Flight to Pune", at(20, 7, 10), 90, 4, "BLR T2"),
+        event("Book club", at(25, 18, 30), 60, 5, ""),
+    ];
+    for day in [3u32, 17, 24] {
+        events.push(event("Standup", at(day, 9, 30), 15, 0, ""));
+    }
+    let mut tasks = zeta_workspace::tasks::TaskList::default();
+    tasks.add("Prep slides for review at 5pm", now);
+    tasks.add("Pay electricity bill", now);
+    tasks.add_on("Renew passport", Some(Date::new(2026, 11, 18)), now);
+    let picked = now.today();
+    let day: Vec<Occurrence> = events
+        .iter()
+        .filter(|o| now.split(o.start).0 == picked)
+        .cloned()
+        .collect();
+    let mut shown = CalendarShown {
+        mode,
+        panel,
+        day_title: zeta_workspace::clock::date_text(picked),
+        rows: cal::day_view(picked, &day, &tasks, now),
+        ..CalendarShown::default()
+    };
+    match mode {
+        1 => {
+            let month = cal::month_view(2026, 11, picked, &events, &tasks, now);
+            shown.title = month.title;
+            shown.cells = month.cells;
+        }
+        2 => {
+            shown.months = cal::year_view(2026, &events, &tasks, now);
+            shown.title = "2026".into();
+        }
+        _ => shown.title = zeta_workspace::clock::date_text(picked),
+    }
+    ui.set_workspace_view(2);
+    ui.set_calendar(&shown);
 }
 
 /// A sample Week, not the user's.
@@ -2303,6 +2580,7 @@ fn smoke_week(ui: &IslandUi) {
         start,
         end: start + minutes * 60,
         all_day,
+        color: 0,
     };
     let events = [
         event("1:1 with Priya", at(0, 14, 45), 30, false),
@@ -2444,6 +2722,10 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ("workspace-note-menu", workspace_pose(), false),
         ("workspace-more", workspace_pose(), false),
         ("week", workspace_pose(), false),
+        ("calendar-month", workspace_pose(), false),
+        ("calendar-month-panel", workspace_pose(), false),
+        ("calendar-day", workspace_pose(), false),
+        ("calendar-year", workspace_pose(), false),
         ("today-done", workspace_pose(), false),
         ("today-menu", workspace_pose(), false),
         ("note-open", workspace_pose(), false),
@@ -2582,6 +2864,17 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
             ui.set_tab(Tab::Workspace);
             smoke_workspace(ui, false, 0);
             smoke_editor(ui, name == "note-markdown");
+        }
+        "calendar-month" | "calendar-month-panel" | "calendar-day" | "calendar-year" => {
+            ui.set_today_on(true);
+            ui.set_tab(Tab::Workspace);
+            smoke_workspace(ui, false, 0);
+            let mode = match name {
+                "calendar-day" => 0,
+                "calendar-year" => 2,
+                _ => 1,
+            };
+            smoke_calendar(ui, mode, name == "calendar-month-panel");
         }
         "week" => {
             ui.set_today_on(true);

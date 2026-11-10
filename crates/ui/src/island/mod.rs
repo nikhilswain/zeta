@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The island: a liquid overlay at the top of the screen holding the shelf.
 
+pub mod calendar;
 pub mod downloads;
 pub mod editor;
 pub mod goo;
@@ -240,6 +241,37 @@ fn grain() -> slint::Image {
         a: 255,
     };
     slint::Image::from_rgba8_premultiplied(buf)
+}
+
+/// What the Calendar shows.
+#[derive(Debug, Clone, Default)]
+pub struct CalendarShown {
+    pub mode: i32,
+    pub panel: bool,
+    pub title: String,
+    pub cells: Vec<calendar::Cell>,
+    pub rows: Vec<calendar::DayRow>,
+    pub day_title: String,
+    pub months: Vec<calendar::MiniMonth>,
+}
+
+/// What the Calendar asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CalEvent {
+    /// 0 day, 1 month, 2 year.
+    Mode(i32),
+    Panel(bool),
+    Step(i32),
+    Today,
+    /// A month cell picked, by index.
+    Pick(usize),
+    /// A month cell double-clicked: open that day.
+    OpenDay(usize),
+    /// A year's month clicked, 0 January.
+    OpenMonth(usize),
+    /// "Start notes" on a day row, by index.
+    Notes(usize),
+    Add(String),
 }
 
 /// What the Today tile asks for.
@@ -732,6 +764,82 @@ impl IslandUi {
     }
 
     /// What the add line understood, shown at its end; "" for nothing.
+    /// The Calendar: its mode (0 day, 1 month, 2 year), title, month cells,
+    /// the picked day's rows and title, and the year's months.
+    pub fn set_calendar(&self, shown: &CalendarShown) {
+        let w = &self.window;
+        w.set_cal_mode(shown.mode);
+        w.set_cal_panel(shown.panel);
+        w.set_cal_title(shown.title.as_str().into());
+        w.set_cal_day_title(shown.day_title.as_str().into());
+        let cells: Vec<crate::CalCellData> = shown
+            .cells
+            .iter()
+            .map(|c| crate::CalCellData {
+                day: c.date.day as i32,
+                out: c.out,
+                today: c.today,
+                picked: c.picked,
+                dots: slint::ModelRc::new(VecModel::from(
+                    c.dots.iter().map(|d| i32::from(*d)).collect::<Vec<_>>(),
+                )),
+            })
+            .collect();
+        w.set_cal_cells(slint::ModelRc::new(VecModel::from(cells)));
+        let rows: Vec<crate::DayRowData> = shown
+            .rows
+            .iter()
+            .map(|r| crate::DayRowData {
+                time: r.time.as_str().into(),
+                title: r.title.as_str().into(),
+                color: i32::from(r.color),
+                now: r.now,
+                task: r.task.map_or(-1, |id| count(id as usize)),
+                done: r.done,
+                location: r.location.as_str().into(),
+            })
+            .collect();
+        w.set_cal_rows(slint::ModelRc::new(VecModel::from(rows)));
+        let months: Vec<crate::MiniMonthData> = shown
+            .months
+            .iter()
+            .map(|m| crate::MiniMonthData {
+                name: m.name.as_str().into(),
+                offset: i32::from(m.offset),
+                levels: slint::ModelRc::new(VecModel::from(
+                    m.levels.iter().map(|l| i32::from(*l)).collect::<Vec<_>>(),
+                )),
+            })
+            .collect();
+        w.set_cal_months(slint::ModelRc::new(VecModel::from(months)));
+    }
+
+    pub fn on_calendar(&self, f: impl Fn(CalEvent) + 'static) {
+        let f = Rc::new(f);
+        let at = |i: i32| usize::try_from(i).unwrap_or(0);
+        let g = f.clone();
+        self.window.on_cal_mode_set(move |m| g(CalEvent::Mode(m)));
+        let g = f.clone();
+        self.window
+            .on_cal_panel_set(move |on| g(CalEvent::Panel(on)));
+        let g = f.clone();
+        self.window.on_cal_step(move |n| g(CalEvent::Step(n)));
+        let g = f.clone();
+        self.window.on_cal_today(move || g(CalEvent::Today));
+        let g = f.clone();
+        self.window.on_cal_pick(move |i| g(CalEvent::Pick(at(i))));
+        let g = f.clone();
+        self.window
+            .on_cal_open_day(move |i| g(CalEvent::OpenDay(at(i))));
+        let g = f.clone();
+        self.window
+            .on_cal_open_month(move |i| g(CalEvent::OpenMonth(at(i))));
+        let g = f.clone();
+        self.window.on_cal_notes(move |i| g(CalEvent::Notes(at(i))));
+        self.window
+            .on_cal_add(move |text| f(CalEvent::Add(text.to_string())));
+    }
+
     /// The Week's columns.
     pub fn set_week(&self, week: &today::WeekView) {
         let columns: Vec<crate::WeekColumnData> = week

@@ -102,6 +102,8 @@ pub struct Occurrence {
     pub start: i64,
     pub end: i64,
     pub all_day: bool,
+    /// Its feed's colour, 0..6; set by whoever holds the feeds.
+    pub color: u8,
 }
 
 type Params = Vec<(String, String)>;
@@ -527,6 +529,7 @@ impl Calendar {
                         start,
                         end: start + length,
                         all_day: matches!(event.start, Stamp::Date(_)),
+                        color: 0,
                     });
                 }
             };

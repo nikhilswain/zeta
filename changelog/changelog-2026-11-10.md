@@ -11,3 +11,4 @@
 - 15:12 — Today tile: To do and Done tabs, step through days, the day's calendar events under the tasks, a task menu (edit in place, priority, move to today, tomorrow, next week or the Inbox, delete) and a bell when the add line hears a time
 - 15:23 — A checkbox line with a date in a note ("- [ ] send draft tmrw 5pm") is also a task: it shows on Today with the note's colour, rings at its time, and ticking it in either place ticks both; deleting the line deletes the task
 - 15:33 — Week view: an Inbox column for undated tasks, then a column per day with its calendar events and tasks; drag a task to another day (or back to the Inbox), and add straight into any column
+- 15:47 — Calendar view: a month grid with a coloured dot per event (each feed its own colour, tasks green) and a collapsible panel for the picked day; a day's timed list with Now marked; a year of tiny months that brighten on busy days; Start notes on an event opens its meeting note
