@@ -548,13 +548,21 @@ component AgentCard inherits Rectangle {
         color: #ffffff80;
         overflow: elide;
     }
-    Text {
+    cost := Text {
         x: 12px;
         y: 46px;
         text: root.card.cost;
         font-size: root.card.compact ? 20px : 24px;
         font-weight: 700;
         color: white;
+    }
+    // What the tokens would cost at API prices, not what a plan charges.
+    if !root.card.compact: Text {
+        x: 12px + cost.preferred-width + 6px;
+        y: 46px + cost.preferred-height - self.preferred-height - 4px;
+        text: "API value";
+        font-size: 10px;
+        color: #ffffff80;
     }
     Text {
         x: 12px;

@@ -117,10 +117,10 @@ fn card(p: &ProviderSummary, live: bool, now: i64, compact: bool) -> AgentCardVi
     } else if let Some(b) = &p.block {
         (
             if compact {
-                format!("Window · {} left", until(b.end - now))
+                format!("≈{} left", until(b.end - now))
             } else {
                 format!(
-                    "5-hour window · {} so far · {} left",
+                    "5-hour window · {} so far · ≈{} left",
                     dollars(b.totals.cost),
                     until(b.end - now)
                 )
@@ -149,13 +149,13 @@ fn card(p: &ProviderSummary, live: bool, now: i64, compact: bool) -> AgentCardVi
     };
     let detail = if p.today.requests == 0 {
         if compact {
-            "Quiet today"
+            "API value"
         } else {
             "Nothing yet today"
         }
         .to_string()
     } else if compact {
-        format!("{} tokens", tokens(p.today.tokens))
+        "API value".to_string()
     } else {
         format!(
             "{} tokens · {} requests",
@@ -304,7 +304,7 @@ mod tests {
         assert!(cards[0].live && !cards[1].live);
         assert_eq!(cards[0].bars[5], 1.0);
         assert_eq!(cards[0].bars[6], 0.5);
-        assert_eq!(cards[0].limit, "5-hour window · $28.00 so far · 4 h left");
+        assert_eq!(cards[0].limit, "5-hour window · $28.00 so far · ≈4 h left");
         assert!((cards[0].limit_fill - 0.2).abs() < 1e-6);
         assert_eq!(cards[1].limit, "Weekly limit 42% used · resets in 2 days");
         assert_eq!(cards[1].detail, "Nothing yet today");
