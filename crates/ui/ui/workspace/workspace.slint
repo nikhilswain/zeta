@@ -19,7 +19,8 @@ export component WorkspaceGrid inherits Rectangle {
     property <length> dots: root.pages > 1 ? 14px : 0;
     property <length> cell-w: (root.width - 3 * root.gap) / 4;
     property <length> cell-h: (root.height - root.dots - root.gap) / 2;
-    callback open-note(int);
+    /// A note clicked, and its tile's rect in the grid.
+    callback open-note(int, length, length, length, length);
     /// The menu of the note at this index, at (x, y) in the grid.
     callback note-menu(int, length, length);
     callback note-delete(int);
@@ -86,7 +87,10 @@ export component WorkspaceGrid inherits Rectangle {
                     height: parent.height;
                     note: root.notes[slot.index];
                     grain: root.grain;
-                    open => { root.open-note(root.notes[slot.index].id); }
+                    open => {
+                        root.open-note(root.notes[slot.index].id,
+                            parent.x - root.page * (root.width + root.gap), parent.y, parent.width, parent.height);
+                    }
                     menu(x, y) => { root.note-menu(slot.index, parent.x + x - root.page * (root.width + root.gap), parent.y + y); }
                     delete => { root.note-delete(root.notes[slot.index].id); }
                     dropped(x, y) => {

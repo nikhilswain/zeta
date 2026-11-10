@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use zeta_core::Feature;
 use zeta_shelf::Item;
 use zeta_ui::flyout::Rect;
-use zeta_ui::island::NoteChange;
 use zeta_ui::island::Repeat as RepeatView;
+use zeta_ui::island::editor::{self, EditorView};
 use zeta_ui::island::goo::{self, Goo, Pose};
 use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin};
 use zeta_ui::island::music::{self, Tab, panel_height};
@@ -24,6 +24,7 @@ use zeta_ui::island::{
     ChannelView, IslandUi, LinkView, LyricsState, MediaButton, MusicView, OutputView, TimerAction,
     TimerMode, TimerState, TimerView, tiles,
 };
+use zeta_ui::island::{EditorEvent, NoteChange};
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::slint::{self, Image};
 use zeta_win::RECT;
@@ -32,6 +33,7 @@ use zeta_win::fluent;
 use zeta_win::island as os;
 use zeta_win::media::{Command, Media, NowPlaying, Repeat};
 use zeta_win::volume;
+use zeta_workspace::markdown::{self, Line, Mark};
 use zeta_workspace::notes::Template;
 
 use crate::downloads::Watcher;
@@ -106,6 +108,8 @@ struct Extras {
     placed: RefCell<Vec<workspace_grid::Placed>>,
     /// Opens a Settings page by its key.
     settings: RefCell<Option<Opener>>,
+    /// The note open in the editor, and its lines.
+    editing: RefCell<Option<(u64, Vec<Line>)>>,
 }
 
 /// Opens a Settings page by its key.
@@ -209,6 +213,40 @@ impl IslandHost {
     /// for that.
     pub fn on_settings(&self, f: impl Fn(&str) + 'static) {
         *self.inner.borrow().extras.settings.borrow_mut() = Some(Box::new(f));
+    }
+
+    /// The note shortcut: open the island on the Workspace with the last
+    /// note expanded and ready to type; pressed again, put it away.
+    pub fn open_note(&self) {
+        let mut inner = self.inner.borrow_mut();
+        let inner = &mut *inner;
+        let t_ms = Instant::now().duration_since(inner.epoch).as_millis() as u64;
+        let (extras, runtime) = (inner.extras.clone(), inner.runtime.clone());
+        let Some(top) = inner.top.as_mut() else {
+            return;
+        };
+        if !top.ui.today_on() {
+            return;
+        }
+        let dir = runtime.borrow().data_root().to_path_buf();
+        if extras.editing.borrow().is_some() && top.ui.has_focus() {
+            top.ui.set_editor(None, 0, None);
+            extras.editing.borrow_mut().take();
+            give_keys_back(&extras);
+            return;
+        }
+        let days = runtime.borrow().settings().workspace.clear_after_days;
+        crate::workspace::with(&dir, |ws| {
+            if ws.notes.expire(days, crate::workspace::now().unix) {
+                ws.notes_changed();
+            }
+        });
+        top.ui.set_tab(Tab::Workspace);
+        top.ui.set_workspace_view(0);
+        top.ui.set_editor_still(true);
+        open_editor(&top.ui, &dir, &extras, None);
+        top.presence.open_now(t_ms);
+        take_keys(&top.ui, &extras);
     }
 
     pub fn new(runtime: Rc<RefCell<Runtime>>) -> Self {
@@ -1759,35 +1797,201 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
         let Some(ui) = window.upgrade() else { return };
         note_change(&ui, &at, &keep, &settings, change);
     });
-    let opener = runtime.clone();
+    let (at, window, keep) = (dir.clone(), Rc::downgrade(ui), extras.clone());
     ui.on_open_note(move |id| {
-        crate::workspace::with(&dir, |ws| {
-            ws.notes.select(id);
-        });
-        crate::scratchpad::open(&opener.borrow());
+        let Some(ui) = window.upgrade() else { return };
+        ui.set_editor_still(false);
+        open_editor(&ui, &at, &keep, Some(id));
+    });
+    let (window, keep) = (Rc::downgrade(ui), extras.clone());
+    ui.on_editor(move |event| {
+        let Some(ui) = window.upgrade() else { return };
+        editor_event(&ui, &dir, &keep, event);
     });
     let (window, keys) = (Rc::downgrade(ui), extras.clone());
     ui.on_wants_keys(move || {
-        let Some(ui) = window.upgrade() else { return };
-        if keys.typing.get().is_some() && ui.has_focus() {
-            return;
-        }
-        if let Some(hwnd) = hwnd_of(ui.window()) {
-            if keys.typing.get().is_none() {
-                keys.typed_from
-                    .set(os::foreground_window().filter(|w| *w != hwnd));
-            }
-            keys.typing.set(Some(Instant::now()));
-            fluent::bring_forward(hwnd);
+        if let Some(ui) = window.upgrade() {
+            take_keys(&ui, &keys);
         }
     });
     let keys = extras.clone();
-    ui.on_keys_done(move || {
-        keys.typing.set(None);
-        if let Some(before) = keys.typed_from.take() {
-            fluent::bring_forward(before);
+    ui.on_keys_done(move || give_keys_back(&keys));
+}
+
+/// Bring the island forward to type in, remembering the window that had
+/// the keyboard.
+fn take_keys(ui: &IslandUi, keys: &Extras) {
+    if keys.typing.get().is_some() && ui.has_focus() {
+        return;
+    }
+    if let Some(hwnd) = hwnd_of(ui.window()) {
+        if keys.typing.get().is_none() {
+            keys.typed_from
+                .set(os::foreground_window().filter(|w| *w != hwnd));
         }
+        keys.typing.set(Some(Instant::now()));
+        fluent::bring_forward(hwnd);
+    }
+}
+
+fn give_keys_back(keys: &Extras) {
+    keys.typing.set(None);
+    if let Some(before) = keys.typed_from.take() {
+        fluent::bring_forward(before);
+    }
+}
+
+/// Expand note `id`, or the last one used (a new one if there is none),
+/// with the cursor at the end of its last line.
+fn open_editor(ui: &IslandUi, dir: &std::path::Path, extras: &Extras, id: Option<u64>) {
+    let now = crate::workspace::now().unix;
+    let opened = crate::workspace::with(dir, |ws| {
+        let id = match id.or_else(|| ws.notes.selected().map(|p| p.id)) {
+            Some(id) => id,
+            None => {
+                let id = ws.notes.add_from(Template::Note, now)?;
+                ws.notes_changed();
+                id
+            }
+        };
+        if ws.notes.select(id) {
+            ws.notes_changed();
+        }
+        let pad = ws.notes.get(id)?;
+        let lines = markdown::lines(&pad.text);
+        let index = ws.notes.pads.iter().position(|p| p.id == id)?;
+        let view = EditorView::new(pad, &lines, &ws.notes, now);
+        Some((id, lines, view, index))
     });
+    let Some((id, lines, view, index)) = opened else {
+        return;
+    };
+    let last = lines.len().saturating_sub(1);
+    ui.set_editor(Some((&view, index)), last, None);
+    *extras.editing.borrow_mut() = Some((id, lines));
+}
+
+/// Save the open note's lines; redraw every row with the cursor on `row`,
+/// `cursor` bytes in, when the rows themselves changed.
+fn save_lines(
+    ui: &IslandUi,
+    dir: &std::path::Path,
+    id: u64,
+    lines: &[Line],
+    redraw: Option<(usize, Option<usize>)>,
+) -> bool {
+    let now = crate::workspace::now().unix;
+    let shown = crate::workspace::with(dir, |ws| {
+        if ws.notes.set_text(id, &markdown::join(lines), now) {
+            ws.notes_changed();
+        }
+        let pad = ws.notes.get(id)?;
+        let index = ws.notes.pads.iter().position(|p| p.id == id)?;
+        Some((EditorView::new(pad, lines, &ws.notes, now), index))
+    });
+    let Some((view, index)) = shown else {
+        ui.set_editor(None, 0, None);
+        return false;
+    };
+    match redraw {
+        Some((row, cursor)) => ui.set_editor(Some((&view, index)), row, cursor),
+        None => ui.set_editor_meta(&view.meta, &view.name),
+    }
+    true
+}
+
+fn editor_event(ui: &IslandUi, dir: &std::path::Path, extras: &Extras, event: EditorEvent) {
+    let Some((id, lines)) = extras.editing.borrow().clone() else {
+        return;
+    };
+    let (lines, redraw) = match event {
+        EditorEvent::Back => {
+            ui.set_editor(None, 0, None);
+            extras.editing.borrow_mut().take();
+            return;
+        }
+        EditorEvent::Jump(other) => {
+            ui.set_editor_still(true);
+            open_editor(ui, dir, extras, Some(other));
+            return;
+        }
+        EditorEvent::Rename(name) => {
+            crate::workspace::with(dir, |ws| {
+                if ws.notes.rename(id, &name) {
+                    ws.notes_changed();
+                }
+            });
+            (lines, None)
+        }
+        EditorEvent::Edit(row, raw) => {
+            let lines = editor::edit(&lines, row, &raw);
+            if let Some(line) = lines.get(row) {
+                ui.set_editor_row(row, &editor::row(line));
+            }
+            (lines, None)
+        }
+        EditorEvent::Enter(row, raw, cursor) => {
+            let tail = raw.len().saturating_sub(cursor.min(raw.len()));
+            let (lines, focus) = editor::split(&lines, row, &raw, cursor);
+            let at = lines
+                .get(focus)
+                .map_or(0, |l| markdown::raw(l).len().saturating_sub(tail));
+            (lines, Some((focus, Some(at))))
+        }
+        EditorEvent::BackspaceStart(row) => {
+            let (lines, focus, at) = editor::merge(&lines, row);
+            (lines, Some((focus, Some(at))))
+        }
+        EditorEvent::Tick(row) => {
+            let mut lines = lines;
+            if let Some(line) = lines.get_mut(row)
+                && let Mark::Check(done) = line.mark
+            {
+                line.set_checked(!done);
+                ui.set_editor_row(row, &editor::row(line));
+            }
+            (lines, None)
+        }
+        EditorEvent::Tool(row, mark) => {
+            let mut lines = lines;
+            let mark = match mark {
+                0 => Mark::Bullet,
+                1 => Mark::Check(false),
+                2 => Mark::Quote,
+                _ => Mark::Heading(1),
+            };
+            if let Some(line) = lines.get_mut(row) {
+                markdown::toggle_mark(line, mark);
+            }
+            (lines, Some((row, None)))
+        }
+    };
+    if save_lines(ui, dir, id, &lines, redraw) {
+        *extras.editing.borrow_mut() = Some((id, lines));
+    } else {
+        extras.editing.borrow_mut().take();
+    }
+}
+
+/// The note menu changed the open note: show it again, or close it when
+/// it was deleted.
+fn editor_follow(ui: &IslandUi, dir: &std::path::Path, extras: &Extras) {
+    let Some((id, lines)) = extras.editing.borrow().clone() else {
+        return;
+    };
+    let gone = crate::workspace::with(dir, |ws| ws.notes.get(id).is_none());
+    if gone {
+        ui.set_editor(None, 0, None);
+        extras.editing.borrow_mut().take();
+    } else {
+        save_lines(
+            ui,
+            dir,
+            id,
+            &lines,
+            Some((lines.len().saturating_sub(1), None)),
+        );
+    }
 }
 
 /// A menu or tile asked the notes for something.
@@ -1878,6 +2082,7 @@ fn note_change(
             ws.notes_changed();
         }
     });
+    editor_follow(ui, dir, extras);
     match toast {
         Some((text, undo)) => {
             ui.set_undo(&text);
@@ -1970,6 +2175,47 @@ fn smoke_workspace(ui: &IslandUi, board: bool) {
     ui.set_workspace(&view, &tiles, event.as_ref(), &placed);
     ui.set_hint(if board { "" } else { "Tmrw 5:00 PM · #home" });
     ui.set_undo("");
+    ui.set_editor(None, 0, None);
+    ui.show_menu(0, 0.0, 0.0, 0);
+}
+
+/// A note open in the editor: a short list with the cursor on a checkbox,
+/// or every mark rendered.
+fn smoke_editor(ui: &IslandUi, every_mark: bool) {
+    use zeta_workspace::notes::Notebook;
+    let now = 1_800_000_000;
+    let text = if every_mark {
+        "# Trip to Goa\n## Before we go\nPack light, **really** light. Check *the* weather.\n- sunscreen\n- charger\n- [x] book cab\n- [ ] confirm hotel\n1. Day one: beach\n2. Day two: fort\n> Holidays are for doing nothing.\nhttps://example.com/itinerary"
+    } else {
+        "Pick up on the way home\n- [x] bread\n- [ ] oat milk\n- [ ] eggs\n- [ ] coffee beans"
+    };
+    let mut book = Notebook::default();
+    book.pads.clear();
+    let Some(id) = book.add_from(Template::Note, now - 600) else {
+        return;
+    };
+    book.rename(
+        id,
+        if every_mark {
+            "Trip to Goa"
+        } else {
+            "Groceries"
+        },
+    );
+    book.set_text(id, text, now - 120);
+    book.set_color(id, if every_mark { 3 } else { 2 });
+    for name in ["Ideas", "Standup", "Reading"] {
+        if let Some(other) = book.add_from(Template::Note, now) {
+            book.rename(other, name);
+        }
+    }
+    let Some(pad) = book.get(id) else { return };
+    let lines = markdown::lines(&pad.text);
+    let view = EditorView::new(pad, &lines, &book, now);
+    ui.set_editor_still(true);
+    // With every mark, no row has the cursor, so every line renders.
+    let row = if every_mark { usize::MAX } else { 3 };
+    ui.set_editor(Some((&view, 0)), row, None);
 }
 
 /// `zeta --island-smoke`: draw the island in each pose off-screen, with a
@@ -2055,6 +2301,8 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ("workspace-board", workspace_pose(), false),
         ("workspace-note-menu", workspace_pose(), false),
         ("workspace-more", workspace_pose(), false),
+        ("note-open", workspace_pose(), false),
+        ("note-markdown", workspace_pose(), false),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -2184,6 +2432,12 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         "links" => ui.set_tab(Tab::Links),
         "timer" | "timer-running" => ui.set_tab(Tab::Timer),
         "rest-reminder" => ui.set_reminder("Call mom"),
+        "note-open" | "note-markdown" => {
+            ui.set_today_on(true);
+            ui.set_tab(Tab::Workspace);
+            smoke_workspace(ui, false);
+            smoke_editor(ui, name == "note-markdown");
+        }
         "workspace" | "workspace-board" | "workspace-note-menu" | "workspace-more" => {
             ui.set_system_on(true);
             ui.set_mixer_on(true);

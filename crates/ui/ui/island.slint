@@ -4,6 +4,7 @@
 import { Icon, Motion } from "controls.slint";
 import { WorkspaceGrid, ViewSwitch } from "workspace/workspace.slint";
 import { NoteMenu, NewMenu, MoreMenu, UndoToast, TrashRowData } from "workspace/menu.slint";
+import { NoteEditor, EditorRowData, JumpData } from "workspace/editor.slint";
 import { NoteTileData, NoteLineData, EventTileData, TileSlotData } from "workspace/tiles.slint";
 import { TaskRowData, TodayData } from "workspace/today.slint";
 import "../fonts/Inter.ttf";
@@ -1164,7 +1165,31 @@ export component Island inherits Window {
     in-out property <length> ws-menu-x;
     in-out property <length> ws-menu-y;
     in-out property <int> ws-menu-index;
+    /// A note is open in the editor.
+    in property <bool> ws-editing;
+    in property <int> ed-id;
+    in property <int> ed-index;
+    in property <string> ed-name;
+    in property <int> ed-tint;
+    in property <string> ed-meta;
+    in property <[EditorRowData]> ed-rows;
+    in property <[JumpData]> ed-others;
+    in property <bool> ed-still;
+    in-out property <int> ed-focus;
+    in-out property <int> ed-cursor;
+    property <length> ed-from-x;
+    property <length> ed-from-y;
+    property <length> ed-from-w;
+    property <length> ed-from-h;
     callback open-note(int);
+    callback ed-edit(int, string);
+    callback ed-enter(int, string, int);
+    callback ed-backspace(int);
+    callback ed-tick(int);
+    callback ed-tool(int, int);
+    callback ed-rename(string);
+    callback ed-jump(int);
+    callback ed-back();
     callback note-rename(int, string);
     callback note-recolor(int, int);
     callback note-resize(int, int);
@@ -1626,7 +1651,15 @@ export component Island inherits Window {
             grain: root.grain;
             pages: root.ws-pages;
             page <=> root.ws-page;
-            open-note(id) => { root.open-note(id); }
+            opacity: root.ws-editing ? 0 : 1;
+            animate opacity { duration: Motion.normal; }
+            open-note(id, x, y, w, h) => {
+                root.ed-from-x = x;
+                root.ed-from-y = y;
+                root.ed-from-w = w;
+                root.ed-from-h = h;
+                root.open-note(id);
+            }
             note-menu(index, x, y) => {
                 root.ws-menu-index = index;
                 root.ws-menu-x = 12px + x;
@@ -1647,6 +1680,56 @@ export component Island inherits Window {
             task-remove(id) => { root.task-remove(id); }
             wants-keys => { root.wants-keys(); }
             keys-done => { root.keys-done(); }
+        }
+
+        if root.tab == 7 && root.today-on && root.ws-view == 0 && root.ws-editing: NoteEditor {
+            x: 12px;
+            y: 46px;
+            width: parent.width - 24px;
+            height: parent.height - 46px - 12px;
+            name: root.ed-name;
+            tint: root.ed-tint;
+            meta: root.ed-meta;
+            rows: root.ed-rows;
+            others: root.ed-others;
+            grain: root.grain;
+            still: root.ed-still;
+            from-x: root.ed-from-x;
+            from-y: root.ed-from-y;
+            from-w: root.ed-from-w;
+            from-h: root.ed-from-h;
+            focus-row <=> root.ed-focus;
+            cursor <=> root.ed-cursor;
+            edit-row(row, text) => { root.ed-edit(row, text); }
+            enter(row, text, at) => { root.ed-enter(row, text, at); }
+            backspace-start(row) => { root.ed-backspace(row); }
+            tick(row) => { root.ed-tick(row); }
+            tool(row, mark) => { root.ed-tool(row, mark); }
+            rename(name) => { root.ed-rename(name); }
+            jump(id) => { root.ed-jump(id); }
+            menu(x, y) => {
+                root.ws-menu-index = root.ed-index;
+                root.ws-menu-x = 12px + x;
+                root.ws-menu-y = 46px + y;
+                root.ws-menu = 1;
+            }
+            back => {
+                ws-esc.focus();
+                root.ed-back();
+            }
+            wants-keys => { root.wants-keys(); }
+        }
+        // After the editor closes, a second Escape hands the keyboard back.
+        ws-esc := FocusScope {
+            width: 0;
+            height: 0;
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.keys-done();
+                    return accept;
+                }
+                reject
+            }
         }
 
         // Workspace menus, over everything on the tab.

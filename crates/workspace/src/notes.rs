@@ -386,9 +386,13 @@ fn has_open_box(text: &str) -> bool {
     })
 }
 
-/// Words in a text, for the card's footer.
+/// Words in a text, for the card's footer; list marks, quotes and heading
+/// marks are not words.
 pub fn words(text: &str) -> usize {
-    text.split_whitespace().count()
+    crate::markdown::lines(text)
+        .iter()
+        .map(|line| line.body.split_whitespace().count())
+        .sum()
 }
 
 #[cfg(test)]
@@ -423,6 +427,16 @@ mod tests {
         assert_eq!(book.trash[0].pad.text, "old");
         assert_eq!(book.selected, fresh);
         assert_eq!(words(" two  words "), 2);
+        assert_eq!(
+            words(
+                "# Trip
+- [ ] book cab
+1. pack
+> calm"
+            ),
+            5,
+            "marks are not words"
+        );
     }
 
     #[test]

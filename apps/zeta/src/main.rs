@@ -35,7 +35,6 @@ mod mic;
 mod mixer;
 mod monitor;
 mod runtime;
-mod scratchpad;
 #[allow(dead_code)]
 mod status;
 mod ui_host;
@@ -424,7 +423,7 @@ fn tray_smoke(millis: Option<&String>) -> i32 {
 const CLEAN_CLIPBOARD_HOTKEY: u32 = 15;
 const MIC_MUTE_HOTKEY: u32 = 16;
 const PASTE_PLAIN_HOTKEY: u32 = 17;
-const SCRATCHPAD_HOTKEY: u32 = 18;
+pub(crate) const SCRATCHPAD_HOTKEY: u32 = 18;
 
 /// Install the hook for a few seconds and print every wheel event it sees.
 /// This is the diagnostic for "does my input reach the hook at all".
@@ -1406,32 +1405,7 @@ fn smoke_step(
 ) {
     use zeta_ui::slint;
     let Some(page) = SMOKE_PAGES.get(index) else {
-        let ui = match scratchpad::smoke_window(false) {
-            Ok(ui) => ui,
-            Err(err) => {
-                elog!("ui-smoke scratchpad window: {err}");
-                failed.set(true);
-                let _ = slint::quit_event_loop();
-                return;
-            }
-        };
-        slint::Timer::single_shot(Duration::from_millis(400), move || {
-            let path = dir.join(format!("{:02}-scratchpad-window.png", index + 1));
-            let saved = ui
-                .window()
-                .take_snapshot()
-                .map_err(|err| err.to_string())
-                .and_then(|shot| save_png(&path, &shot));
-            match saved {
-                Ok(()) => out!("ui-smoke: {}", path.display()),
-                Err(err) => {
-                    elog!("ui-smoke scratchpad window: {err}");
-                    failed.set(true);
-                }
-            }
-            ui.hide();
-            let _ = slint::quit_event_loop();
-        });
+        let _ = slint::quit_event_loop();
         return;
     };
     host.borrow_mut().show_quietly(page);
@@ -1554,7 +1528,9 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                     TrayEvent::ShowSettings(page) => host.borrow_mut().show(page.as_deref()),
                     TrayEvent::LeftClick => host.borrow_mut().toggle_flyout(),
                     TrayEvent::Hotkey(id) if id == SCRATCHPAD_HOTKEY => {
-                        scratchpad::toggle(&runtime.borrow());
+                        if let Some(island) = &island {
+                            island.open_note();
+                        }
                     }
                     TrayEvent::Quit => {
                         workspace::flush();
@@ -1568,14 +1544,6 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                             .borrow_mut()
                             .handle_tray(event, &mut tray.borrow_mut());
                         host.borrow_mut().tick();
-                        if !runtime
-                            .borrow()
-                            .settings()
-                            .is_installed(Feature::Scratchpad)
-                        {
-                            scratchpad::close();
-                        }
-                        scratchpad::sync();
                         {
                             let runtime = runtime.borrow();
                             let settings = runtime.settings();

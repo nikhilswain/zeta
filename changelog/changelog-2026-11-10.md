@@ -7,3 +7,4 @@
 - 05:08 — Tasks understand tom for tomorrow, #tags and ! for important; deleted notes wait 30 days in Recently deleted
 - 05:47 — The island's Workspace tab: notes, lists and Today as a bento grid in paper colours, with pages, a board look and the next event; set in Inter
 - 06:03 — Workspace tiles: right-click or ⋯ for rename, colour, size, pin, duplicate and delete; 🗑 on hover with Undo; drag to reorder; new notes from templates (checklist, meeting notes, daily log); Recently deleted and the board look under ⋯
+- 13:12 — Notes open inside the island: the tile grows to fill the Workspace, the line you're on shows its marks and the rest render, Enter continues lists, a toolbar for list, checkbox, quote and heading, dots to jump between notes; Ctrl+Alt+N opens the last note there and the separate Scratchpad window is gone; word counts skip list marks

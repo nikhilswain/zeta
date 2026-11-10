@@ -217,17 +217,7 @@ fn task_data(task: &today::TaskRowView) -> crate::TaskRowData {
 }
 
 fn note_data(note: &workspace::NoteTileView) -> crate::NoteTileData {
-    let lines: Vec<crate::NoteLineData> = note
-        .lines
-        .iter()
-        .map(|line| crate::NoteLineData {
-            mark: line.mark,
-            indent: line.indent,
-            number: line.number,
-            body: slint::StyledText::from_markdown(&line.body)
-                .unwrap_or_else(|_| slint::StyledText::from_plain_text(&line.body)),
-        })
-        .collect();
+    let lines: Vec<crate::NoteLineData> = note.lines.iter().map(line_data).collect();
     crate::NoteTileData {
         id: count(note.id as usize),
         name: note.name.as_str().into(),
@@ -249,6 +239,39 @@ fn grain() -> slint::Image {
         a: 255,
     };
     slint::Image::from_rgba8_premultiplied(buf)
+}
+
+/// What the open note's editor asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditorEvent {
+    /// A row now reads this, as typed.
+    Edit(usize, String),
+    /// Enter on a row: its text and the cursor's byte offset.
+    Enter(usize, String, usize),
+    BackspaceStart(usize),
+    Tick(usize),
+    /// A toolbar mark on a row: 0 bullet, 1 checkbox, 2 quote, 3 heading.
+    Tool(usize, i32),
+    Rename(String),
+    Jump(u64),
+    Back,
+}
+
+fn editor_row((line, raw): &(workspace::NoteLineView, String)) -> crate::EditorRowData {
+    crate::EditorRowData {
+        line: line_data(line),
+        raw: raw.as_str().into(),
+    }
+}
+
+fn line_data(line: &workspace::NoteLineView) -> crate::NoteLineData {
+    crate::NoteLineData {
+        mark: line.mark,
+        indent: line.indent,
+        number: line.number,
+        body: slint::StyledText::from_markdown(&line.body)
+            .unwrap_or_else(|_| slint::StyledText::from_plain_text(&line.body)),
+    }
 }
 
 /// What the Workspace's menus and tiles ask for.
@@ -592,6 +615,10 @@ impl IslandUi {
         }
     }
 
+    pub fn today_on(&self) -> bool {
+        self.window.get_today_on()
+    }
+
     /// Offer the Today tab; without it an open Today tab goes back to the
     /// shelf.
     pub fn set_today_on(&self, on: bool) {
@@ -712,6 +739,87 @@ impl IslandUi {
 
     pub fn on_open_note(&self, f: impl Fn(u64) + 'static) {
         self.window.on_open_note(move |id| f(id as u64));
+    }
+
+    /// Show `view` in the editor with the cursor on `row`, `cursor` bytes in
+    /// (`None` for the end); `None` closes it. `index` is the note's place
+    /// among the tiles, for its menu.
+    pub fn set_editor(
+        &self,
+        view: Option<(&editor::EditorView, usize)>,
+        row: usize,
+        cursor: Option<usize>,
+    ) {
+        let w = &self.window;
+        let Some((view, index)) = view else {
+            w.set_ws_editing(false);
+            return;
+        };
+        w.set_ed_id(count(view.id as usize));
+        w.set_ed_index(count(index));
+        w.set_ed_name(view.name.as_str().into());
+        w.set_ed_tint(i32::from(view.color));
+        w.set_ed_meta(view.meta.as_str().into());
+        let rows: Vec<crate::EditorRowData> = view.rows.iter().map(editor_row).collect();
+        w.set_ed_rows(slint::ModelRc::new(VecModel::from(rows)));
+        let others: Vec<crate::JumpData> = view
+            .others
+            .iter()
+            .map(|(id, color)| crate::JumpData {
+                id: count(*id as usize),
+                color: i32::from(*color),
+            })
+            .collect();
+        w.set_ed_others(slint::ModelRc::new(VecModel::from(others)));
+        w.set_ed_cursor(cursor.map_or(-1, count));
+        w.set_ed_focus(count(row));
+        w.set_ws_editing(true);
+    }
+
+    /// One row changed as typed: render it again without moving the cursor.
+    pub fn set_editor_row(&self, row: usize, line: &(workspace::NoteLineView, String)) {
+        let rows = self.window.get_ed_rows();
+        if row < slint::Model::row_count(&rows) {
+            slint::Model::set_row_data(&rows, row, editor_row(line));
+        }
+    }
+
+    pub fn set_editor_meta(&self, meta: &str, name: &str) {
+        self.window.set_ed_meta(meta.into());
+        self.window.set_ed_name(name.into());
+    }
+
+    /// Draw the editor grown at once; for the smoke shots.
+    pub fn set_editor_still(&self, still: bool) {
+        self.window.set_ed_still(still);
+    }
+
+    pub fn on_editor(&self, f: impl Fn(EditorEvent) + 'static) {
+        let f = Rc::new(f);
+        let row = |r: i32| usize::try_from(r).unwrap_or(0);
+        let g = f.clone();
+        self.window
+            .on_ed_edit(move |r, text| g(EditorEvent::Edit(row(r), text.to_string())));
+        let g = f.clone();
+        self.window.on_ed_enter(move |r, text, at| {
+            g(EditorEvent::Enter(row(r), text.to_string(), row(at)))
+        });
+        let g = f.clone();
+        self.window
+            .on_ed_backspace(move |r| g(EditorEvent::BackspaceStart(row(r))));
+        let g = f.clone();
+        self.window
+            .on_ed_tick(move |r| g(EditorEvent::Tick(row(r))));
+        let g = f.clone();
+        self.window
+            .on_ed_tool(move |r, mark| g(EditorEvent::Tool(row(r), mark)));
+        let g = f.clone();
+        self.window
+            .on_ed_rename(move |name| g(EditorEvent::Rename(name.to_string())));
+        let g = f.clone();
+        self.window
+            .on_ed_jump(move |id| g(EditorEvent::Jump(id as u64)));
+        self.window.on_ed_back(move || f(EditorEvent::Back));
     }
 
     pub fn on_note_change(&self, f: impl Fn(NoteChange) + 'static) {

@@ -398,9 +398,12 @@ impl UiHost {
             }
         });
 
-        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        let (weak, runtime, tray) = (Rc::downgrade(&ui), self.runtime.clone(), self.tray.clone());
         ui.on_scratchpad(move |change| match change {
-            ScratchpadChange::Open => crate::scratchpad::open(&runtime.borrow()),
+            // Same as the note shortcut: the note opens in the island.
+            ScratchpadChange::Open => tray
+                .borrow_mut()
+                .queue(TrayEvent::Hotkey(crate::SCRATCHPAD_HOTKEY)),
             ScratchpadChange::Retention(days) => {
                 runtime
                     .borrow_mut()
