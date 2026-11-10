@@ -336,6 +336,8 @@ pub enum TodayEvent {
     Today,
     /// 0 to do, 1 done.
     Tab(u8),
+    /// A task dragged to just before another, or to the end.
+    Reorder(u64, Option<u64>),
 }
 
 /// What the open note's editor asks for.
@@ -957,6 +959,10 @@ impl IslandUi {
         let g = f.clone();
         self.window
             .on_day_step(move |n| g(TodayEvent::Step(i64::from(n))));
+        let g = f.clone();
+        self.window.on_task_reorder(move |id, before| {
+            g(TodayEvent::Reorder(id as u64, u64::try_from(before).ok()))
+        });
         let g = f.clone();
         self.window.on_day_today(move || g(TodayEvent::Today));
         self.window

@@ -156,6 +156,43 @@ impl TaskList {
         text
     }
 
+    /// A task dragged in a day's list and let go before `before` (or at the
+    /// end): it joins that day if it was carried over from another, and
+    /// takes that place among the day's untimed tasks. Timed tasks keep
+    /// their place by time.
+    pub fn place_before(&mut self, id: u64, before: Option<u64>, day: Date, now: Now) -> bool {
+        let Some(task) = self.get(id) else {
+            return false;
+        };
+        let mut changed = false;
+        if task.due.is_none_or(|d| now.split(d.unix).0 != day) {
+            changed = self.set_day(id, Some(day), now);
+        }
+        let untimed: Vec<u64> = self
+            .day(day, now)
+            .iter()
+            .filter(|t| !t.due.is_some_and(|d| d.timed))
+            .map(|t| t.id)
+            .collect();
+        if !untimed.contains(&id) {
+            return changed;
+        }
+        let mut ids: Vec<u64> = untimed.iter().copied().filter(|&o| o != id).collect();
+        let at = before
+            .and_then(|b| ids.iter().position(|&o| o == b))
+            .unwrap_or(ids.len());
+        ids.insert(at, id);
+        if ids == untimed {
+            return changed;
+        }
+        for (place, other) in ids.iter().enumerate() {
+            if let Some(task) = self.get_mut(*other) {
+                task.order = place as i64;
+            }
+        }
+        true
+    }
+
     /// Move a task to a day, keeping its time of day; `None` puts it in the
     /// Inbox.
     pub fn set_day(&mut self, id: u64, day: Option<Date>, now: Now) -> bool {
@@ -459,6 +496,39 @@ mod tests {
         list.add_on("Water plants", Some(now.today()), now);
         assert_eq!(titles(list.inbox()), ["Someday"]);
         assert_eq!(titles(list.to_do(now.today(), now, true)), ["Water plants"]);
+    }
+
+    #[test]
+    fn dragging_in_a_day_reorders() {
+        let mut list = TaskList::default();
+        let now = now();
+        let today = now.today();
+        let a = list.add_on("A", Some(today), now).unwrap();
+        let b = list.add_on("B", Some(today), now).unwrap();
+        let c = list.add_on("C", Some(today), now).unwrap();
+        let timed = list.add_on("Call at 5pm", Some(today), now).unwrap();
+        let old = list.add_on("Old", Some(today.add_days(-2)), now).unwrap();
+        let titles = |list: &TaskList| -> Vec<String> {
+            list.day(today, now)
+                .iter()
+                .map(|t| t.title.clone())
+                .collect()
+        };
+        assert!(list.place_before(c, Some(a), today, now));
+        assert_eq!(titles(&list), ["Call", "C", "A", "B"]);
+        assert!(list.place_before(c, None, today, now), "to the end");
+        assert_eq!(titles(&list), ["Call", "A", "B", "C"]);
+        assert!(!list.place_before(c, None, today, now), "already there");
+        assert!(
+            !list.place_before(timed, Some(a), today, now),
+            "timed keeps its time"
+        );
+        assert!(
+            list.place_before(old, Some(b), today, now),
+            "a leftover joins the day"
+        );
+        assert_eq!(titles(&list), ["Call", "A", "Old", "B", "C"]);
+        assert!(!list.place_before(999, None, today, now));
     }
 
     #[test]

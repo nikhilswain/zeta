@@ -435,6 +435,10 @@ export component TodayTile inherits Rectangle {
     /// the tile.
     callback menu(int, bool, length, length);
     callback day-step(int);
+    /// A task let go before another (-1: at the end).
+    callback reorder(int, int);
+    /// Where a dragged task would land, as a row; -1 when none is dragged.
+    property <int> drop-at: -1;
     callback day-today();
     callback tab(int);
     callback wants-keys();
@@ -504,16 +508,30 @@ export component TodayTile inherits Rectangle {
                 clicked => { root.tab(1); }
             }
         }
-        Flickable {
+        list := Flickable {
             x: 10px;
             y: 58px;
             width: parent.width - 20px;
             height: parent.height - 58px - 46px;
+            // Dragging is for tasks; the wheel scrolls.
+            interactive: false;
             VerticalLayout {
                 alignment: start;
-                for task in root.tasks: TaskRow {
+                for task[i] in root.tasks: TaskRow {
                     task: task;
                     editing: task.id == root.editing;
+                    draggable: root.today.tab == 0;
+                    dragged(x, y) => {
+                        root.drop-at = clamp(
+                            round((y - list.absolute-position.y - list.content-y) / 26px),
+                            0, root.tasks.length);
+                    }
+                    dropped(x, y) => {
+                        if root.drop-at >= 0 && root.drop-at != i && root.drop-at != i + 1 {
+                            root.reorder(task.id, root.drop-at < root.tasks.length ? root.tasks[root.drop-at].id : -1);
+                        }
+                        root.drop-at = -1;
+                    }
                     toggle => { root.toggle(task.id); }
                     remove => { root.remove(task.id); }
                     menu(x, y) => { root.menu(task.id, task.high, 10px + self.x + x, 58px + self.y + y); }
@@ -535,6 +553,14 @@ export component TodayTile inherits Rectangle {
                     }
                 }
             }
+        }
+        if root.drop-at >= 0: Rectangle {
+            x: 10px;
+            y: list.y + list.content-y + root.drop-at * 26px - 1px;
+            width: parent.width - 20px;
+            height: 2px;
+            border-radius: 1px;
+            background: #1f5fbf;
         }
         AddLine {
             x: 10px;

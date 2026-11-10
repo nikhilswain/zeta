@@ -2431,6 +2431,10 @@ fn today_event(dir: &std::path::Path, extras: &Extras, event: TodayEvent) {
             changed(&|tasks| tasks.set_day(id, day, now));
         }
         TodayEvent::Step(n) => extras.day.set(extras.day.get() + n),
+        TodayEvent::Reorder(id, before) => {
+            let day = now.today().add_days(extras.day.get());
+            changed(&|tasks| tasks.place_before(id, before, day, now));
+        }
         TodayEvent::Today => extras.day.set(0),
         TodayEvent::Tab(tab) => extras.today_tab.set(tab),
     }
@@ -3584,6 +3588,12 @@ fn smoke_interact(ui: Rc<IslandUi>, failed: Rc<Cell<bool>>) {
             "workspace",
             click(173.0, 129.0),
             "today Tab(1)",
+        ),
+        (
+            "today-drag",
+            "workspace",
+            drag((240.0, 228.0), (240.0, 150.0)),
+            "today Reorder",
         ),
         ("editor-enter", "note-open", vec![enter], "editor Enter"),
         (

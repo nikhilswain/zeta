@@ -41,6 +41,7 @@ export component WorkspaceGrid inherits Rectangle {
     /// A task's menu (id, high priority) at (x, y) in the grid.
     callback task-menu(int, bool, length, length);
     callback day-step(int);
+    callback task-reorder(int, int);
     callback day-today();
     callback today-tab(int);
     callback wants-keys();
@@ -95,6 +96,7 @@ export component WorkspaceGrid inherits Rectangle {
                     cancel-edit => { root.task-cancel(); }
                     menu(id, high, x, y) => { root.task-menu(id, high, parent.x - root.page * (root.width + root.gap) + x, parent.y + y); }
                     day-step(n) => { root.day-step(n); }
+                    reorder(id, before) => { root.task-reorder(id, before); }
                     day-today => { root.day-today(); }
                     tab(n) => { root.today-tab(n); }
                     add(text) => { root.task-add(text); }

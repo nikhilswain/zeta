@@ -1198,6 +1198,7 @@ export component Island inherits Window {
     /// 0 today, 1 tomorrow, 2 next week, 3 the Inbox.
     callback task-move(int, int);
     callback day-step(int);
+    callback task-reorder(int, int);
     callback day-today();
     callback today-tab(int);
     /// A note is open in the editor.
@@ -1718,6 +1719,7 @@ export component Island inherits Window {
                 root.ws-menu = 4;
             }
             day-step(n) => { root.day-step(n); }
+            task-reorder(id, before) => { root.task-reorder(id, before); }
             day-today => { root.day-today(); }
             today-tab(n) => { root.today-tab(n); }
             grain: root.grain;
