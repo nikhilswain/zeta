@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 26] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 27] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -52,6 +52,7 @@ pub const IMPLEMENTED_FEATURES: [Feature; 26] = [
     Feature::PortManager,
     Feature::Scratchpad,
     Feature::ColorPicker,
+    Feature::TextSnippets,
 ];
 
 /// The whole persisted state.
@@ -71,10 +72,36 @@ pub struct Settings {
     pub scratchpad: ScratchpadSettings,
     pub workspace: WorkspaceSettings,
     pub color_picker: ColorPickerSettings,
+    pub snippets: SnippetSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
     pub appearance: Appearance,
+}
+
+/// Text snippets: typing a trigger types its text instead.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SnippetSettings {
+    pub items: Vec<Snippet>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Snippet {
+    pub trigger: String,
+    pub text: String,
+}
+
+impl Default for SnippetSettings {
+    fn default() -> Self {
+        let item = |trigger: &str, text: &str| Snippet {
+            trigger: trigger.into(),
+            text: text.into(),
+        };
+        Self {
+            items: vec![item(";date", "{{date}}"), item(";now", "{{datetime}}")],
+        }
+    }
 }
 
 /// The color picker: how colors are copied, and the last ones picked.
@@ -330,6 +357,7 @@ impl Default for Settings {
             scratchpad: ScratchpadSettings::default(),
             workspace: WorkspaceSettings::default(),
             color_picker: ColorPickerSettings::default(),
+            snippets: SnippetSettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
         }
@@ -385,6 +413,16 @@ impl Settings {
                 && hex[1..].bytes().all(|b| b.is_ascii_hexdigit())
         });
         picker.history.truncate(12);
+        // Snippets: usable triggers, each once, and text of a sane size.
+        let mut seen = std::collections::BTreeSet::new();
+        self.snippets.items.retain(|s| {
+            let n = s.trigger.chars().count();
+            (2..=32).contains(&n)
+                && !s.trigger.chars().any(char::is_whitespace)
+                && s.text.chars().count() <= 10_000
+                && seen.insert(s.trigger.clone())
+        });
+        self.snippets.items.truncate(500);
 
         let loaded_schema = self.schema_version;
         if loaded_schema > SCHEMA_VERSION {

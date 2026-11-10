@@ -17,6 +17,7 @@ zeta-layout.workspace = true
 zeta-scroll.workspace = true
 zeta-settings.workspace = true
 zeta-shelf.workspace = true
+zeta-snippets.workspace = true
 zeta-downloads.workspace = true
 zeta-timer.workspace = true
 zeta-workspace.workspace = true

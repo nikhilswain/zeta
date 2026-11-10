@@ -1,0 +1,146 @@
+// Text snippets: type a trigger anywhere and it turns into its text.
+
+import { Button, LineEdit, TextEdit, Palette } from "std-widgets.slint";
+import { SettingCard, CardGroup, Tone } from "../controls.slint";
+
+export struct SnippetRowData {
+    trigger: string,
+    text: string,
+    /// The text on one line, for the list.
+    preview: string,
+}
+
+export global Snips {
+    in property <[SnippetRowData]> items;
+    /// Why the last save was refused; empty when it was not.
+    in-out property <string> error;
+    /// Save the form: index -1 adds a snippet.
+    callback save(int, string, string);
+    callback remove(int);
+}
+
+export component SnippetsPage inherits VerticalLayout {
+    spacing: 4px;
+    /// The snippet in the form: -1 a new one, -2 the form is closed.
+    property <int> editing: -2;
+    property <string> draft-trigger;
+    property <string> draft-text;
+
+    function open(index: int) {
+        Snips.error = "";
+        root.editing = index;
+        root.draft-trigger = index >= 0 ? Snips.items[index].trigger : ";";
+        root.draft-text = index >= 0 ? Snips.items[index].text : "";
+    }
+    function save() {
+        Snips.save(root.editing, root.draft-trigger, root.draft-text);
+        if Snips.error == "" {
+            root.editing = -2;
+        }
+    }
+
+    SettingCard {
+        icon: "\u{E8C8}";
+        title: "Type a trigger, get the text";
+        description: "Works in any app. Placeholders: {{date}}, {{time}}, {{datetime}}, {{clipboard}}";
+    }
+
+    Rectangle { height: 12px; }
+
+    CardGroup {
+        for item[index] in Snips.items: Rectangle {
+            height: 52px;
+            background: row-touch.has-hover ? Tone.card-hover : Tone.card;
+            accessible-role: list-item;
+            accessible-label: item.trigger;
+            row-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.open(index); }
+            }
+            Rectangle {
+                x: 16px;
+                y: (parent.height - self.height) / 2;
+                width: trigger.preferred-width + 16px;
+                height: 24px;
+                border-radius: 4px;
+                background: Tone.subtle-hover;
+                trigger := Text {
+                    text: item.trigger;
+                    font-family: "Cascadia Mono";
+                    font-size: 12px;
+                    color: Palette.foreground;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                x: 140px;
+                width: parent.width - 140px - remove.width - 32px;
+                height: parent.height;
+                text: item.preview;
+                color: #808080;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            remove := Button {
+                x: parent.width - self.width - 16px;
+                y: (parent.height - self.height) / 2;
+                text: "Remove";
+                accessible-label: "Remove " + item.trigger;
+                clicked => { Snips.remove(index); }
+            }
+        }
+        if root.editing == -2: SettingCard {
+            icon: "\u{E710}";
+            title: Snips.items.length == 0 ? "No snippets yet" : "Add a snippet";
+            description: "Start triggers with ; or another character you rarely type";
+            Button {
+                text: "Add snippet";
+                clicked => { root.open(-1); }
+            }
+        }
+        if root.editing != -2: VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Text {
+                text: root.editing == -1 ? "New snippet" : "Edit snippet";
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+            LineEdit {
+                width: 220px;
+                text <=> root.draft-trigger;
+                placeholder-text: "Trigger, like ;sig";
+                accessible-label: "Trigger";
+                edited => { Snips.error = ""; }
+            }
+            TextEdit {
+                height: 110px;
+                text <=> root.draft-text;
+                wrap: word-wrap;
+                accessible-label: "Text";
+            }
+            if Snips.error != "": Text {
+                text: Snips.error;
+                color: #c42b1c;
+                font-size: 12px;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Button {
+                    text: "Save";
+                    primary: true;
+                    enabled: root.draft-trigger != "" && root.draft-text != "";
+                    clicked => { root.save(); }
+                }
+                Button {
+                    text: "Cancel";
+                    clicked => {
+                        Snips.error = "";
+                        root.editing = -2;
+                    }
+                }
+            }
+        }
+    }
+}

@@ -13,6 +13,7 @@ mod execution_state;
 pub mod fluent;
 pub mod hotkeys;
 pub mod island;
+pub mod keys;
 mod layout;
 pub mod media;
 pub mod mic;

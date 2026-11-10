@@ -5825,6 +5825,7 @@ dependencies = [
  "zeta-scroll",
  "zeta-settings",
  "zeta-shelf",
+ "zeta-snippets",
  "zeta-timer",
  "zeta-ui",
  "zeta-urlcleaner",
@@ -5881,6 +5882,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "zeta-snippets"
+version = "0.1.0"
 
 [[package]]
 name = "zeta-timer"

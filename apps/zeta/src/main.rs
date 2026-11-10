@@ -37,6 +37,7 @@ mod mixer;
 mod monitor;
 mod picker;
 mod runtime;
+mod snippets;
 #[allow(dead_code)]
 mod status;
 mod ui_host;
@@ -117,6 +118,18 @@ fn run() -> i32 {
         Some("--ui-smoke") => ui_smoke(),
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
         Some("--picker-smoke") => picker::smoke(Store::resolve().root()),
+        Some("--snippets-probe") => match snippets::Snippets::start(Vec::new()) {
+            Ok(running) => {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                drop(running);
+                out!("snippets-probe: keyboard hook installed and removed");
+                0
+            }
+            Err(err) => {
+                elog!("snippets-probe: {err}");
+                1
+            }
+        },
         Some("--lyrics-probe") => lyrics::probe(&args),
         Some("--stats-probe") => {
             let mut sampler = zeta_win::stats::Sampler::new();
@@ -1430,7 +1443,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 21] = [
+const SMOKE_PAGES: [&str; 22] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1452,6 +1465,7 @@ const SMOKE_PAGES: [&str; 21] = [
     "scratchpad",
     "scratchpad-calendars",
     "color-picker",
+    "snippets",
 ];
 
 /// `zeta --ui-smoke`: every settings page, shown without focus, saved as PNG.

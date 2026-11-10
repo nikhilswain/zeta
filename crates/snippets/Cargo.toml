@@ -1,0 +1,9 @@
+[package]
+name = "zeta-snippets"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Text snippets: matching typed triggers and filling in placeholders"
+
+[dependencies]

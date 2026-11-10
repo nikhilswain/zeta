@@ -295,6 +295,53 @@ impl SettingsUi {
         }
     }
 
+    /// The snippets page's list, as (trigger, text).
+    pub fn set_snippets(&self, items: &[(String, String)]) {
+        let snips = self.window.global::<crate::Snips>();
+        let shown: Vec<(String, String)> = snips
+            .get_items()
+            .iter()
+            .map(|r| (r.trigger.to_string(), r.text.to_string()))
+            .collect();
+        if shown == items {
+            return;
+        }
+        let rows = items
+            .iter()
+            .map(|(trigger, text)| crate::SnippetRowData {
+                trigger: trigger.as_str().into(),
+                text: text.as_str().into(),
+                preview: text.split_whitespace().collect::<Vec<_>>().join(" ").into(),
+            })
+            .collect();
+        snips.set_items(model(rows));
+    }
+
+    /// `f` returns why a save was refused, shown under the form.
+    pub fn on_snippets(&self, f: impl Fn(SnippetChange) -> Option<String> + 'static) {
+        let f = Rc::new(f);
+        let snips = self.window.global::<crate::Snips>();
+        let g = f.clone();
+        let weak = self.window.as_weak();
+        snips.on_save(move |index, trigger, text| {
+            let error = g(SnippetChange::Save {
+                index: usize::try_from(index).ok(),
+                trigger: trigger.trim().to_string(),
+                text: text.to_string(),
+            });
+            if let Some(window) = weak.upgrade() {
+                window
+                    .global::<crate::Snips>()
+                    .set_error(error.unwrap_or_default().into());
+            }
+        });
+        snips.on_remove(move |index| {
+            if let Ok(index) = usize::try_from(index) {
+                f(SnippetChange::Remove(index));
+            }
+        });
+    }
+
     pub fn on_color_picker(&self, f: impl Fn(ColorPickerChange) + 'static) {
         let f = Rc::new(f);
         let swatches = self.window.global::<crate::Swatches>();
@@ -1130,6 +1177,18 @@ fn clip_row_data(row: &ClipRow) -> ClipRowData {
     }
 }
 
+/// What the snippets page asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SnippetChange {
+    /// `index` is `None` for a new snippet.
+    Save {
+        index: Option<usize>,
+        trigger: String,
+        text: String,
+    },
+    Remove(usize),
+}
+
 /// What the color picker page asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ColorPickerChange {
@@ -1414,6 +1473,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Ports => "\u{E968}",
         PageId::Scratchpad => "\u{E70B}",
         PageId::ColorPicker => "\u{E790}",
+        PageId::Snippets => "\u{E8C8}",
     }
 }
 

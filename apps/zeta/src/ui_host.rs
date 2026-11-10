@@ -352,6 +352,56 @@ impl UiHost {
         });
 
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_snippets(move |change| {
+            use zeta_ui::window::SnippetChange;
+            let refused = {
+                let mut runtime = runtime.borrow_mut();
+                let items = runtime.settings().snippets.items.clone();
+                match change {
+                    SnippetChange::Remove(index) => {
+                        if index < items.len() {
+                            runtime.update(|s| {
+                                s.snippets.items.remove(index);
+                            });
+                        }
+                        None
+                    }
+                    SnippetChange::Save {
+                        index,
+                        trigger,
+                        text,
+                    } => {
+                        let others: Vec<&str> = items
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, _)| Some(*i) != index)
+                            .map(|(_, s)| s.trigger.as_str())
+                            .collect();
+                        match zeta_snippets::trigger_problem(&trigger, &others) {
+                            Some(problem) => Some(problem.to_string()),
+                            None if text.chars().count() > 10_000 => {
+                                Some("Keep the text under 10,000 characters".to_string())
+                            }
+                            None => {
+                                let snippet = zeta_settings::Snippet { trigger, text };
+                                runtime.update(|s| match index {
+                                    Some(i) if i < s.snippets.items.len() => {
+                                        s.snippets.items[i] = snippet
+                                    }
+                                    _ => s.snippets.items.push(snippet),
+                                });
+                                None
+                            }
+                        }
+                    }
+                }
+            };
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &runtime.borrow());
+            }
+            refused
+        });
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
         ui.on_color_picker(move |change| {
             use zeta_ui::color::{Format, Rgb};
             use zeta_ui::window::ColorPickerChange;
@@ -802,6 +852,14 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
         chime: ws.chime,
     });
     ui.set_calendars(&calendar_rows(runtime));
+    let snippets: Vec<(String, String)> = runtime
+        .settings()
+        .snippets
+        .items
+        .iter()
+        .map(|s| (s.trigger.clone(), s.text.clone()))
+        .collect();
+    ui.set_snippets(&snippets);
     let picker = &runtime.settings().color_picker;
     ui.set_color_picker(picker.format, &picker.history);
     if ui.showing(PageId::Ports) && runtime.settings().is_installed(Feature::PortManager) {
@@ -1127,6 +1185,7 @@ impl StatusSource for Runtime {
             PageId::Ports => "See which apps listen on which ports".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
+            PageId::Snippets => "Short triggers that type longer text".into(),
             PageId::Island => {
                 let shelf = match self.shelf().map(|shelf| shelf.items.len()) {
                     Some(1) => "1 item on the shelf".to_string(),

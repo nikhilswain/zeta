@@ -10,6 +10,7 @@ members = [
     "crates/scroll",
     "crates/settings",
     "crates/shelf",
+    "crates/snippets",
     "crates/timer",
     "crates/ui",
     "crates/urlcleaner",
@@ -33,6 +34,7 @@ zeta-lyrics = { path = "crates/lyrics" }
 zeta-scroll = { path = "crates/scroll" }
 zeta-settings = { path = "crates/settings" }
 zeta-shelf = { path = "crates/shelf" }
+zeta-snippets = { path = "crates/snippets" }
 zeta-timer = { path = "crates/timer" }
 zeta-ui = { path = "crates/ui" }
 zeta-urlcleaner = { path = "crates/urlcleaner" }

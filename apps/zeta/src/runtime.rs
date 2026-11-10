@@ -31,11 +31,14 @@ pub trait Services {
     fn keep_awake_active(&self) -> bool;
     /// Battery percent while unplugged; `None` on mains power.
     fn battery_discharging(&self) -> Option<u8>;
+    /// Run text snippets with these (trigger, text) pairs; `None` stops them.
+    fn snippets(&mut self, list: Option<crate::snippets::List>);
 }
 
 pub struct RealServices {
     keep_awake: KeepAwake,
     scroll: Option<ScrollHook>,
+    snippets: Option<crate::snippets::Snippets>,
     hotkeys: zeta_win::hotkeys::Hotkeys,
 }
 
@@ -44,6 +47,7 @@ impl RealServices {
         Self {
             keep_awake: KeepAwake::new(),
             scroll: None,
+            snippets: None,
             hotkeys,
         }
     }
@@ -83,6 +87,23 @@ impl Services for RealServices {
     }
     fn battery_discharging(&self) -> Option<u8> {
         zeta_win::battery_discharging()
+    }
+    fn snippets(&mut self, list: Option<crate::snippets::List>) {
+        match (list, &self.snippets) {
+            (None, _) => {
+                if self.snippets.take().is_some() {
+                    out!("snippets: keyboard hook removed");
+                }
+            }
+            (Some(list), Some(running)) => running.set(list),
+            (Some(list), None) => match crate::snippets::Snippets::start(list) {
+                Ok(running) => {
+                    out!("snippets: keyboard hook installed");
+                    self.snippets = Some(running);
+                }
+                Err(err) => elog!("snippets: cannot start: {err}"),
+            },
+        }
     }
 }
 
@@ -639,6 +660,15 @@ impl<S: Services> Runtime<S> {
             _ => {}
         }
         self.layout = layout_service(&self.settings);
+        let snippets = self.settings.is_installed(Feature::TextSnippets).then(|| {
+            self.settings
+                .snippets
+                .items
+                .iter()
+                .map(|s| (s.trigger.clone(), s.text.clone()))
+                .collect()
+        });
+        self.services.snippets(snippets);
         self.unavailable_hotkeys = self.services.configure_hotkeys(&self.settings);
 
         let preferences = scroll_preferences(&self.settings);
@@ -786,6 +816,7 @@ mod tests {
     struct Fake(Rc<RefCell<FakeState>>);
 
     impl Services for Fake {
+        fn snippets(&mut self, _: Option<crate::snippets::List>) {}
         fn scroll_start(&mut self, _: zeta_scroll::Preferences) -> Result<(), String> {
             let mut state = self.0.borrow_mut();
             match state.scroll_error.clone() {
