@@ -256,13 +256,20 @@ fn shell_open(target: &windows::core::HSTRING, what: &'static str) -> Result<()>
 /// The standard Open dialog for one program (`.exe`); `None` when cancelled.
 /// Blocks, so call it off the UI thread; `owner` is the raw HWND to sit over.
 pub fn pick_program(owner: isize, title: &str) -> Option<std::path::PathBuf> {
+    pick_file(owner, title, "Programs (*.exe)\0*.exe\0\0")
+}
+
+/// The standard Open dialog for one file of `filter` (pairs of name and
+/// pattern, each ending in NUL, then a final NUL); `None` when cancelled.
+/// Blocks, so call it off the UI thread.
+pub fn pick_file(owner: isize, title: &str, filter: &str) -> Option<std::path::PathBuf> {
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
     use windows::Win32::UI::Controls::Dialogs::{
         GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
     };
     use windows::core::PWSTR;
 
-    let filter: Vec<u16> = "Programs (*.exe)\0*.exe\0\0".encode_utf16().collect();
+    let filter: Vec<u16> = filter.encode_utf16().collect();
     let title: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
     let mut path = vec![0u16; 1024];
     let mut dialog = OPENFILENAMEW {
@@ -375,6 +382,13 @@ pub fn guard_overlay(hwnd: HWND) -> bool {
         }
         changed
     }
+}
+
+/// The window that has the keyboard now.
+pub fn foreground_window() -> Option<HWND> {
+    // SAFETY: plain query.
+    let hwnd = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    (!hwnd.is_invalid()).then_some(hwnd)
 }
 
 #[cfg(test)]

@@ -31,6 +31,7 @@ mod calendar;
 mod capture;
 mod downloads;
 mod island_host;
+mod launcher;
 mod lyrics;
 mod mic;
 mod mixer;
@@ -118,6 +119,7 @@ fn run() -> i32 {
         Some("--ui-smoke") => ui_smoke(),
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
         Some("--picker-smoke") => picker::smoke(Store::resolve().root()),
+        Some("--launcher-smoke") => launcher::smoke(Store::resolve().root()),
         Some("--snippets-probe") => match snippets::Snippets::start(Vec::new()) {
             Ok(running) => {
                 std::thread::sleep(std::time::Duration::from_millis(500));
@@ -442,6 +444,7 @@ const PASTE_PLAIN_HOTKEY: u32 = 17;
 pub(crate) const SCRATCHPAD_HOTKEY: u32 = 18;
 pub(crate) const CAPTURE_HOTKEY: u32 = 19;
 const COLOR_PICKER_HOTKEY: u32 = 20;
+const LAUNCHER_HOTKEY: u32 = 21;
 
 /// Install the hook for a few seconds and print every wheel event it sees.
 /// This is the diagnostic for "does my input reach the hook at all".
@@ -1198,7 +1201,12 @@ fn hotkey_list() -> i32 {
         COLOR_PICKER_HOTKEY,
         "Ctrl+Alt+P"
     );
-    out!("{} shortcut(s)", bindings::BINDINGS.len() + 6);
+    out!(
+        "{:<4} {:<24} open the quick launcher",
+        LAUNCHER_HOTKEY,
+        "Ctrl+Alt+O"
+    );
+    out!("{} shortcut(s)", bindings::BINDINGS.len() + 7);
     0
 }
 
@@ -1423,6 +1431,16 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
         elog!("hotkey Ctrl+Alt+P unavailable: {err}");
         unavailable.push(COLOR_PICKER_HOTKEY);
     }
+    if settings.is_installed(Feature::QuickLauncher)
+        && let Err(err) = hotkeys.register(
+            LAUNCHER_HOTKEY,
+            zeta_win::hotkeys::CTRL | zeta_win::hotkeys::ALT,
+            zeta_win::hotkeys::KEY_O,
+        )
+    {
+        elog!("hotkey Ctrl+Alt+O unavailable: {err}");
+        unavailable.push(LAUNCHER_HOTKEY);
+    }
     unavailable
 }
 
@@ -1443,7 +1461,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 22] = [
+const SMOKE_PAGES: [&str; 23] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1466,6 +1484,7 @@ const SMOKE_PAGES: [&str; 22] = [
     "scratchpad-calendars",
     "color-picker",
     "snippets",
+    "launcher",
 ];
 
 /// `zeta --ui-smoke`: every settings page, shown without focus, saved as PNG.
@@ -1609,9 +1628,30 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
             });
         }));
     }
+    let launch: Rc<dyn Fn(launcher::Target)> = {
+        let (runtime, host, island) = (runtime.clone(), host.clone(), island.clone());
+        Rc::new(move |target| match target {
+            launcher::Target::Open(target) => launcher::open(&target),
+            launcher::Target::Tool(tool) => match tool {
+                launcher::Tool::ColorPicker => pick_color(&runtime),
+                launcher::Tool::NewNote => {
+                    if let Some(island) = &island {
+                        island.open_note();
+                    }
+                }
+                launcher::Tool::Capture => {
+                    if let Some(island) = &island {
+                        island.capture();
+                    }
+                }
+                launcher::Tool::Settings(page) => host.borrow_mut().show(Some(page)),
+            },
+        })
+    };
     let drain: Rc<dyn Fn()> = {
         let (tray, runtime, host) = (tray.clone(), runtime.clone(), host.clone());
         let island = island.clone();
+        let launch = launch.clone();
         Rc::new(move || {
             let events = tray.borrow_mut().take_events();
             for event in events {
@@ -1624,6 +1664,13 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                         }
                     }
                     TrayEvent::Hotkey(id) if id == COLOR_PICKER_HOTKEY => pick_color(&runtime),
+                    TrayEvent::Hotkey(id) if id == LAUNCHER_HOTKEY => {
+                        let settings = runtime.borrow().settings().clone();
+                        if settings.is_installed(Feature::QuickLauncher) {
+                            let dark = ui_host::is_dark(settings.appearance);
+                            launcher::toggle(&settings, dark, launch.clone());
+                        }
+                    }
                     TrayEvent::Hotkey(id) if id == SCRATCHPAD_HOTKEY => {
                         if let Some(island) = &island {
                             island.open_note();

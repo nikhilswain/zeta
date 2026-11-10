@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 27] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 28] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -53,6 +53,7 @@ pub const IMPLEMENTED_FEATURES: [Feature; 27] = [
     Feature::Scratchpad,
     Feature::ColorPicker,
     Feature::TextSnippets,
+    Feature::QuickLauncher,
 ];
 
 /// The whole persisted state.
@@ -73,10 +74,25 @@ pub struct Settings {
     pub workspace: WorkspaceSettings,
     pub color_picker: ColorPickerSettings,
     pub snippets: SnippetSettings,
+    pub launcher: LauncherSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
     pub appearance: Appearance,
+}
+
+/// The quick launcher's pins, in order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LauncherSettings {
+    pub pins: Vec<Pin>,
+}
+
+/// An app, file, folder (a full path) or site (an http(s) address).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pin {
+    pub name: String,
+    pub target: String,
 }
 
 /// Text snippets: typing a trigger types its text instead.
@@ -358,6 +374,7 @@ impl Default for Settings {
             workspace: WorkspaceSettings::default(),
             color_picker: ColorPickerSettings::default(),
             snippets: SnippetSettings::default(),
+            launcher: LauncherSettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
         }
@@ -423,6 +440,8 @@ impl Settings {
                 && seen.insert(s.trigger.clone())
         });
         self.snippets.items.truncate(500);
+        self.launcher.pins.retain(|p| !p.target.trim().is_empty());
+        self.launcher.pins.truncate(60);
 
         let loaded_schema = self.schema_version;
         if loaded_schema > SCHEMA_VERSION {

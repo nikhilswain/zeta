@@ -12,6 +12,7 @@ pub mod drop;
 mod execution_state;
 pub mod fluent;
 pub mod hotkeys;
+pub mod icons;
 pub mod island;
 pub mod keys;
 mod layout;

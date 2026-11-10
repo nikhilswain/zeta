@@ -1,0 +1,158 @@
+// Quick launcher: what Ctrl+Alt+O shows, in order.
+
+import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { SettingCard, CardGroup, KeyCap, Icon, Tone } from "../controls.slint";
+
+export struct PinRowData {
+    name: string,
+    target: string,
+    glyph: string,
+    missing: bool,
+}
+
+export global Pins {
+    in property <[PinRowData]> items;
+    /// Why the last add was refused; empty when it was not.
+    in-out property <string> error;
+    callback browse();
+    callback add(string, string);
+    callback remove(int);
+    callback up(int);
+}
+
+export component LauncherPage inherits VerticalLayout {
+    spacing: 4px;
+    property <bool> adding;
+
+    function add(name: string, address: string) {
+        Pins.add(name, address);
+        if Pins.error == "" {
+            root.adding = false;
+        }
+    }
+
+    SettingCard {
+        icon: "\u{E8FC}";
+        title: "Open the launcher";
+        description: "Type to search your pins and Zeta's tools, Enter to open, Esc to close";
+        HorizontalLayout {
+            spacing: 4px;
+            KeyCap { text: "Ctrl"; }
+            KeyCap { text: "Alt"; }
+            KeyCap { text: "O"; }
+        }
+    }
+
+    Rectangle { height: 12px; }
+
+    CardGroup {
+        for pin[index] in Pins.items: Rectangle {
+            height: 56px;
+            background: Tone.card;
+            accessible-role: list-item;
+            accessible-label: pin.name;
+            Icon {
+                x: 18px;
+                width: 20px;
+                text: pin.glyph;
+            }
+            VerticalLayout {
+                x: 56px;
+                width: parent.width - 56px - buttons.width - 32px;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: pin.name;
+                    color: Palette.foreground;
+                    overflow: elide;
+                }
+                Text {
+                    text: pin.missing ? "Not found: " + pin.target : pin.target;
+                    font-size: 12px;
+                    color: pin.missing ? #c42b1c : #808080;
+                    overflow: elide;
+                }
+            }
+            buttons := HorizontalLayout {
+                x: parent.width - self.width - 16px;
+                y: (parent.height - 32px) / 2;
+                height: 32px;
+                spacing: 8px;
+                Button {
+                    text: "Up";
+                    enabled: index > 0;
+                    accessible-label: "Move " + pin.name + " up";
+                    clicked => { Pins.up(index); }
+                }
+                Button {
+                    text: "Remove";
+                    accessible-label: "Remove " + pin.name;
+                    clicked => { Pins.remove(index); }
+                }
+            }
+        }
+        if !root.adding: SettingCard {
+            icon: "\u{E710}";
+            title: Pins.items.length == 0 ? "Nothing pinned yet" : "Pin something else";
+            description: "Apps, files, folders and websites";
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: "Add app or file…";
+                    clicked => { Pins.browse(); }
+                }
+                Button {
+                    text: "Add folder or website";
+                    clicked => {
+                        Pins.error = "";
+                        root.adding = true;
+                    }
+                }
+            }
+        }
+        if root.adding: VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Text {
+                text: "Paste a folder's path (in Explorer: right-click it, Copy as path) or a web address.";
+                font-size: 12px;
+                color: #808080;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                pin-name := LineEdit {
+                    width: 150px;
+                    placeholder-text: "Name (optional)";
+                    accessible-label: "Pin name";
+                }
+                pin-address := LineEdit {
+                    horizontal-stretch: 1;
+                    placeholder-text: "C:\\Users\\… or https://…";
+                    accessible-label: "Folder path or web address";
+                    edited => { Pins.error = ""; }
+                    accepted => { root.add(pin-name.text, self.text); }
+                }
+                Button {
+                    text: "Add";
+                    primary: true;
+                    enabled: pin-address.text != "";
+                    clicked => { root.add(pin-name.text, pin-address.text); }
+                }
+                Button {
+                    text: "Cancel";
+                    clicked => {
+                        Pins.error = "";
+                        root.adding = false;
+                    }
+                }
+            }
+            if Pins.error != "": Text {
+                text: Pins.error;
+                color: #c42b1c;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

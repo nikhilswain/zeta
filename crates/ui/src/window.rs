@@ -295,6 +295,88 @@ impl SettingsUi {
         }
     }
 
+    /// The launcher page's pins: (name, target, missing).
+    pub fn set_pins(&self, pins: &[(String, String, bool)]) {
+        let global = self.window.global::<crate::Pins>();
+        let shown: Vec<(String, String, bool)> = global
+            .get_items()
+            .iter()
+            .map(|r| (r.name.to_string(), r.target.to_string(), r.missing))
+            .collect();
+        if shown == pins {
+            return;
+        }
+        let rows = pins
+            .iter()
+            .map(|(name, target, missing)| {
+                let glyph = if crate::launcher::is_link(target) {
+                    "\u{E774}"
+                } else if target.to_ascii_lowercase().ends_with(".exe")
+                    || target.to_ascii_lowercase().ends_with(".lnk")
+                {
+                    "\u{E7AC}"
+                } else if std::path::Path::new(target).is_dir() {
+                    "\u{E8B7}"
+                } else {
+                    "\u{E8A5}"
+                };
+                crate::PinRowData {
+                    name: name.as_str().into(),
+                    target: target.as_str().into(),
+                    glyph: glyph.into(),
+                    missing: *missing,
+                }
+            })
+            .collect();
+        global.set_items(model(rows));
+    }
+
+    /// `f` returns why an add was refused, shown under the form.
+    pub fn on_pins(&self, f: impl Fn(PinChange) -> Option<String> + 'static) {
+        let f = Rc::new(f);
+        let global = self.window.global::<crate::Pins>();
+        let g = f.clone();
+        global.on_browse(move || {
+            g(PinChange::Browse);
+        });
+        let g = f.clone();
+        let weak = self.window.as_weak();
+        global.on_add(move |name, address| {
+            let error = g(PinChange::Add {
+                name: name.trim().to_string(),
+                address: address.to_string(),
+            });
+            if let Some(window) = weak.upgrade() {
+                window
+                    .global::<crate::Pins>()
+                    .set_error(error.unwrap_or_default().into());
+            }
+        });
+        let g = f.clone();
+        global.on_remove(move |i| {
+            if let Ok(i) = usize::try_from(i) {
+                g(PinChange::Remove(i));
+            }
+        });
+        global.on_up(move |i| {
+            if let Ok(i) = usize::try_from(i) {
+                f(PinChange::Up(i));
+            }
+        });
+    }
+
+    /// For the Open dialog's thread: pins the file it picked.
+    pub fn pin_sender(&self) -> impl Fn(String) + Send + 'static {
+        let weak = self.window.as_weak();
+        move |path| {
+            let _ = weak.upgrade_in_event_loop(move |window| {
+                window
+                    .global::<crate::Pins>()
+                    .invoke_add("".into(), path.into());
+            });
+        }
+    }
+
     /// The snippets page's list, as (trigger, text).
     pub fn set_snippets(&self, items: &[(String, String)]) {
         let snips = self.window.global::<crate::Snips>();
@@ -1177,6 +1259,21 @@ fn clip_row_data(row: &ClipRow) -> ClipRowData {
     }
 }
 
+/// What the launcher page asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PinChange {
+    /// Show the Open dialog for an app or file.
+    Browse,
+    /// Pin a path or web address; an empty name is made from it.
+    Add {
+        name: String,
+        address: String,
+    },
+    Remove(usize),
+    /// Swap with the pin above.
+    Up(usize),
+}
+
 /// What the snippets page asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SnippetChange {
@@ -1474,6 +1571,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Scratchpad => "\u{E70B}",
         PageId::ColorPicker => "\u{E790}",
         PageId::Snippets => "\u{E8C8}",
+        PageId::Launcher => "\u{E8FC}",
     }
 }
 

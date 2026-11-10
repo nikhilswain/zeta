@@ -10,6 +10,7 @@ pub mod features;
 pub mod flyout;
 pub mod home;
 pub mod island;
+pub mod launcher;
 pub mod nav;
 pub mod notes;
 pub mod pages;

@@ -183,7 +183,7 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         Feature::AudioPriority => "Automatically use your preferred audio devices.",
         Feature::MicMute => "Mute every mic at once with Ctrl+Alt+Shift+M.",
         Feature::Brightness => "Change display brightness with shortcuts.",
-        Feature::QuickLauncher => "Open a floating panel with your favorite tools.",
+        Feature::QuickLauncher => "Ctrl+Alt+O opens your pinned apps, files, folders and sites.",
         Feature::QuickToggles => "Flip common switches like dark mode from one place.",
         Feature::QuitApps => "Close several running apps in one go.",
         Feature::ColorPicker => {

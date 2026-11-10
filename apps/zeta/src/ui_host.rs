@@ -352,6 +352,71 @@ impl UiHost {
         });
 
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_pins(move |change| {
+            use zeta_ui::window::PinChange;
+            let ui = weak.upgrade()?;
+            let refused = match change {
+                PinChange::Browse => {
+                    let owner = hwnd_of(ui.window()).map_or(0, |hwnd| hwnd.0 as isize);
+                    let send = ui.pin_sender();
+                    let filter = "Apps and files' + BS + '0*.*' + BS + '0' + BS + '0";
+                    // The dialog runs its own modal loop; keep it off the UI thread.
+                    std::thread::spawn(move || {
+                        if let Some(path) =
+                            fluent::pick_file(owner, "Choose an app or file to pin", filter)
+                        {
+                            send(path.display().to_string());
+                        }
+                    });
+                    None
+                }
+                PinChange::Add { name, address } => {
+                    match zeta_ui::launcher::parse_entry(&address) {
+                        Err(problem) => Some(problem.to_string()),
+                        Ok(target) => {
+                            let local = !zeta_ui::launcher::is_link(&target);
+                            let pins = runtime.borrow().settings().launcher.pins.clone();
+                            if local && !std::path::Path::new(&target).exists() {
+                                Some("Nothing is at that path".to_string())
+                            } else if pins.iter().any(|p| p.target.eq_ignore_ascii_case(&target)) {
+                                Some("That is pinned already".to_string())
+                            } else if pins.len() >= 60 {
+                                Some("Up to 60 pins; remove one first".to_string())
+                            } else {
+                                let name = if name.is_empty() {
+                                    zeta_ui::launcher::name_for(&target)
+                                } else {
+                                    name
+                                };
+                                runtime.borrow_mut().update(|s| {
+                                    s.launcher.pins.push(zeta_settings::Pin { name, target })
+                                });
+                                None
+                            }
+                        }
+                    }
+                }
+                PinChange::Remove(i) => {
+                    runtime.borrow_mut().update(|s| {
+                        if i < s.launcher.pins.len() {
+                            s.launcher.pins.remove(i);
+                        }
+                    });
+                    None
+                }
+                PinChange::Up(i) => {
+                    runtime.borrow_mut().update(|s| {
+                        if i > 0 && i < s.launcher.pins.len() {
+                            s.launcher.pins.swap(i - 1, i);
+                        }
+                    });
+                    None
+                }
+            };
+            refresh(&ui, &runtime.borrow());
+            refused
+        });
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
         ui.on_snippets(move |change| {
             use zeta_ui::window::SnippetChange;
             let refused = {
@@ -860,6 +925,18 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
         .map(|s| (s.trigger.clone(), s.text.clone()))
         .collect();
     ui.set_snippets(&snippets);
+    let pins: Vec<(String, String, bool)> = runtime
+        .settings()
+        .launcher
+        .pins
+        .iter()
+        .map(|p| {
+            let missing =
+                !zeta_ui::launcher::is_link(&p.target) && !std::path::Path::new(&p.target).exists();
+            (p.name.clone(), p.target.clone(), missing)
+        })
+        .collect();
+    ui.set_pins(&pins);
     let picker = &runtime.settings().color_picker;
     ui.set_color_picker(picker.format, &picker.history);
     if ui.showing(PageId::Ports) && runtime.settings().is_installed(Feature::PortManager) {
@@ -1186,6 +1263,7 @@ impl StatusSource for Runtime {
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),
+            PageId::Launcher => "Your apps, files and sites, one search away".into(),
             PageId::Island => {
                 let shelf = match self.shelf().map(|shelf| shelf.items.len()) {
                     Some(1) => "1 item on the shelf".to_string(),
