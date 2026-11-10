@@ -54,6 +54,11 @@ export component WeekBoard inherits Rectangle {
     property <length> drag-x;
     property <length> drag-y;
     property <int> over: -1;
+    // Fresh columns drop the row being dragged; let its ghost go too.
+    changed columns => {
+        root.drag-id = -1;
+        root.over = -1;
+    }
 
     pure function column-at(x: length) -> int {
         return floor((x - flick.content-x) / (root.col-w + root.gap));

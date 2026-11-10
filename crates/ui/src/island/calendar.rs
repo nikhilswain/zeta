@@ -51,6 +51,8 @@ pub struct DayRow {
     pub task: Option<u64>,
     pub done: bool,
     pub location: String,
+    /// The event's start, to tell its occurrences apart.
+    pub start: Option<i64>,
 }
 
 pub fn days_in_month(year: i32, month: u32) -> u32 {
@@ -68,8 +70,18 @@ pub fn step_month(year: i32, month: u32, step: i32) -> (i32, u32) {
     (index.div_euclid(12), (index.rem_euclid(12) + 1) as u32)
 }
 
-fn local_day(o: &Occurrence, now: Now) -> Date {
-    now.split(o.start).0
+/// The local days an event covers: from its start to the moment before it
+/// ends (an all-day event ends at the next midnight).
+pub fn days_of(o: &Occurrence, now: Now) -> (Date, Date) {
+    let first = now.split(o.start).0;
+    let last = now.split((o.end - 1).max(o.start)).0;
+    (first, last)
+}
+
+/// The event is on at some point of `date`.
+pub fn on_day(o: &Occurrence, date: Date, now: Now) -> bool {
+    let (first, last) = days_of(o, now);
+    first <= date && date <= last
 }
 
 fn task_day(task: &Task, now: Now) -> Option<Date> {
@@ -91,7 +103,7 @@ pub fn month_view(
             let date = start.add_days(i);
             let mut dots: Vec<u8> = events
                 .iter()
-                .filter(|o| local_day(o, now) == date)
+                .filter(|o| on_day(o, date, now))
                 .map(|o| o.color)
                 .collect();
             if tasks
@@ -142,7 +154,7 @@ pub fn year_view(year: i32, events: &[Occurrence], tasks: &TaskList, now: Now) -
             let levels = (1..=days_in_month(year, month))
                 .map(|day| {
                     let date = Date::new(year, month, day);
-                    let count = events.iter().filter(|o| local_day(o, now) == date).count()
+                    let count = events.iter().filter(|o| on_day(o, date, now)).count()
                         + tasks
                             .tasks
                             .iter()
@@ -169,9 +181,16 @@ pub fn year_view(year: i32, events: &[Occurrence], tasks: &TaskList, now: Now) -
 /// then the untimed tasks.
 pub fn day_view(date: Date, events: &[Occurrence], tasks: &TaskList, now: Now) -> Vec<DayRow> {
     let mut timed: Vec<(i64, DayRow)> = Vec::new();
-    for o in events.iter().filter(|o| local_day(o, now) == date) {
-        let (at, time) = if o.all_day {
+    for o in events.iter().filter(|o| on_day(o, date, now)) {
+        let (first, last) = days_of(o, now);
+        let (at, time) = if o.all_day || (first < date && date < last) {
             (i64::MIN, "All day".to_string())
+        } else if first < date {
+            // Began on an earlier day and ends today.
+            (
+                i64::MIN + 1,
+                format!("Until {}", clock::clock_text(now.split(o.end).1)),
+            )
         } else {
             (o.start, clock::clock_text(now.split(o.start).1))
         };
@@ -185,6 +204,7 @@ pub fn day_view(date: Date, events: &[Occurrence], tasks: &TaskList, now: Now) -
                 task: None,
                 done: false,
                 location: o.location.clone(),
+                start: Some(o.start),
             },
         ));
     }
@@ -209,6 +229,7 @@ pub fn day_view(date: Date, events: &[Occurrence], tasks: &TaskList, now: Now) -
                 task: Some(task.id),
                 done: task.done.is_some(),
                 location: String::new(),
+                start: None,
             },
         ));
     }
@@ -273,6 +294,38 @@ mod tests {
         assert_eq!(feb.levels.len(), 29);
         assert_eq!(&feb.levels[..4], &[1, 2, 3, 0]);
         assert_eq!(feb.offset, Date::new(2028, 2, 1).weekday() as u8);
+    }
+
+    #[test]
+    fn events_show_on_every_day_they_cover() {
+        let now = now();
+        let day = |d: u32| Date::new(2026, 11, d);
+        let trip = Occurrence {
+            title: "Trip".into(),
+            location: String::new(),
+            start: now.unix_at(day(10), 0),
+            end: now.unix_at(day(13), 0),
+            all_day: true,
+            color: 2,
+        };
+        let night = event("Night shift", now.unix_at(day(9), 22 * 3600), 8 * 60, 1);
+        let events = [trip, night];
+        let month = month_view(2026, 11, day(10), &events, &TaskList::default(), now);
+        let dots = |d: u32| month.cells[(d + 5) as usize].dots.clone();
+        assert_eq!(dots(9), [1]);
+        assert_eq!(dots(10), [2, 1]);
+        assert_eq!(dots(12), [2]);
+        assert!(dots(13).is_empty(), "an all-day event ends at midnight");
+        let rows = day_view(day(10), &events, &TaskList::default(), now);
+        let shown: Vec<(&str, &str)> = rows
+            .iter()
+            .map(|r| (r.title.as_str(), r.time.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [("Trip", "All day"), ("Night shift", "Until 6:00 AM")]
+        );
+        assert_eq!(rows[1].start, Some(events[1].start));
     }
 
     #[test]

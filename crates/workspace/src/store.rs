@@ -53,9 +53,17 @@ pub fn save_tasks(dir: &Path, list: &TaskList) -> io::Result<()> {
     write(&dir.join(TASKS), list)
 }
 
+/// A file that will not parse is copied to `*.json.broken` first, so the
+/// next save cannot be the end of it.
 fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
     let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).ok()
+    match serde_json::from_str(&text) {
+        Ok(value) => Some(value),
+        Err(_) => {
+            let _ = std::fs::copy(path, path.with_extension("json.broken"));
+            None
+        }
+    }
 }
 
 fn write<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
@@ -89,6 +97,11 @@ mod tests {
         tasks.add("Ship it", now);
         save_tasks(&dir, &tasks).unwrap();
         assert_eq!(load_tasks(&dir, now), tasks);
+
+        std::fs::write(dir.join(TASKS), "{ not json").unwrap();
+        assert!(load_tasks(&dir, now).tasks.is_empty());
+        let kept = std::fs::read_to_string(dir.join(TASKS).with_extension("json.broken")).unwrap();
+        assert_eq!(kept, "{ not json", "a file that won't parse is kept aside");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

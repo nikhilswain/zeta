@@ -177,11 +177,11 @@ pub fn with<R>(f: impl FnOnce(&Calendars) -> R) -> Option<R> {
 /// The host of an address, the only part shown or logged: the rest is a
 /// secret.
 pub fn host(url: &str) -> String {
-    url.trim_start_matches("https://")
-        .split(['/', '?'])
-        .next()
-        .unwrap_or("")
-        .to_string()
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // Never the user name or token some addresses carry before the host.
+    let host = authority.rsplit('@').next().unwrap_or("");
+    host.to_ascii_lowercase()
 }
 
 fn kept_file(cache: &Path, url: &str) -> PathBuf {
@@ -315,6 +315,16 @@ fn fetch(url: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_hides_the_secret() {
+        assert_eq!(
+            host("https://calendar.google.com/x/basic.ics?k=1"),
+            "calendar.google.com"
+        );
+        assert_eq!(host("HTTPS://user:token@Outlook.com/x.ics"), "outlook.com");
+        assert_eq!(host("https://example.com#frag"), "example.com");
+    }
 
     #[test]
     fn only_the_host_is_shown_and_kept_names_hide_the_address() {

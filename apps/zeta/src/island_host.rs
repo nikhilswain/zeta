@@ -2302,7 +2302,12 @@ fn calendar_shown(
         .map(|row| {
             row.task
                 .is_none()
-                .then(|| day_events.iter().find(|o| o.title == row.title).cloned())
+                .then(|| {
+                    day_events
+                        .iter()
+                        .find(|o| Some(o.start) == row.start && o.title == row.title)
+                        .cloned()
+                })
                 .flatten()
         })
         .collect();
@@ -2526,6 +2531,21 @@ fn editor_event(ui: &IslandUi, dir: &std::path::Path, extras: &Extras, event: Ed
     let Some((id, lines)) = extras.editing.borrow().clone() else {
         return;
     };
+    // Capture, drops and link titles write notes too: edit what is stored
+    // now, not the copy taken when the editor opened.
+    let stored = crate::workspace::with(dir, |ws| ws.notes.get(id).map(|p| p.text.clone()));
+    let (lines, stale) = match stored {
+        Some(text) if text != markdown::join(&lines) => (markdown::lines(&text), true),
+        _ => (lines, false),
+    };
+    let row_hint = match &event {
+        EditorEvent::Edit(row, _)
+        | EditorEvent::Enter(row, _, _)
+        | EditorEvent::BackspaceStart(row)
+        | EditorEvent::Tick(row)
+        | EditorEvent::Tool(row, _) => *row,
+        _ => 0,
+    };
     let (lines, redraw) = match event {
         EditorEvent::Back => {
             ui.set_editor(None, 0, None);
@@ -2588,6 +2608,7 @@ fn editor_event(ui: &IslandUi, dir: &std::path::Path, extras: &Extras, event: Ed
             (lines, Some((row, None)))
         }
     };
+    let redraw = redraw.or(stale.then_some((row_hint, None)));
     let stored = save_lines(ui, dir, id, &lines, redraw);
     *extras.editing.borrow_mut() = stored.map(|lines| (id, lines));
 }

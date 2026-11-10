@@ -118,12 +118,14 @@ pub fn parse(text: &str, now: Now) -> (String, Option<Due>) {
                     (Ok(d), Some(m), _, _) | (_, _, Some(m), Ok(d)) => Some((d, m)),
                     _ => None,
                 };
-                if let Some((d, m)) = pair {
-                    let mut date = Date::new(today.year, m, d);
-                    if date.valid() {
-                        if date < today {
-                            date = Date::new(today.year + 1, m, d);
-                        }
+                // The next such day from today: 29 Feb waits for a leap year.
+                let next_date = pair.and_then(|(d, m)| {
+                    (today.year..=today.year + 8)
+                        .map(|y| Date::new(y, m, d))
+                        .find(|date| date.valid() && *date >= today)
+                });
+                if let Some(date) = next_date {
+                    {
                         day = Some(date);
                         used[i] = true;
                         used[i + 1] = true;
@@ -140,7 +142,7 @@ pub fn parse(text: &str, now: Now) -> (String, Option<Due>) {
                 lower.get(i + 2).and_then(|u| unit(u)),
             )
         {
-            relative = Some(n * unit);
+            relative = n.checked_mul(unit);
             used[i..i + 3].iter_mut().for_each(|u| *u = true);
             i += 3;
             continue;
@@ -184,10 +186,9 @@ pub fn parse(text: &str, now: Now) -> (String, Option<Due>) {
         .join(" ");
 
     let due = if let Some(seconds) = relative {
-        Some(Due {
-            unix: now.unix + seconds,
-            timed: true,
-        })
+        now.unix
+            .checked_add(seconds)
+            .map(|unix| Due { unix, timed: true })
     } else {
         match (day, time) {
             (Some(day), Some(time)) => Some(Due {
@@ -346,6 +347,32 @@ mod tests {
                 unix: now().unix_at(Date::new(2026, 12, 3), 0),
                 timed: false
             })
+        );
+    }
+
+    #[test]
+    fn feb_29_waits_for_a_leap_year() {
+        let at = |y: i32, m: u32, d: u32| Now {
+            unix: Date::new(y, m, d).days() * crate::clock::DAY + 9 * 3600,
+            offset: 0,
+        };
+        let day_of = |text: &str, now: Now| parse(text, now).1.map(|due| now.split(due.unix).0);
+        assert_eq!(
+            day_of("29 feb", at(2028, 3, 5)),
+            Some(Date::new(2032, 2, 29))
+        );
+        assert_eq!(
+            day_of("feb 29", at(2027, 1, 10)),
+            Some(Date::new(2028, 2, 29))
+        );
+        assert_eq!(
+            day_of("12 nov", at(2026, 11, 20)),
+            Some(Date::new(2027, 11, 12))
+        );
+        assert!(
+            parse("in 9999999999999999 days", at(2026, 1, 1))
+                .1
+                .is_none()
         );
     }
 

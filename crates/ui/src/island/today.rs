@@ -221,9 +221,9 @@ pub fn week_view(
             date: format!("{} {}", day.day, clock::MONTHS[(day.month - 1) as usize]),
             events: occurrences
                 .iter()
-                .filter(|o| now.split(o.start).0 == day)
+                .filter(|o| crate::island::calendar::on_day(o, day, now))
                 .map(|o| EventRowView {
-                    time: if o.all_day {
+                    time: if o.all_day || now.split(o.start).0 != day {
                         "All day".into()
                     } else {
                         clock::clock_text(now.split(o.start).1)

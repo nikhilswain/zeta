@@ -697,18 +697,22 @@ fn feed_name(url: &str) -> String {
     }
 }
 
-/// Each listed feed with how it is doing: (name, detail, failed).
+/// Each listed feed with how it is doing.
 fn calendar_rows(runtime: &Runtime) -> Vec<FeedRow> {
     let feeds = &runtime.settings().workspace.calendars;
     let statuses = crate::calendar::with(|c| c.statuses()).unwrap_or_default();
     let now = crate::workspace::now().unix;
     feeds
         .iter()
-        .map(|feed| {
+        .enumerate()
+        .map(|(i, feed)| {
             let host = crate::calendar::host(&feed.url);
+            let same = |s: &&crate::calendar::FeedStatus| s.name == feed.name && s.host == host;
+            // Statuses come in feed order; two feeds can share a name and host.
             let status = statuses
-                .iter()
-                .find(|s| s.name == feed.name && s.host == host);
+                .get(i)
+                .filter(same)
+                .or_else(|| statuses.iter().find(same));
             let (detail, failed) = match status {
                 Some(s) => match (&s.error, s.updated) {
                     (Some(err), Some(at)) => (
