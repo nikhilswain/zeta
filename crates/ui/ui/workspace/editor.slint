@@ -242,7 +242,8 @@ export component NoteEditor inherits Rectangle {
                     for row[i] in root.rows: Rectangle {
                         height: row.line.mark == 6 && i != root.focus-row ? 26px : 22px;
                         if i == root.focus-row: FocusScope {
-                            key-pressed(event) => {
+                            // Before the line's input, which keeps Return to itself.
+                            capture-key-pressed(event) => {
                                 if event.text == Key.Return {
                                     root.enter(i, input.text, input.cursor-position-byte-offset);
                                     return accept;

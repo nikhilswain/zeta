@@ -74,6 +74,9 @@ export component WorkspaceGrid inherits Rectangle {
             width: root.pages * (root.width + root.gap);
             animate x { duration: 260ms; easing: ease-out; }
             for slot in root.slots: Rectangle {
+                // A tile being dragged rides over the others.
+                property <bool> lifted;
+                z: self.lifted ? 10 : 0;
                 x: slot.page * (root.width + root.gap) + slot.col * (root.cell-w + root.gap);
                 y: slot.row * (root.cell-h + root.gap);
                 width: slot.w * root.cell-w + (slot.w - 1) * root.gap;
@@ -102,6 +105,7 @@ export component WorkspaceGrid inherits Rectangle {
                     done => { root.keys-done(); }
                 }
                 if slot.kind == 1: NoteTile {
+                    changed held => { parent.lifted = self.held; }
                     width: parent.width;
                     height: parent.height;
                     note: root.notes[slot.index];

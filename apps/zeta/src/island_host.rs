@@ -3490,6 +3490,299 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
 
 /// Drop the samples on the window's own drop target and wait for winit to
 /// report them, the path a drag from Explorer takes.
+/// A synthetic input for the interaction checks, at screenshot pixels.
+#[derive(Clone, Copy)]
+enum Poke {
+    Press(f32, f32),
+    Move(f32, f32),
+    Release(f32, f32),
+    /// Text typed, a character at a time.
+    Type(&'static str),
+    Key(slint::platform::Key),
+}
+
+type Check = (&'static str, &'static str, Vec<Poke>, &'static str);
+
+/// Click, drag and type into the island as a person would (synthetic
+/// events, no focus taken) and check the right callbacks fire.
+fn smoke_interact(ui: Rc<IslandUi>, failed: Rc<Cell<bool>>) {
+    use slint::platform::Key;
+    let log = Rc::new(RefCell::new(Vec::<String>::new()));
+    let say = |log: &Rc<RefCell<Vec<String>>>| {
+        let log = log.clone();
+        move |text: String| log.borrow_mut().push(text)
+    };
+    let l = say(&log);
+    ui.on_open_note(move |id| l(format!("open {id}")));
+    let l = say(&log);
+    ui.on_note_change(move |change| l(format!("note {change:?}")));
+    let l = say(&log);
+    ui.on_editor(move |event| l(format!("editor {event:?}")));
+    let (l, m) = (say(&log), say(&log));
+    ui.on_week(
+        move |_, column| l(format!("week-drop {column}")),
+        move |column, text| m(format!("week-add {column} {text}")),
+    );
+    let l = say(&log);
+    ui.on_today(move |event| l(format!("today {event:?}")));
+    let l = say(&log);
+    ui.on_task_add(move |text| l(format!("add {text}")));
+    let l = say(&log);
+    ui.on_task_toggle(move |_| l("toggle".into()));
+    let l = say(&log);
+    ui.on_calendar(move |event| l(format!("cal {event:?}")));
+    let (l, m) = (say(&log), say(&log));
+    ui.on_search(
+        move |q| l(format!("search-changed {q}")),
+        move |i| m(format!("search-open {i}")),
+    );
+    let (l, m) = (say(&log), say(&log));
+    ui.on_capture(
+        move |text| l(format!("capture {text}")),
+        move || m("capture-cancel".into()),
+    );
+    let click = |x: f32, y: f32| vec![Poke::Press(x, y), Poke::Release(x, y)];
+    let drag = |from: (f32, f32), to: (f32, f32)| {
+        let mut pokes = vec![Poke::Press(from.0, from.1)];
+        pokes.extend((1..=8).map(|i| {
+            let t = i as f32 / 8.0;
+            Poke::Move(from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t)
+        }));
+        pokes.push(Poke::Release(to.0, to.1));
+        pokes
+    };
+    let then = |mut a: Vec<Poke>, b: &[Poke]| {
+        a.extend_from_slice(b);
+        a
+    };
+    let enter = Poke::Key(Key::Return);
+    let checks: Vec<Check> = vec![
+        // Control: the tile's name is plain text, which never blocked clicks.
+        ("tile-click-name", "workspace", click(545.0, 271.0), "open"),
+        ("tile-click-text", "workspace", click(558.0, 299.0), "open"),
+        (
+            "tile-drag",
+            "workspace",
+            drag((558.0, 299.0), (820.0, 300.0)),
+            "note Drop",
+        ),
+        ("today-tick", "workspace", click(75.0, 163.0), "toggle"),
+        (
+            "today-add",
+            "workspace",
+            then(click(180.0, 379.0), &[Poke::Type("buy milk"), enter]),
+            "add buy milk",
+        ),
+        (
+            "today-next-day",
+            "workspace",
+            click(457.0, 99.0),
+            "today Step(1)",
+        ),
+        (
+            "today-done-tab",
+            "workspace",
+            click(173.0, 129.0),
+            "today Tab(1)",
+        ),
+        ("editor-enter", "note-open", vec![enter], "editor Enter"),
+        (
+            "editor-type",
+            "note-open",
+            vec![Poke::Type("s")],
+            "editor Edit",
+        ),
+        (
+            "editor-backspace",
+            "note-open",
+            vec![Poke::Key(Key::Home), Poke::Key(Key::Backspace)],
+            "editor BackspaceStart",
+        ),
+        (
+            "editor-click-line",
+            "note-open",
+            then(click(130.0, 193.0), &[Poke::Type("x")]),
+            "editor Edit(2",
+        ),
+        (
+            "editor-tick",
+            "note-open",
+            click(82.0, 193.0),
+            "editor Tick(2)",
+        ),
+        (
+            "editor-tool",
+            "note-open",
+            click(125.0, 390.0),
+            "editor Tool",
+        ),
+        (
+            "editor-back",
+            "note-open",
+            click(122.0, 92.0),
+            "editor Back",
+        ),
+        (
+            "editor-jump",
+            "note-open",
+            click(871.0, 390.0),
+            "editor Jump",
+        ),
+        (
+            "week-drag",
+            "week",
+            drag((140.0, 121.0), (600.0, 300.0)),
+            "week-drop 2",
+        ),
+        (
+            "week-drag-inbox",
+            "week",
+            drag((560.0, 201.0), (150.0, 250.0)),
+            "week-drop 0",
+        ),
+        ("week-tick", "week", click(73.0, 121.0), "toggle"),
+        (
+            "week-add",
+            "week",
+            then(click(820.0, 390.0), &[Poke::Type("gym"), enter]),
+            "week-add 3 gym",
+        ),
+        (
+            "cal-pick",
+            "calendar-month-panel",
+            click(141.0, 294.0),
+            "cal Pick",
+        ),
+        (
+            "cal-year",
+            "calendar-month-panel",
+            click(892.0, 87.0),
+            "cal Mode(2)",
+        ),
+        (
+            "cal-next",
+            "calendar-month-panel",
+            click(246.0, 87.0),
+            "cal Step(1)",
+        ),
+        (
+            "cal-today",
+            "calendar-month-panel",
+            click(297.0, 87.0),
+            "cal Today",
+        ),
+        (
+            "cal-panel",
+            "calendar-month",
+            click(348.0, 87.0),
+            "cal Panel(true)",
+        ),
+        (
+            "cal-tick",
+            "calendar-month-panel",
+            click(517.0, 305.0),
+            "toggle",
+        ),
+        (
+            "cal-add",
+            "calendar-month-panel",
+            then(click(700.0, 390.0), &[Poke::Type("call"), enter]),
+            "cal Add",
+        ),
+        (
+            "cal-day-add",
+            "calendar-day",
+            then(click(400.0, 400.0), &[Poke::Type("call"), enter]),
+            "cal Add",
+        ),
+        (
+            "search-type",
+            "search",
+            vec![Poke::Type("s")],
+            "search-changed",
+        ),
+        ("search-enter", "search", vec![enter], "search-open 0"),
+        (
+            "search-click",
+            "search",
+            click(140.0, 214.0),
+            "search-open 1",
+        ),
+        (
+            "capture-enter",
+            "capture",
+            vec![Poke::Type("milk"), enter],
+            "capture milk",
+        ),
+        (
+            "capture-escape",
+            "capture",
+            vec![Poke::Key(Key::Escape)],
+            "capture-cancel",
+        ),
+    ];
+    interact_step(ui, Rc::new(checks), 0, log, failed);
+}
+
+fn interact_step(
+    ui: Rc<IslandUi>,
+    checks: Rc<Vec<Check>>,
+    index: usize,
+    log: Rc<RefCell<Vec<String>>>,
+    failed: Rc<Cell<bool>>,
+) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let Some((name, scene, pokes, want)) = checks.get(index).cloned() else {
+        let _ = slint::quit_event_loop();
+        return;
+    };
+    smoke_tab(&ui, scene, &[]);
+    let mut shape = Goo::new(workspace_pose());
+    shape.snap();
+    ui.set_frame(&shape);
+    slint::Timer::single_shot(Duration::from_millis(400), move || {
+        log.borrow_mut().clear();
+        let window = ui.window();
+        let scale = window.scale_factor();
+        let at = |x: f32, y: f32| slint::LogicalPosition::new(x / scale, y / scale);
+        let left = PointerEventButton::Left;
+        let key = |text: slint::SharedString| {
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text });
+        };
+        for poke in pokes {
+            match poke {
+                Poke::Press(x, y) => window.dispatch_event(WindowEvent::PointerPressed {
+                    position: at(x, y),
+                    button: left,
+                }),
+                Poke::Move(x, y) => {
+                    window.dispatch_event(WindowEvent::PointerMoved { position: at(x, y) })
+                }
+                Poke::Release(x, y) => {
+                    window.dispatch_event(WindowEvent::PointerReleased {
+                        position: at(x, y),
+                        button: left,
+                    });
+                    window.dispatch_event(WindowEvent::PointerExited);
+                }
+                Poke::Type(text) => text.chars().for_each(|c| key(c.to_string().into())),
+                Poke::Key(k) => key(k.into()),
+            }
+        }
+        slint::Timer::single_shot(Duration::from_millis(450), move || {
+            let seen = log.borrow().clone();
+            if seen.iter().any(|s| s.starts_with(want)) {
+                out!("island-check {name}: ok");
+            } else {
+                elog!("island-check {name}: wanted {want:?}, saw {seen:?}");
+                failed.set(true);
+            }
+            interact_step(ui, checks, index + 1, log, failed);
+        });
+    });
+}
+
 fn smoke_drop(
     ui: &Rc<IslandUi>,
     samples: &[PathBuf],
@@ -3530,7 +3823,7 @@ fn smoke_drop(
             link: Some(SMOKE_LINK.into()),
         },
     ];
-    let (dropped, failed) = (dropped.clone(), failed.clone());
+    let (dropped, failed, ui) = (dropped.clone(), failed.clone(), ui.clone());
     slint::Timer::single_shot(Duration::from_millis(300), move || {
         if *dropped.borrow() == want {
             out!(
@@ -3540,7 +3833,7 @@ fn smoke_drop(
             elog!("island-smoke drop: got {:?}", dropped.borrow());
             failed.set(true);
         }
-        let _ = slint::quit_event_loop();
+        smoke_interact(ui, failed);
     });
 }
 

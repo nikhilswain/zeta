@@ -43,7 +43,8 @@ export component SearchPanel inherits Rectangle {
         FocusScope {
             x: 32px;
             width: parent.width - 32px - 34px;
-            key-pressed(event) => {
+            // Before the input, which keeps Return to itself.
+            capture-key-pressed(event) => {
                 if event.text == Key.Escape {
                     root.close();
                     return accept;
