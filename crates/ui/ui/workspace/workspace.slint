@@ -3,7 +3,7 @@
 
 import { Motion } from "../controls.slint";
 import { NoteTile, EventTile, NewTile, PageDots, NoteTileData, EventTileData, TileSlotData } from "tiles.slint";
-import { TodayTile, TodayData, TaskRowData } from "today.slint";
+import { TodayTile, TodayData, TaskRowData, EventRowData } from "today.slint";
 
 export component WorkspaceGrid inherits Rectangle {
     in property <[TileSlotData]> slots;
@@ -11,7 +11,10 @@ export component WorkspaceGrid inherits Rectangle {
     in property <EventTileData> event;
     in property <TodayData> today;
     in property <[TaskRowData]> tasks;
+    in property <[EventRowData]> events;
     in property <string> hint;
+    in property <bool> bell;
+    in property <int> editing-task: -1;
     in property <image> grain;
     in property <int> pages: 1;
     in-out property <int> page;
@@ -33,6 +36,13 @@ export component WorkspaceGrid inherits Rectangle {
     callback task-typed(string);
     callback task-toggle(int);
     callback task-remove(int);
+    callback task-edit(int, string);
+    callback task-cancel();
+    /// A task's menu (id, high priority) at (x, y) in the grid.
+    callback task-menu(int, bool, length, length);
+    callback day-step(int);
+    callback day-today();
+    callback today-tab(int);
     callback wants-keys();
     callback keys-done();
 
@@ -73,8 +83,17 @@ export component WorkspaceGrid inherits Rectangle {
                     height: parent.height;
                     today: root.today;
                     tasks: root.tasks;
+                    events: root.events;
                     hint: root.hint;
+                    bell: root.bell;
+                    editing: root.editing-task;
                     grain: root.grain;
+                    edit(id, text) => { root.task-edit(id, text); }
+                    cancel-edit => { root.task-cancel(); }
+                    menu(id, high, x, y) => { root.task-menu(id, high, parent.x - root.page * (root.width + root.gap) + x, parent.y + y); }
+                    day-step(n) => { root.day-step(n); }
+                    day-today => { root.day-today(); }
+                    tab(n) => { root.today-tab(n); }
                     add(text) => { root.task-add(text); }
                     typed(text) => { root.task-typed(text); }
                     toggle(id) => { root.task-toggle(id); }

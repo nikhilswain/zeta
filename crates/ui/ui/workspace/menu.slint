@@ -264,6 +264,62 @@ export component MoreMenu inherits MenuFrame {
     }
 }
 
+/// A task's actions.
+export component TaskMenu inherits MenuFrame {
+    in property <bool> high;
+    callback edit();
+    callback set-high(bool);
+    /// 0 today, 1 tomorrow, 2 next week, 3 the Inbox.
+    callback move(int);
+    callback delete();
+    width: 176px;
+    height: col.preferred-height + 12px;
+    col := VerticalLayout {
+        x: 6px;
+        y: 6px;
+        width: parent.width - 12px;
+        spacing: 2px;
+        MenuRow {
+            icon: "\u{E70F}";
+            label: "Edit";
+            clicked => { root.edit(); }
+        }
+        MenuRow {
+            icon: "\u{E7C1}";
+            label: root.high ? "Not urgent" : "High priority";
+            clicked => { root.set-high(!root.high); }
+        }
+        Rectangle { height: 1px; background: #ffffff1f; }
+        MenuRow {
+            icon: "\u{E8BF}";
+            label: "Today";
+            clicked => { root.move(0); }
+        }
+        MenuRow {
+            icon: "\u{E787}";
+            label: "Tomorrow";
+            clicked => { root.move(1); }
+        }
+        MenuRow {
+            icon: "\u{E787}";
+            label: "Next week";
+            clicked => { root.move(2); }
+        }
+        MenuRow {
+            icon: "\u{E715}";
+            label: "Inbox (no day)";
+            clicked => { root.move(3); }
+        }
+        Rectangle { height: 1px; background: #ffffff1f; }
+        MenuRow {
+            icon: "\u{E74D}";
+            label: "Delete";
+            danger: true;
+            clicked => { root.delete(); }
+        }
+    }
+}
+
 /// "Deleted Ideas · Undo".
 export component UndoToast inherits Rectangle {
     in property <string> text;

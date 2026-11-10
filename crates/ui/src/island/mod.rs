@@ -213,6 +213,7 @@ fn task_data(task: &today::TaskRowView) -> crate::TaskRowData {
         tags: task.tags.as_str().into(),
         from: task.from.as_str().into(),
         note: task.note,
+        raw: task.raw.as_str().into(),
     }
 }
 
@@ -239,6 +240,21 @@ fn grain() -> slint::Image {
         a: 255,
     };
     slint::Image::from_rgba8_premultiplied(buf)
+}
+
+/// What the Today tile asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TodayEvent {
+    Edit(u64, String),
+    High(u64, bool),
+    /// 0 today, 1 tomorrow, 2 next week, 3 the Inbox.
+    Move(u64, i32),
+    /// Show the day `n` days on.
+    Step(i64),
+    /// Back to today.
+    Today,
+    /// 0 to do, 1 done.
+    Tab(u8),
 }
 
 /// What the open note's editor asks for.
@@ -644,7 +660,19 @@ impl IslandUi {
             left: count(today.left),
             done: count(today.done),
             problem: today.problem.as_str().into(),
+            tab: i32::from(today.tab),
         });
+        let events: Vec<crate::EventRowData> = today
+            .events
+            .iter()
+            .map(|e| crate::EventRowData {
+                time: e.time.as_str().into(),
+                title: e.title.as_str().into(),
+                live: e.live,
+            })
+            .collect();
+        self.window
+            .set_ws_events(slint::ModelRc::new(VecModel::from(events)));
         let rows: Vec<crate::TaskRowData> = today.tasks.iter().map(task_data).collect();
         if self.tasks.row_count() == rows.len() {
             for (index, row) in rows.into_iter().enumerate() {
@@ -704,8 +732,31 @@ impl IslandUi {
     }
 
     /// What the add line understood, shown at its end; "" for nothing.
-    pub fn set_hint(&self, hint: &str) {
+    /// What the add line understood, and whether it rings (a bell).
+    pub fn set_hint(&self, hint: &str, bell: bool) {
         self.window.set_ws_hint(hint.into());
+        self.window.set_ws_bell(bell);
+    }
+
+    /// The Today tile asks for a task change or another day.
+    pub fn on_today(&self, f: impl Fn(TodayEvent) + 'static) {
+        let f = Rc::new(f);
+        let g = f.clone();
+        self.window
+            .on_task_edit(move |id, text| g(TodayEvent::Edit(id as u64, text.to_string())));
+        let g = f.clone();
+        self.window
+            .on_task_high(move |id, on| g(TodayEvent::High(id as u64, on)));
+        let g = f.clone();
+        self.window
+            .on_task_move(move |id, kind| g(TodayEvent::Move(id as u64, kind)));
+        let g = f.clone();
+        self.window
+            .on_day_step(move |n| g(TodayEvent::Step(i64::from(n))));
+        let g = f.clone();
+        self.window.on_day_today(move || g(TodayEvent::Today));
+        self.window
+            .on_today_tab(move |n| f(TodayEvent::Tab(u8::from(n == 1))));
     }
 
     pub fn workspace_view(&self) -> i32 {

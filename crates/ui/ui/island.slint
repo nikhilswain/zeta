@@ -3,10 +3,10 @@
 
 import { Icon, Motion } from "controls.slint";
 import { WorkspaceGrid, ViewSwitch } from "workspace/workspace.slint";
-import { NoteMenu, NewMenu, MoreMenu, UndoToast, TrashRowData } from "workspace/menu.slint";
+import { NoteMenu, NewMenu, MoreMenu, TaskMenu, UndoToast, TrashRowData } from "workspace/menu.slint";
 import { NoteEditor, EditorRowData, JumpData } from "workspace/editor.slint";
 import { NoteTileData, NoteLineData, EventTileData, TileSlotData } from "workspace/tiles.slint";
-import { TaskRowData, TodayData } from "workspace/today.slint";
+import { TaskRowData, TodayData, EventRowData } from "workspace/today.slint";
 import "../fonts/Inter.ttf";
 
 
@@ -1165,6 +1165,18 @@ export component Island inherits Window {
     in-out property <length> ws-menu-x;
     in-out property <length> ws-menu-y;
     in-out property <int> ws-menu-index;
+    in property <[EventRowData]> ws-events;
+    in property <bool> ws-bell;
+    in-out property <int> ws-task-editing: -1;
+    property <int> ws-task-id;
+    property <bool> ws-task-high;
+    callback task-edit(int, string);
+    callback task-high(int, bool);
+    /// 0 today, 1 tomorrow, 2 next week, 3 the Inbox.
+    callback task-move(int, int);
+    callback day-step(int);
+    callback day-today();
+    callback today-tab(int);
     /// A note is open in the editor.
     in property <bool> ws-editing;
     in property <int> ed-id;
@@ -1648,6 +1660,24 @@ export component Island inherits Window {
             today: root.today;
             tasks: root.tasks;
             hint: root.ws-hint;
+            events: root.ws-events;
+            bell: root.ws-bell;
+            editing-task: root.ws-task-editing;
+            task-edit(id, text) => {
+                root.ws-task-editing = -1;
+                root.task-edit(id, text);
+            }
+            task-cancel => { root.ws-task-editing = -1; }
+            task-menu(id, high, x, y) => {
+                root.ws-task-id = id;
+                root.ws-task-high = high;
+                root.ws-menu-x = 12px + x;
+                root.ws-menu-y = 46px + y;
+                root.ws-menu = 4;
+            }
+            day-step(n) => { root.day-step(n); }
+            day-today => { root.day-today(); }
+            today-tab(n) => { root.today-tab(n); }
             grain: root.grain;
             pages: root.ws-pages;
             page <=> root.ws-page;
@@ -1762,6 +1792,27 @@ export component Island inherits Window {
                 root.ws-menu = 0;
             }
             wants-keys => { root.wants-keys(); }
+        }
+        if root.tab == 7 && root.ws-menu == 4: TaskMenu {
+            x: min(root.ws-menu-x, parent.width - self.width - 8px);
+            y: min(root.ws-menu-y, parent.height - self.height - 8px);
+            high: root.ws-task-high;
+            edit => {
+                root.ws-menu = 0;
+                root.ws-task-editing = root.ws-task-id;
+            }
+            set-high(on) => {
+                root.ws-menu = 0;
+                root.task-high(root.ws-task-id, on);
+            }
+            move(kind) => {
+                root.ws-menu = 0;
+                root.task-move(root.ws-task-id, kind);
+            }
+            delete => {
+                root.ws-menu = 0;
+                root.task-remove(root.ws-task-id);
+            }
         }
         if root.tab == 7 && root.ws-menu == 2: NewMenu {
             x: min(root.ws-menu-x, parent.width - self.width - 8px);

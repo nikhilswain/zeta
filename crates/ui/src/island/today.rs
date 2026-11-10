@@ -30,6 +30,8 @@ pub struct TaskRowView {
     pub high: bool,
     pub tags: String,
     pub from: String,
+    /// The task as it would be typed, for editing.
+    pub raw: String,
     /// The colour of the note it mirrors, -1 for none.
     pub note: i32,
 }
@@ -41,7 +43,11 @@ pub struct TodayView {
     pub left: usize,
     pub done: usize,
     pub problem: String,
+    /// 0 to do, 1 done: which rows `tasks` holds.
+    pub tab: u8,
     pub tasks: Vec<TaskRowView>,
+    /// The day's calendar events, shown faint under the tasks.
+    pub events: Vec<EventRowView>,
 }
 
 /// The window the next-event tile looks in: from now to the end of tomorrow.
@@ -119,8 +125,8 @@ pub fn event_time(o: &Occurrence, now: Now) -> String {
     }
 }
 
-/// `day`'s tasks still to do (on today with the leftovers when they carry
-/// over), then the ones done that day.
+/// `day`'s tasks on tab `tab`: 0 those still to do (on today with the
+/// leftovers when they carry over), 1 the ones done that day.
 pub fn view(
     tasks: &TaskList,
     book: &Notebook,
@@ -128,14 +134,20 @@ pub fn view(
     now: Now,
     carry: bool,
     save_failed: bool,
+    tab: u8,
 ) -> TodayView {
     let to_do = tasks.to_do(day, now, carry);
     let done = tasks.done_on(day, now);
-    let rows = to_do
-        .iter()
-        .map(|task| row(task, book, day, now, false))
-        .chain(done.iter().map(|task| row(task, book, day, now, true)))
-        .collect();
+    let rows = if tab == 1 {
+        done.iter()
+            .map(|task| row(task, book, day, now, true))
+            .collect()
+    } else {
+        to_do
+            .iter()
+            .map(|task| row(task, book, day, now, false))
+            .collect()
+    };
     TodayView {
         date: clock::date_text(day),
         is_today: day == now.today(),
@@ -146,7 +158,9 @@ pub fn view(
         } else {
             String::new()
         },
+        tab: u8::from(tab == 1),
         tasks: rows,
+        events: Vec::new(),
     }
 }
 
@@ -184,6 +198,7 @@ fn row(task: &Task, book: &Notebook, day: Date, now: Now, done: bool) -> TaskRow
             .collect::<Vec<_>>()
             .join(" "),
         from,
+        raw: TaskList::edit_text(task),
         note: task
             .line
             .and_then(|link| book.get(link.pad))
@@ -191,10 +206,11 @@ fn row(task: &Task, book: &Notebook, day: Date, now: Now, done: bool) -> TaskRow
     }
 }
 
-/// What the add line understood from `text`: "Tmrw 5:00 PM · #home · ⚑".
-pub fn hint(text: &str, now: Now) -> String {
+/// What the add line understood from `text`, "Tmrw 5:00 PM · #home · ⚑",
+/// and whether it has a time to ring at (shown with a bell).
+pub fn hint(text: &str, now: Now) -> (String, bool) {
     if text.trim().is_empty() {
-        return String::new();
+        return (String::new(), false);
     }
     let parsed = zeta_workspace::when::parse_task(text, now);
     let mut parts: Vec<String> = Vec::new();
@@ -205,7 +221,7 @@ pub fn hint(text: &str, now: Now) -> String {
     if parsed.high {
         parts.push("⚑".into());
     }
-    parts.join(" · ")
+    (parts.join(" · "), parsed.due.is_some_and(|d| d.timed))
 }
 
 /// "5:00 PM" today, "Yesterday", "Tue", "3 Dec"; and whether it is late.
@@ -306,18 +322,6 @@ mod tests {
     }
 
     #[test]
-    fn the_hint_says_what_was_understood() {
-        let now = now();
-        assert_eq!(
-            hint("call mom tom 5pm #home !", now),
-            "Tmrw 5:00 PM · #home · ⚑"
-        );
-        assert_eq!(hint("pay rent fri", now), "Fri");
-        assert_eq!(hint("just words", now), "");
-        assert_eq!(hint("", now), "");
-    }
-
-    #[test]
     fn the_view_lists_open_tasks_then_done_ones() {
         let now = now();
         let mut tasks = TaskList::default();
@@ -326,18 +330,66 @@ mod tests {
         tasks.add_on("Old one", Some(now.today().add_days(-1)), now);
         tasks.toggle(first, now);
         let book = Notebook::default();
-        let view = view(&tasks, &book, now.today(), now, true, false);
+        let view = view(&tasks, &book, now.today(), now, true, false, 0);
         assert_eq!((view.left, view.done), (2, 1));
         assert_eq!(view.tasks[0].title, "Old one");
         assert_eq!(view.tasks[0].from, "from yesterday");
         assert_eq!(view.tasks[0].when, "");
         assert_eq!(view.tasks[1].tags, "#home");
         assert!(view.tasks[1].high);
-        assert!(view.tasks[2].done);
-        assert_eq!(view.tasks[2].when, "", "done tasks drop their time");
         assert_eq!(view.date, "Mon 9 Nov");
         assert!(view.is_today);
-        let tomorrow = super::view(&tasks, &book, now.today().add_days(1), now, true, false);
+        let tomorrow = super::view(&tasks, &book, now.today().add_days(1), now, true, false, 0);
         assert!(!tomorrow.is_today && tomorrow.tasks.is_empty());
+    }
+
+    #[test]
+    fn today_view_tabs() {
+        let now = now();
+        let mut tasks = TaskList::default();
+        let first = tasks.add("Ship it", now).unwrap();
+        tasks.add("Call mom", now);
+        tasks.add("Pay rent", now);
+        tasks.toggle(first, now);
+        let book = Notebook::default();
+        let to_do = view(&tasks, &book, now.today(), now, true, false, 0);
+        assert_eq!((to_do.left, to_do.done, to_do.tab), (2, 1, 0));
+        assert_eq!(to_do.tasks.len(), 2);
+        assert!(to_do.tasks.iter().all(|t| !t.done));
+        let done = view(&tasks, &book, now.today(), now, true, false, 1);
+        assert_eq!(done.tasks.len(), 1);
+        assert_eq!(done.tasks[0].title, "Ship it");
+        assert_eq!(done.tasks[0].raw, "Ship it");
+    }
+
+    #[test]
+    fn overdue_date_only_is_red_next_day() {
+        let now = now();
+        let mut tasks = TaskList::default();
+        tasks.add_on("Renew passport", Some(now.today()), now);
+        tasks.add_on("Return library book", Some(now.today().add_days(-1)), now);
+        let book = Notebook::default();
+        let view = view(&tasks, &book, now.today(), now, true, false, 0);
+        let row = |title: &str| {
+            view.tasks
+                .iter()
+                .find(|t| t.title == title)
+                .unwrap()
+                .clone()
+        };
+        assert!(!row("Renew passport").overdue, "not late on its own day");
+        assert!(row("Return library book").overdue, "late the day after");
+    }
+
+    #[test]
+    fn preview_chip_text() {
+        let now = now();
+        assert_eq!(
+            hint("call mom tom 5pm #home !", now),
+            ("Tmrw 5:00 PM · #home · ⚑".to_string(), true)
+        );
+        assert_eq!(hint("pay rent fri", now), ("Fri".to_string(), false));
+        assert_eq!(hint("just words #work", now), ("#work".to_string(), false));
+        assert_eq!(hint("", now), (String::new(), false));
     }
 }

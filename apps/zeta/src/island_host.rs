@@ -24,7 +24,7 @@ use zeta_ui::island::{
     ChannelView, IslandUi, LinkView, LyricsState, MediaButton, MusicView, OutputView, TimerAction,
     TimerMode, TimerState, TimerView, tiles,
 };
-use zeta_ui::island::{EditorEvent, NoteChange};
+use zeta_ui::island::{EditorEvent, NoteChange, TodayEvent};
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::slint::{self, Image};
 use zeta_win::RECT;
@@ -110,6 +110,10 @@ struct Extras {
     settings: RefCell<Option<Opener>>,
     /// The note open in the editor, and its lines.
     editing: RefCell<Option<(u64, Vec<Line>)>>,
+    /// The Today tile shows the day this many days from today.
+    day: Cell<i64>,
+    /// The Today tile's tab: 0 to do, 1 done.
+    today_tab: Cell<u8>,
 }
 
 /// Opens a Settings page by its key.
@@ -202,7 +206,8 @@ struct Surface {
     /// The Workspace and calendar generations and the minute the Today tab
     /// last showed.
     today_shown: Option<(u64, u64, i64)>,
-    board_shown: Option<(bool, bool)>,
+    /// The look, carry-over, day and tab last drawn.
+    board_shown: Option<(bool, bool, i64, u8)>,
     /// A task that came due, shown on the resting pill until the island is
     /// opened or a while has passed.
     reminder: Option<(String, Instant)>,
@@ -1186,18 +1191,14 @@ impl Inner {
             calendars.unwrap_or(0),
             now.unix / 60,
         );
-        if top.today_shown == Some(shown) && top.board_shown == Some((board, carry)) {
+        let day = now.today().add_days(self.extras.day.get());
+        let tab = self.extras.today_tab.get();
+        let look = (board, carry, self.extras.day.get(), tab);
+        if top.today_shown == Some(shown) && top.board_shown == Some(look) {
             return reminding;
         }
         let (view, tiles, trash) = crate::workspace::with(&dir, |ws| {
-            let view = today::view(
-                &ws.tasks,
-                &ws.notes,
-                now.today(),
-                now,
-                carry,
-                ws.save_failed,
-            );
+            let view = today::view(&ws.tasks, &ws.notes, day, now, carry, ws.save_failed, tab);
             let tiles: Vec<NoteTileView> = ws
                 .notes
                 .pads
@@ -1220,6 +1221,13 @@ impl Inner {
                 .collect();
             (view, tiles, trash)
         });
+        let mut view = view;
+        if calendars.is_some() {
+            let (from, to) = (now.unix_at(day, 0), now.unix_at(day.add_days(1), 0));
+            view.events =
+                crate::calendar::with(|c| today::event_rows(&c.between(from, to, now), now))
+                    .unwrap_or_default();
+        }
         let event = calendars.and_then(|_| {
             let (from, to) = today::calendar_window(now);
             crate::calendar::with(|c| today::next_event(&c.between(from, to, now), now)).flatten()
@@ -1234,7 +1242,7 @@ impl Inner {
         top.ui.set_board(board);
         top.ui.set_trash(&trash);
         *self.extras.placed.borrow_mut() = placed;
-        top.board_shown = Some((board, carry));
+        top.board_shown = Some(look);
         // Loading may have moved the generation.
         top.today_shown = Some((crate::workspace::generation(), shown.1, shown.2));
         reminding
@@ -1749,22 +1757,28 @@ fn hwnd_of(window: &slint::Window) -> Option<zeta_win::HWND> {
 fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) {
     let dir = runtime.borrow().data_root().to_path_buf();
     let (at, window) = (dir.clone(), Rc::downgrade(ui));
+    let shown = extras.clone();
     ui.on_task_add(move |text| {
+        let now = crate::workspace::now();
+        let day = now.today().add_days(shown.day.get());
         crate::workspace::with(&at, |ws| {
-            if ws.tasks.add(&text, crate::workspace::now()).is_some() {
+            if ws.tasks.add_on(&text, Some(day), now).is_some() {
                 ws.tasks_changed();
             }
         });
         if let Some(ui) = window.upgrade() {
-            ui.set_hint("");
+            ui.set_hint("", false);
         }
     });
     let window = Rc::downgrade(ui);
     ui.on_task_typed(move |text| {
         if let Some(ui) = window.upgrade() {
-            ui.set_hint(&today::hint(&text, crate::workspace::now()));
+            let (hint, bell) = today::hint(&text, crate::workspace::now());
+            ui.set_hint(&hint, bell);
         }
     });
+    let (at, keep) = (dir.clone(), extras.clone());
+    ui.on_today(move |event| today_event(&at, &keep, event));
     let at = dir.clone();
     ui.on_task_toggle(move |id| {
         crate::workspace::with(&at, |ws| {
@@ -1816,6 +1830,34 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
     });
     let keys = extras.clone();
     ui.on_keys_done(move || give_keys_back(&keys));
+}
+
+/// The Today tile changed a task or the day it shows.
+fn today_event(dir: &std::path::Path, extras: &Extras, event: TodayEvent) {
+    let now = crate::workspace::now();
+    let changed = |f: &dyn Fn(&mut zeta_workspace::tasks::TaskList) -> bool| {
+        crate::workspace::with(dir, |ws| {
+            if f(&mut ws.tasks) {
+                ws.tasks_changed();
+            }
+        });
+    };
+    match event {
+        TodayEvent::Edit(id, text) => changed(&|tasks| tasks.edit(id, &text, now)),
+        TodayEvent::High(id, on) => changed(&|tasks| tasks.set_high(id, on)),
+        TodayEvent::Move(id, kind) => {
+            let day = match kind {
+                0 => Some(now.today()),
+                1 => Some(now.today().add_days(1)),
+                2 => Some(now.today().add_days(7)),
+                _ => None,
+            };
+            changed(&|tasks| tasks.set_day(id, day, now));
+        }
+        TodayEvent::Step(n) => extras.day.set(extras.day.get() + n),
+        TodayEvent::Today => extras.day.set(0),
+        TodayEvent::Tab(tab) => extras.today_tab.set(tab),
+    }
 }
 
 /// Bring the island forward to type in, remembering the window that had
@@ -2154,7 +2196,7 @@ fn smoke_workspace(ui: &IslandUi, board: bool) {
         }
     }
     book.set_pinned(book.pads[0].id, true);
-    let view = today::view(&tasks, &book, now.today(), now, true, false);
+    let mut view = today::view(&tasks, &book, now.today(), now, true, false, 0);
     let tiles: Vec<NoteTileView> = book
         .pads
         .iter()
@@ -2169,11 +2211,12 @@ fn smoke_workspace(ui: &IslandUi, board: bool) {
         all_day: false,
     }];
     let event = today::next_event(&events, now);
+    view.events = today::event_rows(&events, now);
     let mut items = vec![Tile::Event];
     items.extend(tiles.iter().enumerate().map(|(i, t)| Tile::Note(i, t.size)));
     let placed = workspace_grid::pack(&items, board);
     ui.set_workspace(&view, &tiles, event.as_ref(), &placed);
-    ui.set_hint(if board { "" } else { "Tmrw 5:00 PM · #home" });
+    ui.set_hint(if board { "" } else { "Tmrw 5:00 PM · #home" }, !board);
     ui.set_undo("");
     ui.set_editor(None, 0, None);
     ui.show_menu(0, 0.0, 0.0, 0);

@@ -17,6 +17,15 @@ export struct TaskRowData {
     from: string,
     /// The colour of the note it comes from, below 0 for none.
     note: int,
+    /// The task as it would be typed, for editing.
+    raw: string,
+}
+
+export struct EventRowData {
+    /// "2:45 PM", "All day".
+    time: string,
+    title: string,
+    live: bool,
 }
 
 export struct TodayData {
@@ -27,6 +36,8 @@ export struct TodayData {
     done: int,
     /// Why the last write failed, or "".
     problem: string,
+    /// 0 to do, 1 done.
+    tab: int,
 }
 
 /// A one-line field on paper. Clicking it asks for the keyboard: the island
@@ -34,6 +45,8 @@ export struct TodayData {
 export component AddLine inherits Rectangle {
     in property <string> placeholder;
     in property <string> hint;
+    /// The hint has a time to ring at.
+    in property <bool> bell;
     in-out property <string> value <=> input.text;
     callback submitted(string);
     callback edited(string);
@@ -59,7 +72,7 @@ export component AddLine inherits Rectangle {
     }
     FocusScope {
         x: 26px;
-        width: parent.width - 34px - (hint.text != "" ? hint.width + 6px : 0);
+        width: parent.width - 34px - (hint.text != "" ? hint.width + 6px + (root.bell ? 14px : 0) : 0);
         key-pressed(event) => {
             if event.text == Key.Escape {
                 input.text = "";
@@ -104,6 +117,13 @@ export component AddLine inherits Rectangle {
             overflow: elide;
         }
     }
+    if root.bell && root.hint != "": Icon {
+        x: hint.x - 14px;
+        width: 12px;
+        text: "\u{EA8F}";
+        font-size: 10px;
+        color: Paper.faint;
+    }
     hint := Text {
         x: parent.width - self.width - 8px;
         height: parent.height;
@@ -116,12 +136,24 @@ export component AddLine inherits Rectangle {
 
 export component TaskRow inherits Rectangle {
     in property <TaskRowData> task;
+    in property <bool> editing;
     callback toggle();
     callback remove();
+    callback menu(length, length);
+    callback edit(string);
+    callback cancel();
+    callback wants-keys();
+    property <bool> hover: touch.has-hover || remove-touch.has-hover || more-touch.has-hover;
     height: 26px;
     border-radius: 6px;
-    background: touch.has-hover ? #0000000d : transparent;
-    touch := TouchArea { }
+    background: root.editing ? #0000001a : root.hover ? #0000000d : transparent;
+    touch := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.menu(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
     Rectangle {
         x: 0;
         y: parent.height - 1px;
@@ -161,9 +193,37 @@ export component TaskRow inherits Rectangle {
         border-radius: 3px;
         background: Paper.tint(root.task.note).darker(0.35);
     }
-    title := Text {
+    if root.editing: FocusScope {
+        x: 24px;
+        width: parent.width - 30px;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.cancel();
+                return accept;
+            }
+            reject
+        }
+        TextInput {
+            width: parent.width;
+            height: parent.height;
+            text: root.task.raw;
+            font-size: 12px;
+            color: Paper.ink;
+            selection-background-color: #00000033;
+            vertical-alignment: center;
+            single-line: true;
+            accessible-label: "Edit task";
+            init => {
+                self.focus();
+                self.select-all();
+                root.wants-keys();
+            }
+            accepted => { root.edit(self.text); }
+        }
+    }
+    if !root.editing: Text {
         x: root.task.note >= 0 ? 30px : 24px;
-        width: parent.width - self.x - meta.width - (touch.has-hover ? 26px : 6px);
+        width: parent.width - self.x - meta.width - (root.hover ? 50px : 6px);
         height: parent.height;
         text: root.task.title;
         font-size: 12px;
@@ -172,8 +232,9 @@ export component TaskRow inherits Rectangle {
         overflow: elide;
     }
     meta := HorizontalLayout {
+        visible: !root.editing;
         width: self.preferred-width;
-        x: parent.width - self.width - (touch.has-hover ? 26px : 4px);
+        x: parent.width - self.width - (root.hover ? 50px : 4px);
         height: parent.height;
         spacing: 6px;
         if root.task.from != "": Text {
@@ -201,8 +262,29 @@ export component TaskRow inherits Rectangle {
             vertical-alignment: center;
         }
     }
+    // Its menu, and delete.
     Rectangle {
-        visible: touch.has-hover || remove-touch.has-hover;
+        visible: root.hover && !root.editing;
+        x: parent.width - 46px;
+        y: (parent.height - 20px) / 2;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: more-touch.has-hover ? #0000001f : transparent;
+        accessible-role: button;
+        accessible-label: "More for " + root.task.title;
+        Icon {
+            text: "\u{E712}";
+            font-size: 10px;
+            color: Paper.ink;
+        }
+        more-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.menu(parent.x + self.mouse-x, parent.y + self.mouse-y); }
+        }
+    }
+    Rectangle {
+        visible: root.hover && !root.editing;
         x: parent.width - 22px;
         y: (parent.height - 20px) / 2;
         width: 20px;
@@ -224,16 +306,107 @@ export component TaskRow inherits Rectangle {
     }
 }
 
-/// Today's tasks on green paper.
+/// A faint calendar event under the tasks.
+component EventRow inherits Rectangle {
+    in property <EventRowData> event;
+    height: 22px;
+    Rectangle {
+        x: 6px;
+        y: (parent.height - 12px) / 2;
+        width: 3px;
+        height: 12px;
+        border-radius: 1.5px;
+        background: root.event.live ? #1f5fbf : #1d1d1f40;
+    }
+    Text {
+        x: 16px;
+        width: 64px;
+        height: parent.height;
+        text: root.event.time;
+        font-size: 10.5px;
+        color: Paper.faint;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 82px;
+        width: parent.width - 86px;
+        height: parent.height;
+        text: root.event.title;
+        font-size: 11.5px;
+        color: #1d1d1fa6;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+component TabChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    callback clicked;
+    width: label.preferred-width + 16px;
+    height: 20px;
+    border-radius: 10px;
+    background: root.on ? #1d1d1f1f : chip.has-hover ? #0000000d : transparent;
+    accessible-role: tab;
+    accessible-label: root.label;
+    label := Text {
+        text: root.label;
+        font-size: 11px;
+        font-weight: root.on ? 650 : 400;
+        color: root.on ? Paper.ink : Paper.faint;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    chip := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Arrow inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    callback clicked;
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    background: arrow.has-hover ? #0000001a : transparent;
+    accessible-role: button;
+    accessible-label: root.name;
+    Icon {
+        text: root.icon;
+        font-size: 9px;
+        color: Paper.faint;
+    }
+    arrow := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// A day's tasks on green paper: to do or done, the day's events, and a
+/// line to add one.
 export component TodayTile inherits Rectangle {
     in property <TodayData> today;
     in property <[TaskRowData]> tasks;
+    in property <[EventRowData]> events;
     in property <image> grain;
     in property <string> hint;
+    in property <bool> bell;
+    /// The task being edited in place, or -1.
+    in property <int> editing: -1;
     callback add(string);
     callback typed(string);
     callback toggle(int);
     callback remove(int);
+    callback edit(int, string);
+    callback cancel-edit();
+    /// A task's menu (its id, whether it is high priority) at (x, y) in
+    /// the tile.
+    callback menu(int, bool, length, length);
+    callback day-step(int);
+    callback day-today();
+    callback tab(int);
     callback wants-keys();
     callback done();
     PaperCard {
@@ -244,41 +417,92 @@ export component TodayTile inherits Rectangle {
         HorizontalLayout {
             x: 14px;
             y: 10px;
-            width: parent.width - 28px;
+            width: parent.width - 24px;
             height: 20px;
+            spacing: 2px;
             Text {
-                text: "Today";
+                text: root.today.is-today ? "Today" : "Day";
                 font-size: 14px;
                 font-weight: 700;
                 color: Paper.ink;
                 vertical-alignment: center;
             }
             Rectangle { horizontal-stretch: 1; }
-            Text {
-                text: root.today.problem != "" ? root.today.problem : root.today.date;
+            if root.today.problem != "": Text {
+                text: root.today.problem;
                 font-size: 11px;
-                color: root.today.problem != "" ? #c4312b : Paper.faint;
+                color: #c4312b;
                 vertical-alignment: center;
+            }
+            Arrow {
+                icon: "\u{E76B}";
+                name: "Day before";
+                clicked => { root.day-step(-1); }
+            }
+            Text {
+                text: root.today.date;
+                font-size: 11px;
+                color: root.today.is-today ? Paper.faint : Paper.ink;
+                font-weight: root.today.is-today ? 400 : 650;
+                vertical-alignment: center;
+                accessible-role: button;
+                accessible-label: "Back to today";
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.day-today(); }
+                }
+            }
+            Arrow {
+                icon: "\u{E76C}";
+                name: "Day after";
+                clicked => { root.day-step(1); }
+            }
+        }
+        HorizontalLayout {
+            x: 10px;
+            y: 34px;
+            height: 20px;
+            spacing: 4px;
+            TabChip {
+                label: "To do " + root.today.left;
+                on: root.today.tab == 0;
+                clicked => { root.tab(0); }
+            }
+            TabChip {
+                label: "Done " + root.today.done;
+                on: root.today.tab == 1;
+                clicked => { root.tab(1); }
             }
         }
         Flickable {
             x: 10px;
-            y: 36px;
+            y: 58px;
             width: parent.width - 20px;
-            height: parent.height - 36px - 46px;
+            height: parent.height - 58px - 46px;
             VerticalLayout {
                 alignment: start;
                 for task in root.tasks: TaskRow {
                     task: task;
+                    editing: task.id == root.editing;
                     toggle => { root.toggle(task.id); }
                     remove => { root.remove(task.id); }
+                    menu(x, y) => { root.menu(task.id, task.high, 10px + self.x + x, 58px + self.y + y); }
+                    edit(text) => { root.edit(task.id, text); }
+                    cancel => { root.cancel-edit(); }
+                    wants-keys => { root.wants-keys(); }
                 }
                 if root.tasks.length == 0: Text {
-                    height: 40px;
-                    text: "Nothing to do. Add a task below.";
+                    height: 34px;
+                    text: root.today.tab == 1 ? "Nothing done yet." : root.today.is-today ? "Nothing to do. Add a task below." : "Nothing planned.";
                     font-size: 12px;
                     color: Paper.faint;
                     vertical-alignment: center;
+                }
+                if root.today.tab == 0: VerticalLayout {
+                    padding-top: root.events.length > 0 ? 4px : 0;
+                    for event in root.events: EventRow {
+                        event: event;
+                    }
                 }
             }
         }
@@ -286,8 +510,9 @@ export component TodayTile inherits Rectangle {
             x: 10px;
             y: parent.height - self.height - 10px;
             width: parent.width - 20px;
-            placeholder: "Add a task: call mom tom 5pm #home";
+            placeholder: root.today.is-today ? "Add a task: call mom tom 5pm #home" : "Add a task for " + root.today.date;
             hint: root.hint;
+            bell: root.bell;
             submitted(text) => { root.add(text); }
             edited(text) => { root.typed(text); }
             wants-keys => { root.wants-keys(); }
