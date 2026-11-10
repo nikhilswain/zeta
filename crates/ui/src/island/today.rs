@@ -164,6 +164,92 @@ pub fn view(
     }
 }
 
+/// One column of the Week: the Inbox, or a day.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DayColumn {
+    /// "Inbox", "Today", "Tomorrow", "Wed".
+    pub title: String,
+    /// "10 Nov"; "" for the Inbox.
+    pub date: String,
+    pub events: Vec<EventRowView>,
+    pub tasks: Vec<TaskRowView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeekView {
+    pub columns: Vec<DayColumn>,
+}
+
+/// Days the Week shows after the Inbox, starting today.
+pub const WEEK_DAYS: i64 = 7;
+
+/// The Week: the Inbox, then a column per day from today, each with the
+/// day's events and its tasks still to do (today with the leftovers when
+/// they carry over).
+pub fn week_view(
+    tasks: &TaskList,
+    book: &Notebook,
+    occurrences: &[Occurrence],
+    now: Now,
+    carry: bool,
+) -> WeekView {
+    let today = now.today();
+    let inbox = DayColumn {
+        title: "Inbox".into(),
+        date: String::new(),
+        events: Vec::new(),
+        tasks: tasks
+            .inbox()
+            .iter()
+            .map(|task| row(task, book, today, now, false))
+            .collect(),
+    };
+    let days = (0..WEEK_DAYS).map(|i| {
+        let day = today.add_days(i);
+        let title = match i {
+            0 => "Today".to_string(),
+            1 => "Tomorrow".to_string(),
+            _ => clock::WEEKDAYS[day.weekday() as usize].to_string(),
+        };
+        let list = if i == 0 {
+            tasks.to_do(day, now, carry)
+        } else {
+            tasks.day(day, now)
+        };
+        DayColumn {
+            title,
+            date: format!("{} {}", day.day, clock::MONTHS[(day.month - 1) as usize]),
+            events: occurrences
+                .iter()
+                .filter(|o| now.split(o.start).0 == day)
+                .map(|o| EventRowView {
+                    time: if o.all_day {
+                        "All day".into()
+                    } else {
+                        clock::clock_text(now.split(o.start).1)
+                    },
+                    title: o.title.clone(),
+                    live: o.start <= now.unix && now.unix < o.end,
+                })
+                .collect(),
+            tasks: list
+                .iter()
+                .map(|task| {
+                    let mut shown = row(task, book, day, now, false);
+                    // The column says the day; a time is enough.
+                    if let Some(due) = task.due.filter(|d| d.timed && shown.from.is_empty()) {
+                        shown.when = clock::clock_text(now.split(due.unix).1);
+                    }
+                    shown
+                })
+                .collect(),
+        }
+    });
+    WeekView {
+        columns: std::iter::once(inbox).chain(days).collect(),
+    }
+}
+
 fn row(task: &Task, book: &Notebook, day: Date, now: Now, done: bool) -> TaskRowView {
     let (when, overdue) = match task.due {
         Some(due) if !done && due.timed => when(due.unix, true, now),
@@ -392,5 +478,72 @@ mod tests {
         assert_eq!(hint("pay rent fri", now), ("Fri".to_string(), false));
         assert_eq!(hint("just words #work", now), ("#work".to_string(), false));
         assert_eq!(hint("", now), (String::new(), false));
+    }
+
+    #[test]
+    fn week_columns() {
+        let now = now();
+        let mut tasks = TaskList::default();
+        tasks.add("Prep slides at 5pm", now);
+        tasks.add_on("Book tickets", Some(now.today().add_days(1)), now);
+        tasks.add_on("Old leftover", Some(now.today().add_days(-1)), now);
+        let inbox = tasks.add("Someday", now).unwrap();
+        tasks.set_day(inbox, None, now);
+        let at = |days: i64, hour: i64| now.unix_at(now.today().add_days(days), hour * 3600);
+        let events = [
+            event("Stand-up", at(0, 9), at(0, 9) + 900, false),
+            event("Dentist", at(2, 15), at(2, 16), false),
+            event("Holiday", at(3, 0), at(4, 0), true),
+            event("Too far", at(9, 9), at(9, 10), false),
+        ];
+        let week = week_view(&tasks, &Notebook::default(), &events, now, true);
+        assert_eq!(week.columns.len(), 8);
+        let titles: Vec<&str> = week.columns.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "Inbox", "Today", "Tomorrow", "Wed", "Thu", "Fri", "Sat", "Sun"
+            ]
+        );
+        assert_eq!(week.columns[0].date, "");
+        assert_eq!(week.columns[1].date, "9 Nov");
+        let names = |i: usize| -> Vec<String> {
+            week.columns[i]
+                .tasks
+                .iter()
+                .map(|t| t.title.clone())
+                .collect()
+        };
+        assert_eq!(names(0), ["Someday"]);
+        assert_eq!(
+            names(1),
+            ["Old leftover", "Prep slides"],
+            "leftovers carry into Today"
+        );
+        assert_eq!(names(2), ["Book tickets"]);
+        let events_in = |i: usize| -> Vec<(String, String)> {
+            week.columns[i]
+                .events
+                .iter()
+                .map(|e| (e.time.clone(), e.title.clone()))
+                .collect()
+        };
+        assert_eq!(
+            events_in(1),
+            [("9:00 AM".to_string(), "Stand-up".to_string())]
+        );
+        assert_eq!(
+            events_in(3),
+            [("3:00 PM".to_string(), "Dentist".to_string())]
+        );
+        assert_eq!(
+            events_in(4),
+            [("All day".to_string(), "Holiday".to_string())]
+        );
+        assert!(
+            week.columns
+                .iter()
+                .all(|c| c.events.iter().all(|e| e.title != "Too far"))
+        );
     }
 }

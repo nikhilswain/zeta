@@ -1,0 +1,168 @@
+// The Week: an Inbox column, then a column per day, scrolling sideways.
+// Tasks drag between columns; events come from the calendar and stay put.
+
+import { Icon } from "../controls.slint";
+import { Paper, PaperCard } from "tiles.slint";
+import { TaskRow, TaskRowData, EventRowData, AddLine } from "today.slint";
+
+export struct WeekColumnData {
+    title: string,
+    date: string,
+    today: bool,
+    events: [EventRowData],
+    tasks: [TaskRowData],
+}
+
+component EventBlock inherits Rectangle {
+    in property <EventRowData> event;
+    height: 34px;
+    border-radius: 7px;
+    background: #1d1d1fe0;
+    VerticalLayout {
+        padding-left: 8px;
+        padding-right: 6px;
+        alignment: center;
+        Text {
+            text: root.event.title;
+            font-size: 11px;
+            font-weight: 600;
+            color: white;
+            overflow: elide;
+        }
+        Text {
+            text: root.event.time;
+            font-size: 9.5px;
+            color: root.event.live ? #64d2ff : #ffffffa0;
+        }
+    }
+}
+
+export component WeekBoard inherits Rectangle {
+    in property <[WeekColumnData]> columns;
+    in property <image> grain;
+    callback toggle(int);
+    callback remove(int);
+    /// A task let go over a column (0 the Inbox).
+    callback drop(int, int);
+    callback add(int, string);
+    callback wants-keys();
+    callback keys-done();
+    property <length> col-w: 168px;
+    property <length> gap: 8px;
+    property <int> drag-id: -1;
+    property <string> drag-title;
+    property <length> drag-x;
+    property <length> drag-y;
+    property <int> over: -1;
+
+    pure function column-at(x: length) -> int {
+        return floor((x - flick.viewport-x) / (root.col-w + root.gap));
+    }
+
+    flick := Flickable {
+        width: parent.width;
+        height: parent.height;
+        viewport-width: root.columns.length * (root.col-w + root.gap) - root.gap;
+        for col[i] in root.columns: PaperCard {
+            x: i * (root.col-w + root.gap);
+            width: root.col-w;
+            height: parent.height;
+            tint: col.today ? Paper.green : #e7e3da;
+            grain: root.grain;
+            border-width: root.drag-id >= 0 && root.over == i ? 2px : 0;
+            border-color: #1f5fbf;
+            HorizontalLayout {
+                x: 12px;
+                y: 9px;
+                width: parent.width - 24px;
+                height: 18px;
+                spacing: 6px;
+                Text {
+                    text: col.title;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Paper.ink;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: col.date;
+                    font-size: 10.5px;
+                    color: Paper.faint;
+                    vertical-alignment: center;
+                }
+            }
+            Flickable {
+                x: 8px;
+                y: 32px;
+                width: parent.width - 16px;
+                height: parent.height - 32px - 40px;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 4px;
+                    for event in col.events: EventBlock {
+                        event: event;
+                    }
+                    VerticalLayout {
+                        for task in col.tasks: TaskRow {
+                            task: task;
+                            draggable: true;
+                            toggle => { root.toggle(task.id); }
+                            remove => { root.remove(task.id); }
+                            dragged(x, y) => {
+                                root.drag-id = task.id;
+                                root.drag-title = task.title;
+                                root.drag-x = x - root.absolute-position.x;
+                                root.drag-y = y - root.absolute-position.y;
+                                root.over = root.column-at(root.drag-x);
+                            }
+                            dropped(x, y) => {
+                                if root.over >= 0 && root.over < root.columns.length && root.over != i {
+                                    root.drop(task.id, root.over);
+                                }
+                                root.drag-id = -1;
+                                root.over = -1;
+                            }
+                        }
+                    }
+                    if col.tasks.length == 0 && col.events.length == 0: Text {
+                        height: 26px;
+                        text: i == 0 ? "No undated tasks" : "Free";
+                        font-size: 11px;
+                        color: Paper.faint;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            AddLine {
+                x: 8px;
+                y: parent.height - self.height - 8px;
+                width: parent.width - 16px;
+                placeholder: "Add";
+                submitted(text) => { root.add(i, text); }
+                wants-keys => { root.wants-keys(); }
+                done => { root.keys-done(); }
+            }
+        }
+    }
+    if root.drag-id >= 0: Rectangle {
+        x: root.drag-x - 70px;
+        y: root.drag-y - 13px;
+        width: 150px;
+        height: 26px;
+        border-radius: 8px;
+        background: #1d1d1f;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000080;
+        Text {
+            x: 10px;
+            width: parent.width - 20px;
+            height: parent.height;
+            text: root.drag-title;
+            font-size: 11.5px;
+            color: white;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}

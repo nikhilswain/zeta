@@ -206,8 +206,8 @@ struct Surface {
     /// The Workspace and calendar generations and the minute the Today tab
     /// last showed.
     today_shown: Option<(u64, u64, i64)>,
-    /// The look, carry-over, day and tab last drawn.
-    board_shown: Option<(bool, bool, i64, u8)>,
+    /// The look, carry-over, day, tab and view last drawn.
+    board_shown: Option<(bool, bool, i64, u8, i32)>,
     /// A task that came due, shown on the resting pill until the island is
     /// opened or a while has passed.
     reminder: Option<(String, Instant)>,
@@ -1193,7 +1193,8 @@ impl Inner {
         );
         let day = now.today().add_days(self.extras.day.get());
         let tab = self.extras.today_tab.get();
-        let look = (board, carry, self.extras.day.get(), tab);
+        let shown_view = top.ui.workspace_view_shown();
+        let look = (board, carry, self.extras.day.get(), tab, shown_view);
         if top.today_shown == Some(shown) && top.board_shown == Some(look) {
             return reminding;
         }
@@ -1239,6 +1240,20 @@ impl Inner {
         items.extend(tiles.iter().enumerate().map(|(i, t)| Tile::Note(i, t.size)));
         let placed = workspace_grid::pack(&items, board);
         top.ui.set_workspace(&view, &tiles, event.as_ref(), &placed);
+        if shown_view == 1 {
+            let today = now.today();
+            let (from, to) = (
+                now.unix_at(today, 0),
+                now.unix_at(today.add_days(today::WEEK_DAYS), 0),
+            );
+            let occurrences = calendars
+                .and_then(|_| crate::calendar::with(|c| c.between(from, to, now)))
+                .unwrap_or_default();
+            let week = crate::workspace::with(&dir, |ws| {
+                today::week_view(&ws.tasks, &ws.notes, &occurrences, now, carry)
+            });
+            top.ui.set_week(&week);
+        }
         top.ui.set_board(board);
         top.ui.set_trash(&trash);
         *self.extras.placed.borrow_mut() = placed;
@@ -1779,6 +1794,35 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
     });
     let (at, keep) = (dir.clone(), extras.clone());
     ui.on_today(move |event| today_event(&at, &keep, event));
+    let (to, add_at) = (dir.clone(), dir.clone());
+    ui.on_week(
+        move |id, column| {
+            let now = crate::workspace::now();
+            let day = column
+                .checked_sub(1)
+                .map(|i| now.today().add_days(i as i64));
+            crate::workspace::with(&to, |ws| {
+                if ws.tasks.set_day(id, day, now) {
+                    ws.tasks_changed();
+                }
+            });
+        },
+        move |column, text| {
+            let now = crate::workspace::now();
+            let day = column
+                .checked_sub(1)
+                .map(|i| now.today().add_days(i as i64));
+            crate::workspace::with(&add_at, |ws| {
+                let Some(id) = ws.tasks.add_on(&text, day.or(Some(now.today())), now) else {
+                    return;
+                };
+                if day.is_none() {
+                    ws.tasks.set_day(id, None, now);
+                }
+                ws.tasks_changed();
+            });
+        },
+    );
     let at = dir.clone();
     ui.on_task_toggle(move |id| {
         crate::workspace::with(&at, |ws| {
@@ -2227,6 +2271,54 @@ fn smoke_workspace(ui: &IslandUi, board: bool, tab: u8) {
     ui.set_undo("");
     ui.set_editor(None, 0, None);
     ui.show_menu(0, 0.0, 0.0, 0);
+    ui.set_workspace_view(0);
+}
+
+/// A sample Week, not the user's.
+fn smoke_week(ui: &IslandUi) {
+    use zeta_workspace::calendar::Occurrence;
+    use zeta_workspace::clock::{DAY, Date, Now};
+    let now = Now {
+        unix: Date::new(2026, 11, 10).days() * DAY + 14 * 3600 + 20 * 60,
+        offset: 0,
+    };
+    let mut tasks = zeta_workspace::tasks::TaskList::default();
+    tasks.add("Prep slides for review at 5pm !", now);
+    tasks.add("Pay electricity bill #home", now);
+    tasks.add_on("Call mom", Some(now.today().add_days(-1)), now);
+    tasks.add_on("Book train to Pune", Some(now.today().add_days(1)), now);
+    tasks.add_on("Gym 7am", Some(now.today().add_days(2)), now);
+    tasks.add_on("Send invoice", Some(now.today().add_days(3)), now);
+    for title in ["Read Piranesi", "Fix bike brakes"] {
+        if let Some(id) = tasks.add(title, now) {
+            tasks.set_day(id, None, now);
+        }
+    }
+    let at = |days: i64, hour: i64, minute: i64| {
+        now.unix_at(now.today().add_days(days), hour * 3600 + minute * 60)
+    };
+    let event = |title: &str, start: i64, minutes: i64, all_day: bool| Occurrence {
+        title: title.into(),
+        location: String::new(),
+        start,
+        end: start + minutes * 60,
+        all_day,
+    };
+    let events = [
+        event("1:1 with Priya", at(0, 14, 45), 30, false),
+        event("Design review", at(1, 11, 0), 60, false),
+        event("Diwali", at(3, 0, 0), 24 * 60, true),
+        event("Standup", at(4, 9, 30), 15, false),
+    ];
+    let week = today::week_view(
+        &tasks,
+        &zeta_workspace::notes::Notebook::default(),
+        &events,
+        now,
+        true,
+    );
+    ui.set_workspace_view(1);
+    ui.set_week(&week);
 }
 
 /// A note open in the editor: a short list with the cursor on a checkbox,
@@ -2351,6 +2443,7 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ("workspace-board", workspace_pose(), false),
         ("workspace-note-menu", workspace_pose(), false),
         ("workspace-more", workspace_pose(), false),
+        ("week", workspace_pose(), false),
         ("today-done", workspace_pose(), false),
         ("today-menu", workspace_pose(), false),
         ("note-open", workspace_pose(), false),
@@ -2489,6 +2582,12 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
             ui.set_tab(Tab::Workspace);
             smoke_workspace(ui, false, 0);
             smoke_editor(ui, name == "note-markdown");
+        }
+        "week" => {
+            ui.set_today_on(true);
+            ui.set_tab(Tab::Workspace);
+            smoke_workspace(ui, false, 0);
+            smoke_week(ui);
         }
         "today-done" | "today-menu" => {
             ui.set_today_on(true);

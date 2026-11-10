@@ -732,6 +732,53 @@ impl IslandUi {
     }
 
     /// What the add line understood, shown at its end; "" for nothing.
+    /// The Week's columns.
+    pub fn set_week(&self, week: &today::WeekView) {
+        let columns: Vec<crate::WeekColumnData> = week
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(i, c)| crate::WeekColumnData {
+                title: c.title.as_str().into(),
+                date: c.date.as_str().into(),
+                today: i == 1,
+                events: slint::ModelRc::new(VecModel::from(
+                    c.events
+                        .iter()
+                        .map(|e| crate::EventRowData {
+                            time: e.time.as_str().into(),
+                            title: e.title.as_str().into(),
+                            live: e.live,
+                        })
+                        .collect::<Vec<_>>(),
+                )),
+                tasks: slint::ModelRc::new(VecModel::from(
+                    c.tasks.iter().map(task_data).collect::<Vec<_>>(),
+                )),
+            })
+            .collect();
+        self.window
+            .set_ws_week(slint::ModelRc::new(VecModel::from(columns)));
+    }
+
+    /// The Week: a task dropped on a column, or one added to it (0 the
+    /// Inbox).
+    pub fn on_week(
+        &self,
+        dropped: impl Fn(u64, usize) + 'static,
+        added: impl Fn(usize, String) + 'static,
+    ) {
+        let column = |c: i32| usize::try_from(c).unwrap_or(0);
+        self.window
+            .on_week_drop(move |id, c| dropped(id as u64, column(c)));
+        self.window
+            .on_week_add(move |c, text| added(column(c), text.to_string()));
+    }
+
+    pub fn workspace_view_shown(&self) -> i32 {
+        self.window.get_ws_view()
+    }
+
     /// What the add line understood, and whether it rings (a bell).
     pub fn set_hint(&self, hint: &str, bell: bool) {
         self.window.set_ws_hint(hint.into());

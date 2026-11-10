@@ -137,6 +137,12 @@ export component AddLine inherits Rectangle {
 export component TaskRow inherits Rectangle {
     in property <TaskRowData> task;
     in property <bool> editing;
+    /// It can be dragged (the Week): it reports where the pointer is, in
+    /// window coordinates, and where it was let go.
+    in property <bool> draggable;
+    callback dragged(length, length);
+    callback dropped(length, length);
+    property <bool> dragging;
     callback toggle();
     callback remove();
     callback menu(length, length);
@@ -147,10 +153,25 @@ export component TaskRow inherits Rectangle {
     height: 26px;
     border-radius: 6px;
     background: root.editing ? #0000001a : root.hover ? #0000000d : transparent;
+    opacity: root.dragging ? 0.35 : 1;
     touch := TouchArea {
+        mouse-cursor: root.draggable ? (root.dragging ? MouseCursor.grabbing : MouseCursor.grab) : MouseCursor.default;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
                 root.menu(self.mouse-x, self.mouse-y);
+            }
+            if e.kind == PointerEventKind.up && root.dragging {
+                root.dragging = false;
+                root.dropped(root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+        moved => {
+            if root.draggable && self.pressed && !root.dragging
+                && (abs(self.mouse-x - self.pressed-x) > 6px || abs(self.mouse-y - self.pressed-y) > 6px) {
+                root.dragging = true;
+            }
+            if root.dragging {
+                root.dragged(root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
             }
         }
     }

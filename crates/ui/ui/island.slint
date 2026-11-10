@@ -5,6 +5,7 @@ import { Icon, Motion } from "controls.slint";
 import { WorkspaceGrid, ViewSwitch } from "workspace/workspace.slint";
 import { NoteMenu, NewMenu, MoreMenu, TaskMenu, UndoToast, TrashRowData } from "workspace/menu.slint";
 import { NoteEditor, EditorRowData, JumpData } from "workspace/editor.slint";
+import { WeekBoard, WeekColumnData } from "workspace/week.slint";
 import { NoteTileData, NoteLineData, EventTileData, TileSlotData } from "workspace/tiles.slint";
 import { TaskRowData, TodayData, EventRowData } from "workspace/today.slint";
 import "../fonts/Inter.ttf";
@@ -1166,6 +1167,10 @@ export component Island inherits Window {
     in-out property <length> ws-menu-y;
     in-out property <int> ws-menu-index;
     in property <[EventRowData]> ws-events;
+    in property <[WeekColumnData]> ws-week;
+    /// A task dropped on a Week column (0 the Inbox).
+    callback week-drop(int, int);
+    callback week-add(int, string);
     in property <bool> ws-bell;
     in-out property <int> ws-task-editing: -1;
     property <int> ws-task-id;
@@ -1712,6 +1717,20 @@ export component Island inherits Window {
             keys-done => { root.keys-done(); }
         }
 
+        if root.tab == 7 && root.today-on && root.ws-view == 1: WeekBoard {
+            x: 12px;
+            y: 46px;
+            width: parent.width - 24px;
+            height: parent.height - 46px - 12px;
+            columns: root.ws-week;
+            grain: root.grain;
+            toggle(id) => { root.task-toggle(id); }
+            remove(id) => { root.task-remove(id); }
+            drop(id, column) => { root.week-drop(id, column); }
+            add(column, text) => { root.week-add(column, text); }
+            wants-keys => { root.wants-keys(); }
+            keys-done => { root.keys-done(); }
+        }
         if root.tab == 7 && root.today-on && root.ws-view == 0 && root.ws-editing: NoteEditor {
             x: 12px;
             y: 46px;
