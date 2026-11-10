@@ -2,6 +2,7 @@
 //! The island: a liquid overlay at the top of the screen holding the shelf.
 
 pub mod downloads;
+pub mod editor;
 pub mod goo;
 pub mod motion;
 pub mod music;
