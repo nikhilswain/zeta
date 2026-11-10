@@ -1,7 +1,8 @@
-// Scratchpad: open it, and how long its notes are kept.
+// Workspace: the island's notes, tasks and calendars; how they look, what
+// they do by themselves, and the calendar feeds.
 
-import { Button, ComboBox, LineEdit, Palette, CheckBox } from "std-widgets.slint";
-import { SettingCard, CardGroup, KeyCap, OnOffSwitch, Icon } from "../controls.slint";
+import { Button, ComboBox, LineEdit, Palette } from "std-widgets.slint";
+import { SettingCard, CardGroup, KeyCap, OnOffSwitch } from "../controls.slint";
 
 component Heading inherits Text {
     font-size: 14px;
@@ -14,6 +15,8 @@ export struct FeedRowData {
     /// "Updated 3 min ago · calendar.google.com", or what went wrong.
     detail: string,
     failed: bool,
+    /// One of the six event colours.
+    color: int,
 }
 
 export global Pad {
@@ -22,71 +25,265 @@ export global Pad {
     in property <[FeedRowData]> feeds;
     /// Why the address typed could not be added; "" for none.
     in-out property <string> feed-error;
+    in-out property <bool> board;
+    in-out property <bool> drops;
+    in-out property <bool> capture;
+    in-out property <string> capture-key;
+    /// Why the capture key typed is not usable; "" for none.
+    in-out property <string> capture-error;
+    in-out property <bool> carry;
+    in-out property <bool> evening;
+    in-out property <bool> glance;
+    in-out property <bool> chime;
+    /// Only the Calendars section (the smoke shot of it).
+    in property <bool> calendars-only;
     callback open();
     callback set-retention(int);
     /// Name (may be empty) and address.
     callback add-feed(string, string);
     callback remove-feed(int);
     callback refresh-feeds();
+    callback cycle-color(int);
+    callback set-board(bool);
+    /// A switch by name: drops, capture, carry, evening, glance, chime.
+    callback set-switch(string, bool);
+    callback set-capture-key(string);
+}
+
+/// The six event colours, as on the island.
+global FeedColors {
+    pure public function of(index: int) -> color {
+        if index == 1 { return #bf9fff; }
+        if index == 2 { return #ff9f0a; }
+        if index == 3 { return #ff6482; }
+        if index == 4 { return #ffd60a; }
+        if index == 5 { return #5ac8fa; }
+        return #64d2ff;
+    }
+}
+
+component Switch inherits SettingCard {
+    in property <string> key;
+    in-out property <bool> on;
+    in property <bool> enabled: true;
+    OnOffSwitch {
+        checked <=> root.on;
+        enabled: root.enabled;
+        label: root.title;
+        toggled(on) => { Pad.set-switch(root.key, on); }
+    }
 }
 
 export component ScratchpadPage inherits VerticalLayout {
     spacing: 4px;
-    CardGroup {
-        SettingCard {
-            icon: "\u{E70B}";
-            title: "Scratchpad";
-            description: "A small window for notes, saved as you type. Escape or the shortcut puts it away.";
-            HorizontalLayout {
-                spacing: 4px;
-                alignment: end;
-                KeyCap { y: (parent.height - self.height) / 2; text: "Ctrl"; }
-                KeyCap { y: (parent.height - self.height) / 2; text: "Alt"; }
-                KeyCap { y: (parent.height - self.height) / 2; text: "N"; }
-                Rectangle { width: 8px; }
-                Button {
-                    text: "Open";
-                    clicked => { Pad.open(); }
+    property <bool> adding;
+    if !Pad.calendars-only: VerticalLayout {
+        spacing: 4px;
+        CardGroup {
+            SettingCard {
+                icon: "\u{E70B}";
+                title: "Workspace";
+                description: "Notes, tasks and your calendar on the island. The shortcut opens your last note.";
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: end;
+                    KeyCap { y: (parent.height - self.height) / 2; text: "Ctrl"; }
+                    KeyCap { y: (parent.height - self.height) / 2; text: "Alt"; }
+                    KeyCap { y: (parent.height - self.height) / 2; text: "N"; }
+                    Rectangle { width: 8px; }
+                    Button {
+                        text: "Open";
+                        clicked => { Pad.open(); }
+                    }
+                }
+            }
+            SettingCard {
+                icon: "\u{E8A9}";
+                title: "Look";
+                description: "A bento grid of notes, or tall columns side by side.";
+                ComboBox {
+                    width: 180px;
+                    model: ["Bento grid", "Board columns"];
+                    current-index: Pad.board ? 1 : 0;
+                    accessible-label: "Look";
+                    selected => { Pad.set-board(self.current-index == 1); }
+                }
+            }
+            SettingCard {
+                icon: "\u{E74D}";
+                title: "Clear old notes";
+                description: "Move notes left unchanged this long to Recently deleted. Pinned notes stay.";
+                ComboBox {
+                    width: 180px;
+                    model: ["Never", "After 30 days", "After 90 days"];
+                    current-index <=> Pad.retention;
+                    accessible-label: "Clear old notes";
+                    selected => { Pad.set-retention(self.current-index); }
                 }
             }
         }
-        SettingCard {
-            icon: "\u{E74D}";
-            title: "Clear old notes";
-            description: "Empty the scratchpad once its notes have gone unchanged this long.";
-            ComboBox {
-                width: 180px;
-                model: ["Never", "After 30 days", "After 90 days"];
-                current-index <=> Pad.retention;
-                accessible-label: "Clear old notes";
-                selected => { Pad.set-retention(self.current-index); }
+        Rectangle { height: 12px; }
+        Heading { text: "What it does by itself"; }
+        CardGroup {
+            Switch {
+                icon: "\u{E8B7}";
+                title: "Drop onto the notch";
+                description: "Text and links dropped on the island go to a Drops note; links get their page title. Files still go to the shelf.";
+                key: "drops";
+                on <=> Pad.drops;
+            }
+            Switch {
+                icon: "\u{E765}";
+                title: "Capture from anywhere";
+                description: "A shortcut opens one add line: Enter adds a task for today, or with n first, a line to your last note.";
+                key: "capture";
+                on <=> Pad.capture;
+            }
+            Rectangle {
+                height: 52px;
+                key-row := HorizontalLayout {
+                    x: 56px;
+                    y: 10px;
+                    height: 32px;
+                    width: parent.width - 72px;
+                    spacing: 8px;
+                    Text {
+                        text: "Shortcut";
+                        vertical-alignment: center;
+                        color: Palette.foreground;
+                    }
+                    key-edit := LineEdit {
+                        width: 200px;
+                        text: Pad.capture-key;
+                        enabled: Pad.capture;
+                        placeholder-text: "Ctrl+Alt+Space";
+                        accessible-label: "Capture shortcut";
+                        edited => { Pad.capture-error = ""; }
+                        accepted => { Pad.set-capture-key(self.text); }
+                    }
+                    Button {
+                        text: "Set";
+                        enabled: Pad.capture && key-edit.text != Pad.capture-key;
+                        clicked => { Pad.set-capture-key(key-edit.text); }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: Pad.capture-error;
+                        color: #c42b1c;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            Switch {
+                icon: "\u{E777}";
+                title: "Leftovers carry over";
+                description: "Tasks not done on past days show on Today, marked where they came from.";
+                key: "carry";
+                on <=> Pad.carry;
+            }
+            Switch {
+                nested: true;
+                title: "Evening prompt";
+                description: "From 6 PM, once a day, the island offers to move what's left to tomorrow.";
+                key: "evening";
+                on <=> Pad.evening;
+                enabled: Pad.carry;
+            }
+            Switch {
+                icon: "\u{E706}";
+                title: "Morning glance";
+                description: "On your first input of the day the island shows your task count and first meeting for a few seconds.";
+                key: "glance";
+                on <=> Pad.glance;
+            }
+            Switch {
+                icon: "\u{EA8F}";
+                title: "Reminder chime";
+                description: "A task coming due plays a sound. Its text always shows on the island.";
+                key: "chime";
+                on <=> Pad.chime;
             }
         }
     }
     Rectangle { height: 12px; }
-    Heading { text: "Calendars"; }
+    HorizontalLayout {
+        Heading {
+            text: "Calendars";
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if Pad.feeds.length > 0: Button {
+            text: "Refresh all";
+            clicked => { Pad.refresh-feeds(); }
+        }
+    }
     CardGroup {
-        for feed[index] in Pad.feeds: SettingCard {
-            icon: "\u{E787}";
-            title: feed.name;
-            description: feed.detail;
-            Button {
+        for feed[index] in Pad.feeds: Rectangle {
+            height: 56px;
+            accessible-role: list-item;
+            accessible-label: feed.name;
+            Rectangle {
+                x: 18px;
+                y: (parent.height - self.height) / 2;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: FeedColors.of(feed.color);
+                border-width: dot.has-hover ? 2px : 0;
+                border-color: Palette.foreground;
+                accessible-role: button;
+                accessible-label: "Change the colour of " + feed.name;
+                dot := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Pad.cycle-color(index); }
+                }
+            }
+            VerticalLayout {
+                x: 56px;
+                width: parent.width - 56px - remove.width - 32px;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: feed.name;
+                    color: Palette.foreground;
+                    overflow: elide;
+                }
+                Text {
+                    text: feed.detail;
+                    font-size: 12px;
+                    color: feed.failed ? #c42b1c : #808080;
+                    overflow: elide;
+                }
+            }
+            remove := Button {
+                x: parent.width - self.width - 16px;
+                y: (parent.height - self.height) / 2;
                 text: "Remove";
                 accessible-label: "Remove " + feed.name;
                 clicked => { Pad.remove-feed(index); }
             }
         }
-        SettingCard {
+        if !root.adding: SettingCard {
             icon: "\u{E710}";
-            title: "Add a calendar";
-            description: "Paste the calendar's private iCal address. Google Calendar: Settings, your calendar, Secret address in iCal format. Outlook: Settings, Calendar, Shared calendars, Publish a calendar, ICS link. iCloud: share the calendar as a public calendar and copy its link. Events show on the island's Today tab, read-only, refreshed every 15 minutes.";
+            title: Pad.feeds.length == 0 ? "No calendars yet" : "Add another calendar";
+            description: "Events show on the island's Week and Calendar, read-only, refreshed every 15 minutes.";
+            Button {
+                text: "Add calendar";
+                clicked => { root.adding = true; }
+            }
         }
-        Rectangle {
-            height: add-row.preferred-height + 24px;
-            add-row := HorizontalLayout {
-                x: 16px;
-                y: 12px;
-                width: parent.width - 32px;
+        if root.adding: VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Text {
+                text: "Paste the calendar's private iCal address. Google Calendar: Settings, your calendar, Secret address in iCal format. Outlook: Settings, Calendar, Shared calendars, Publish a calendar, ICS link. iCloud: share it as a public calendar and copy its link.";
+                font-size: 12px;
+                color: #808080;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
                 spacing: 8px;
                 feed-name := LineEdit {
                     width: 150px;
@@ -101,8 +298,7 @@ export component ScratchpadPage inherits VerticalLayout {
                     accepted => {
                         Pad.add-feed(feed-name.text, self.text);
                         if Pad.feed-error == "" {
-                            self.text = "";
-                            feed-name.text = "";
+                            root.adding = false;
                         }
                     }
                 }
@@ -113,23 +309,24 @@ export component ScratchpadPage inherits VerticalLayout {
                     clicked => {
                         Pad.add-feed(feed-name.text, feed-url.text);
                         if Pad.feed-error == "" {
-                            feed-url.text = "";
-                            feed-name.text = "";
+                            root.adding = false;
                         }
                     }
                 }
-                if Pad.feeds.length > 0: Button {
-                    text: "Refresh";
-                    clicked => { Pad.refresh-feeds(); }
+                Button {
+                    text: "Cancel";
+                    clicked => {
+                        Pad.feed-error = "";
+                        root.adding = false;
+                    }
                 }
             }
-        }
-        if Pad.feed-error != "": Text {
-            x: 16px;
-            text: Pad.feed-error;
-            color: #c42b1c;
-            font-size: 12px;
-            wrap: word-wrap;
+            if Pad.feed-error != "": Text {
+                text: Pad.feed-error;
+                color: #c42b1c;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
         }
     }
 }

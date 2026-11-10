@@ -28,7 +28,12 @@ use zeta_ui::pages::scrolling::{
 use zeta_ui::pages::window_layout::{WindowLayoutChange, WindowLayoutView, shortcut_rows};
 use zeta_ui::slint;
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
-use zeta_ui::window::{PortsAction, ScratchpadChange, SettingsUi};
+use zeta_ui::window::{
+    FeedRow, PortsAction, ScratchpadChange, SettingsUi, WorkspaceSwitch, WorkspaceView,
+};
+
+/// Calendar feeds cycle through this many event colours.
+const CALENDAR_COLORS: u8 = 6;
 use zeta_win::fluent::{self, Backdrop, Material};
 use zeta_win::{Tray, TrayEvent};
 
@@ -113,6 +118,13 @@ impl UiHost {
     pub fn show_quietly(&mut self, page: &str) {
         self.quiet = true;
         self.show(Some(page));
+    }
+
+    /// The Workspace page's Calendars alone, with sample feeds.
+    pub fn smoke_calendars(&self) {
+        if let Some(ui) = &self.ui {
+            ui.smoke_calendars();
+        }
     }
 
     /// What the settings window shows right now.
@@ -456,6 +468,53 @@ impl UiHost {
             ScratchpadChange::RefreshFeeds => {
                 crate::calendar::with(|c| c.refresh());
             }
+            ScratchpadChange::Board(on) => {
+                runtime.borrow_mut().update(|s| s.workspace.board = on);
+            }
+            ScratchpadChange::Switch(switch, on) => {
+                runtime.borrow_mut().update(|s| {
+                    let ws = &mut s.workspace;
+                    *match switch {
+                        WorkspaceSwitch::Drops => &mut ws.drops,
+                        WorkspaceSwitch::Capture => &mut ws.capture,
+                        WorkspaceSwitch::Carry => &mut ws.carry_over,
+                        WorkspaceSwitch::Evening => &mut ws.evening_prompt,
+                        WorkspaceSwitch::Glance => &mut ws.morning_glance,
+                        WorkspaceSwitch::Chime => &mut ws.chime,
+                    } = on;
+                });
+            }
+            ScratchpadChange::CaptureKey(key) => {
+                let Some(ui) = weak.upgrade() else { return };
+                let key = key.trim().to_string();
+                if zeta_win::hotkeys::parse_chord(&key).is_none() {
+                    ui.set_capture_error("Use modifiers and one key, like Ctrl+Alt+Space.");
+                    return;
+                }
+                runtime
+                    .borrow_mut()
+                    .update(|s| s.workspace.capture_key = key);
+                let taken = runtime
+                    .borrow()
+                    .unavailable_hotkeys()
+                    .contains(&crate::CAPTURE_HOTKEY);
+                ui.set_capture_error(if taken {
+                    "Another app already uses that shortcut."
+                } else {
+                    ""
+                });
+                refresh(&ui, &runtime.borrow());
+            }
+            ScratchpadChange::CycleColor(index) => {
+                runtime.borrow_mut().update(|s| {
+                    if let Some(feed) = s.workspace.calendars.get_mut(index) {
+                        feed.color = (feed.color + 1) % CALENDAR_COLORS;
+                    }
+                });
+                if let Some(ui) = weak.upgrade() {
+                    refresh(&ui, &runtime.borrow());
+                }
+            }
         });
 
         let weak = Rc::downgrade(&ui);
@@ -639,7 +698,7 @@ fn feed_name(url: &str) -> String {
 }
 
 /// Each listed feed with how it is doing: (name, detail, failed).
-fn calendar_rows(runtime: &Runtime) -> Vec<(String, String, bool)> {
+fn calendar_rows(runtime: &Runtime) -> Vec<FeedRow> {
     let feeds = &runtime.settings().workspace.calendars;
     let statuses = crate::calendar::with(|c| c.statuses()).unwrap_or_default();
     let now = crate::workspace::now().unix;
@@ -665,7 +724,12 @@ fn calendar_rows(runtime: &Runtime) -> Vec<(String, String, bool)> {
                 }
                 None => (format!("Fetching… · {host}"), false),
             };
-            (feed.name.clone(), detail, failed)
+            FeedRow {
+                name: feed.name.clone(),
+                detail,
+                failed,
+                color: feed.color,
+            }
         })
         .collect()
 }
@@ -694,7 +758,18 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_scroll(&scroll_view(runtime));
     ui.set_island(&island_view(runtime));
     ui.set_monitor(&monitor_view(runtime));
-    ui.set_scratchpad(runtime.settings().workspace.clear_after_days);
+    let ws = &runtime.settings().workspace;
+    ui.set_scratchpad(&WorkspaceView {
+        retention_days: ws.clear_after_days,
+        board: ws.board,
+        drops: ws.drops,
+        capture: ws.capture,
+        capture_key: ws.capture_key.clone(),
+        carry: ws.carry_over,
+        evening: ws.evening_prompt,
+        glance: ws.morning_glance,
+        chime: ws.chime,
+    });
     ui.set_calendars(&calendar_rows(runtime));
     if ui.showing(PageId::Ports) && runtime.settings().is_installed(Feature::PortManager) {
         ui.set_ports(read_ports());

@@ -1382,7 +1382,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 19] = [
+const SMOKE_PAGES: [&str; 20] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1402,6 +1402,7 @@ const SMOKE_PAGES: [&str; 19] = [
     "tools",
     "ports",
     "scratchpad",
+    "scratchpad-calendars",
 ];
 
 /// `zeta --ui-smoke`: every settings page, shown without focus, saved as PNG.
@@ -1430,7 +1431,12 @@ fn smoke_step(
         let _ = slint::quit_event_loop();
         return;
     };
-    host.borrow_mut().show_quietly(page);
+    if *page == "scratchpad-calendars" {
+        host.borrow_mut().show_quietly("scratchpad");
+        host.borrow().smoke_calendars();
+    } else {
+        host.borrow_mut().show_quietly(page);
+    }
     slint::Timer::single_shot(Duration::from_millis(400), move || {
         let path = dir.join(format!("{:02}-{page}.png", index + 1));
         let saved = host

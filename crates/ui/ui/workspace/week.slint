@@ -56,13 +56,13 @@ export component WeekBoard inherits Rectangle {
     property <int> over: -1;
 
     pure function column-at(x: length) -> int {
-        return floor((x - flick.viewport-x) / (root.col-w + root.gap));
+        return floor((x - flick.content-x) / (root.col-w + root.gap));
     }
 
     flick := Flickable {
         width: parent.width;
         height: parent.height;
-        viewport-width: root.columns.length * (root.col-w + root.gap) - root.gap;
+        content-width: root.columns.length * (root.col-w + root.gap) - root.gap;
         for col[i] in root.columns: PaperCard {
             x: i * (root.col-w + root.gap);
             width: root.col-w;

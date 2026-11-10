@@ -138,6 +138,8 @@ struct Extras {
     /// The days the evening prompt and the morning glance last showed.
     evening_day: Cell<Option<Date>>,
     glance_day: Cell<Option<Date>>,
+    /// The day old notes were last cleared.
+    expired_day: Cell<Option<Date>>,
     /// The search hits on show, in row order.
     hits: RefCell<Vec<zeta_workspace::search::Hit>>,
 }
@@ -1213,7 +1215,7 @@ impl Inner {
     /// or tasks change, and each minute for the times shown. A task coming
     /// due chimes and takes the resting pill; true while one does.
     fn show_today(&mut self, now: Instant) -> bool {
-        let (installed, dir, (board, carry), (evening_on, glance_on)) = {
+        let (installed, dir, (board, carry), (evening_on, glance_on), (chime, clear_days)) = {
             let runtime = self.runtime.borrow();
             let ws = &runtime.settings().workspace;
             (
@@ -1221,6 +1223,7 @@ impl Inner {
                 runtime.data_root().to_path_buf(),
                 (ws.board, ws.carry_over),
                 (ws.carry_over && ws.evening_prompt, ws.morning_glance),
+                (ws.chime, ws.clear_after_days),
             )
         };
         let Some(top) = self.top.as_mut() else {
@@ -1235,6 +1238,15 @@ impl Inner {
             return false;
         }
         let clock = crate::workspace::now();
+        // Old notes are cleared once a day, the first time on start.
+        if self.extras.expired_day.get() != Some(clock.today()) {
+            self.extras.expired_day.set(Some(clock.today()));
+            crate::workspace::with(&dir, |ws| {
+                if ws.notes.expire(clear_days, clock.unix) {
+                    ws.notes_changed();
+                }
+            });
+        }
         let due = crate::workspace::with(&dir, |ws| {
             let due = ws.tasks.take_due(clock);
             if !due.is_empty() {
@@ -1243,7 +1255,9 @@ impl Inner {
             due
         });
         if let Some(task) = due.last() {
-            zeta_win::sound::alarm();
+            if chime {
+                zeta_win::sound::alarm();
+            }
             let text = if due.len() > 1 {
                 format!("{} and {} more", task.title, due.len() - 1)
             } else {

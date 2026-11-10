@@ -90,7 +90,7 @@ impl PageId {
             PageId::Scrolling => "Scrolling",
             PageId::Island => "Island",
             PageId::Ports => "Port manager",
-            PageId::Scratchpad => "Scratchpad",
+            PageId::Scratchpad => "Workspace",
         }
     }
 

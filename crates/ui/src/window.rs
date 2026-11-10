@@ -472,23 +472,64 @@ impl SettingsUi {
     }
 
     /// How long the scratchpad keeps notes, in days (0 keeps them).
-    pub fn set_scratchpad(&self, retention_days: u32) {
+    pub fn set_scratchpad(&self, view: &WorkspaceView) {
         let index = crate::scratchpad::RETENTION_DAYS
             .iter()
-            .position(|days| *days == retention_days)
+            .position(|days| *days == view.retention_days)
             .unwrap_or(0);
-        self.window.global::<Pad>().set_retention(index as i32);
+        let pad = self.window.global::<Pad>();
+        pad.set_retention(index as i32);
+        pad.set_board(view.board);
+        pad.set_drops(view.drops);
+        pad.set_capture(view.capture);
+        pad.set_capture_key(view.capture_key.as_str().into());
+        pad.set_carry(view.carry);
+        pad.set_evening(view.evening);
+        pad.set_glance(view.glance);
+        pad.set_chime(view.chime);
     }
 
-    /// The calendar feeds on the Scratchpad page: (name, detail, failed).
-    pub fn set_calendars(&self, feeds: &[(String, String, bool)]) {
+    /// Only the Calendars section, with sample feeds (a smoke shot).
+    pub fn smoke_calendars(&self) {
+        self.window.global::<Pad>().set_calendars_only(true);
+        let row = |name: &str, detail: &str, failed: bool, color: u8| FeedRow {
+            name: name.into(),
+            detail: detail.into(),
+            failed,
+            color,
+        };
+        self.set_calendars(&[
+            row(
+                "Work",
+                "Updated 5 min ago · outlook.office365.com",
+                false,
+                0,
+            ),
+            row("Family", "Updated just now · calendar.google.com", false, 2),
+            row(
+                "Holidays",
+                "The calendar did not answer; showing the copy from 2 h ago",
+                true,
+                4,
+            ),
+        ]);
+    }
+
+    /// Why the capture key typed cannot be used; "" clears it.
+    pub fn set_capture_error(&self, error: &str) {
+        self.window.global::<Pad>().set_capture_error(error.into());
+    }
+
+    /// The calendar feeds on the Workspace page.
+    pub fn set_calendars(&self, feeds: &[FeedRow]) {
         let pad = self.window.global::<Pad>();
         let rows: Vec<FeedRowData> = feeds
             .iter()
-            .map(|(name, detail, failed)| FeedRowData {
-                name: name.as_str().into(),
-                detail: detail.as_str().into(),
-                failed: *failed,
+            .map(|f| FeedRowData {
+                name: f.name.as_str().into(),
+                detail: f.detail.as_str().into(),
+                failed: f.failed,
+                color: i32::from(f.color),
             })
             .collect();
         if pad.get_feeds().iter().ne(rows.iter().cloned()) {
@@ -528,6 +569,37 @@ impl SettingsUi {
         pad.on_refresh_feeds({
             let f = f.clone();
             move || f(ScratchpadChange::RefreshFeeds)
+        });
+        pad.on_cycle_color({
+            let f = f.clone();
+            move |index| {
+                if let Ok(index) = usize::try_from(index) {
+                    f(ScratchpadChange::CycleColor(index));
+                }
+            }
+        });
+        pad.on_set_board({
+            let f = f.clone();
+            move |on| f(ScratchpadChange::Board(on))
+        });
+        pad.on_set_switch({
+            let f = f.clone();
+            move |key, on| {
+                let switch = match key.as_str() {
+                    "drops" => WorkspaceSwitch::Drops,
+                    "capture" => WorkspaceSwitch::Capture,
+                    "carry" => WorkspaceSwitch::Carry,
+                    "evening" => WorkspaceSwitch::Evening,
+                    "glance" => WorkspaceSwitch::Glance,
+                    "chime" => WorkspaceSwitch::Chime,
+                    _ => return,
+                };
+                f(ScratchpadChange::Switch(switch, on));
+            }
+        });
+        pad.on_set_capture_key({
+            let f = f.clone();
+            move |key| f(ScratchpadChange::CaptureKey(key.to_string()))
         });
         pad.on_set_retention(move |index| {
             let days = usize::try_from(index)
@@ -1079,6 +1151,11 @@ fn in_place<T: Clone + PartialEq + 'static>(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScratchpadChange {
     Open,
+    Board(bool),
+    Switch(WorkspaceSwitch, bool),
+    CaptureKey(String),
+    /// The feed's colour moves on to the next of the six.
+    CycleColor(usize),
     /// Clear notes after this many days; 0 keeps them.
     Retention(u32),
     AddFeed {
@@ -1087,6 +1164,39 @@ pub enum ScratchpadChange {
     },
     RemoveFeed(usize),
     RefreshFeeds,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkspaceSwitch {
+    Drops,
+    Capture,
+    Carry,
+    Evening,
+    Glance,
+    Chime,
+}
+
+/// What the Workspace page shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkspaceView {
+    pub retention_days: u32,
+    pub board: bool,
+    pub drops: bool,
+    pub capture: bool,
+    pub capture_key: String,
+    pub carry: bool,
+    pub evening: bool,
+    pub glance: bool,
+    pub chime: bool,
+}
+
+/// A calendar feed row: name, "Updated 5m ago · host" or the error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FeedRow {
+    pub name: String,
+    pub detail: String,
+    pub failed: bool,
+    pub color: u8,
 }
 
 /// What the Port manager page asks of the app.
