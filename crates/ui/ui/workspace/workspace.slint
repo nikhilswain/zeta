@@ -20,8 +20,13 @@ export component WorkspaceGrid inherits Rectangle {
     property <length> cell-w: (root.width - 3 * root.gap) / 4;
     property <length> cell-h: (root.height - root.dots - root.gap) / 2;
     callback open-note(int);
+    /// The menu of the note at this index, at (x, y) in the grid.
     callback note-menu(int, length, length);
-    callback new-note();
+    callback note-delete(int);
+    /// A note let go over (page, column, row).
+    callback note-drop(int, int, int, int);
+    /// The New tile's menu, at (x, y) in the grid.
+    callback new-menu(length, length);
     callback open-event();
     callback task-add(string);
     callback task-typed(string);
@@ -82,7 +87,15 @@ export component WorkspaceGrid inherits Rectangle {
                     note: root.notes[slot.index];
                     grain: root.grain;
                     open => { root.open-note(root.notes[slot.index].id); }
-                    menu(x, y) => { root.note-menu(root.notes[slot.index].id, parent.x + x, parent.y + y); }
+                    menu(x, y) => { root.note-menu(slot.index, parent.x + x - root.page * (root.width + root.gap), parent.y + y); }
+                    delete => { root.note-delete(root.notes[slot.index].id); }
+                    dropped(x, y) => {
+                        root.note-drop(
+                            root.notes[slot.index].id,
+                            root.page,
+                            clamp(floor((slot.col * (root.cell-w + root.gap) + x) / (root.cell-w + root.gap)), 0, 3),
+                            clamp(floor((slot.row * (root.cell-h + root.gap) + y) / (root.cell-h + root.gap)), 0, 1));
+                    }
                 }
                 if slot.kind == 2: EventTile {
                     width: parent.width;
@@ -93,7 +106,7 @@ export component WorkspaceGrid inherits Rectangle {
                 if slot.kind == 3: NewTile {
                     width: parent.width;
                     height: parent.height;
-                    clicked => { root.new-note(); }
+                    clicked => { root.new-menu(parent.x - root.page * (root.width + root.gap) + 8px, parent.y + 8px); }
                 }
             }
         }

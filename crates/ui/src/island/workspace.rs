@@ -90,6 +90,30 @@ pub fn pack(items: &[Item], board: bool) -> Vec<Placed> {
     placed
 }
 
+/// Where a note dragged to (page, col, row) goes in the notes' order: onto
+/// a note, its place; onto Today or the event, first; onto New or an empty
+/// cell, last. `None` off the grid.
+pub fn drop_index(placed: &[Placed], page: usize, col: u8, row: u8) -> Option<usize> {
+    if page >= pages(placed) || col >= COLUMNS || row >= ROWS {
+        return None;
+    }
+    let last = placed
+        .iter()
+        .filter_map(|p| match p.item {
+            Item::Note(i, _) => Some(i),
+            _ => None,
+        })
+        .max()?;
+    let under = placed.iter().find(|p| {
+        p.page == page && (p.col..p.col + p.w).contains(&col) && (p.row..p.row + p.h).contains(&row)
+    });
+    Some(match under.map(|p| p.item) {
+        Some(Item::Note(i, _)) => i,
+        Some(Item::Today | Item::Event) => 0,
+        Some(Item::New) | None => last,
+    })
+}
+
 pub fn pages(placed: &[Placed]) -> usize {
     placed.iter().map(|p| p.page + 1).max().unwrap_or(1)
 }
@@ -250,6 +274,32 @@ mod tests {
         assert!(placed.iter().all(|p| p.row == 0 && p.h == 2));
         assert_eq!(at(&placed, Item::Note(0, 0)), (0, 2, 0));
         assert_eq!(at(&placed, Item::Note(2, 0)), (1, 0, 0));
+    }
+
+    #[test]
+    fn drop_target_is_the_note_under_the_pointer() {
+        let items = vec![
+            Item::Event,
+            Item::Note(0, 0),
+            Item::Note(1, 0),
+            Item::Note(2, 0),
+        ];
+        let placed = pack(&items, false);
+        assert_eq!(drop_index(&placed, 0, 3, 0), Some(0), "onto the first note");
+        assert_eq!(drop_index(&placed, 0, 3, 1), Some(2), "onto the last note");
+        assert_eq!(drop_index(&placed, 0, 0, 1), Some(0), "onto Today: first");
+        assert_eq!(
+            drop_index(&placed, 0, 2, 0),
+            Some(0),
+            "onto the event: first"
+        );
+        let new = placed.iter().find(|p| p.item == Item::New).unwrap();
+        assert_eq!(
+            drop_index(&placed, new.page, new.col, new.row),
+            Some(2),
+            "onto New: last"
+        );
+        assert_eq!(drop_index(&placed, 5, 0, 0), None, "off the grid");
     }
 
     #[test]

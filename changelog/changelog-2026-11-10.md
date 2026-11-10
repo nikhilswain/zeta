@@ -6,3 +6,4 @@
 
 - 05:08 — Tasks understand tom for tomorrow, #tags and ! for important; deleted notes wait 30 days in Recently deleted
 - 05:47 — The island's Workspace tab: notes, lists and Today as a bento grid in paper colours, with pages, a board look and the next event; set in Inter
+- 06:03 — Workspace tiles: right-click or ⋯ for rename, colour, size, pin, duplicate and delete; 🗑 on hover with Undo; drag to reorder; new notes from templates (checklist, meeting notes, daily log); Recently deleted and the board look under ⋯

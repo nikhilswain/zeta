@@ -250,6 +250,30 @@ fn grain() -> slint::Image {
     slint::Image::from_rgba8_premultiplied(buf)
 }
 
+/// What the Workspace's menus and tiles ask for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoteChange {
+    Rename(u64, String),
+    Color(u64, u8),
+    Size(u64, u8),
+    Pin(u64, bool),
+    Duplicate(u64),
+    Delete(u64),
+    /// A note let go over a cell.
+    Drop {
+        id: u64,
+        page: usize,
+        col: u8,
+        row: u8,
+    },
+    /// 0 note, 1 checklist, 2 meeting notes, 3 daily log.
+    New(i32),
+    Restore(u64),
+    Undo,
+    Board(bool),
+    Settings,
+}
+
 /// A count or id for Slint's 32-bit ints.
 fn count(n: usize) -> i32 {
     i32::try_from(n).unwrap_or(i32::MAX)
@@ -689,21 +713,85 @@ impl IslandUi {
         self.window.on_open_note(move |id| f(id as u64));
     }
 
-    /// A note's menu asked for at (x, y) in the grid.
-    pub fn on_note_menu(&self, f: impl Fn(u64, f32, f32) + 'static) {
-        self.window.on_note_menu(move |id, x, y| f(id as u64, x, y));
-    }
-
-    pub fn on_new_note(&self, f: impl Fn() + 'static) {
-        self.window.on_new_note(f);
+    pub fn on_note_change(&self, f: impl Fn(NoteChange) + 'static) {
+        let f = Rc::new(f);
+        let g = f.clone();
+        self.window
+            .on_note_rename(move |id, name| g(NoteChange::Rename(id as u64, name.to_string())));
+        let g = f.clone();
+        self.window.on_note_recolor(move |id, c| {
+            g(NoteChange::Color(id as u64, u8::try_from(c).unwrap_or(0)))
+        });
+        let g = f.clone();
+        self.window.on_note_resize(move |id, s| {
+            g(NoteChange::Size(id as u64, u8::try_from(s).unwrap_or(0)))
+        });
+        let g = f.clone();
+        self.window
+            .on_note_pin(move |id, on| g(NoteChange::Pin(id as u64, on)));
+        let g = f.clone();
+        self.window
+            .on_note_duplicate(move |id| g(NoteChange::Duplicate(id as u64)));
+        let g = f.clone();
+        self.window
+            .on_note_delete(move |id| g(NoteChange::Delete(id as u64)));
+        let g = f.clone();
+        self.window.on_note_drop(move |id, page, col, row| {
+            g(NoteChange::Drop {
+                id: id as u64,
+                page: usize::try_from(page).unwrap_or(0),
+                col: u8::try_from(col).unwrap_or(0),
+                row: u8::try_from(row).unwrap_or(0),
+            })
+        });
+        let g = f.clone();
+        self.window
+            .on_new_from(move |kind| g(NoteChange::New(kind)));
+        let g = f.clone();
+        self.window
+            .on_restore_note(move |id| g(NoteChange::Restore(id as u64)));
+        let g = f.clone();
+        self.window.on_undo(move || g(NoteChange::Undo));
+        let g = f.clone();
+        self.window.on_set_board(move |on| g(NoteChange::Board(on)));
+        self.window
+            .on_open_settings(move || f(NoteChange::Settings));
     }
 
     pub fn on_search(&self, f: impl Fn() + 'static) {
         self.window.on_ws_search(f);
     }
 
-    pub fn on_more(&self, f: impl Fn() + 'static) {
-        self.window.on_ws_more(f);
+    /// Recently deleted notes: (id, name, "2h ago").
+    pub fn set_trash(&self, rows: &[(u64, String, String)]) {
+        let rows: Vec<crate::TrashRowData> = rows
+            .iter()
+            .map(|(id, name, ago)| crate::TrashRowData {
+                id: count(*id as usize),
+                name: name.as_str().into(),
+                ago: ago.as_str().into(),
+            })
+            .collect();
+        self.window
+            .set_ws_trash(slint::ModelRc::new(VecModel::from(rows)));
+    }
+
+    /// "Deleted Ideas" while it can be undone; "" hides the toast.
+    pub fn set_undo(&self, text: &str) {
+        self.window.set_ws_undo(text.into());
+    }
+
+    /// Open a Workspace menu (1 a note's, 2 new, 3 more) at (x, y); for
+    /// the smoke shots.
+    pub fn show_menu(&self, menu: i32, x: f32, y: f32, index: usize) {
+        self.window.set_ws_menu_x(x);
+        self.window.set_ws_menu_y(y);
+        self.window.set_ws_menu_index(count(index));
+        self.window.set_ws_menu(menu);
+    }
+
+    pub fn set_board(&self, board: bool) {
+        self.window.set_ws_board(board);
     }
 
     pub fn on_wants_keys(&self, f: impl Fn() + 'static) {

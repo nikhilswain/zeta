@@ -1527,6 +1527,12 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
     // Not in --ui-smoke: it would appear on the real screen.
     let island = (!smoke).then(|| Rc::new(island_host::IslandHost::new(runtime.clone())));
     if let Some(island) = &island {
+        let opener = tray.clone();
+        island.on_settings(move |page| {
+            opener
+                .borrow_mut()
+                .queue(TrayEvent::ShowSettings(Some(page.to_string())));
+        });
         // Subscribers run inside a runtime borrow, so the sync waits a turn.
         let weak = Rc::downgrade(island);
         runtime.borrow_mut().subscribe(Box::new(move || {

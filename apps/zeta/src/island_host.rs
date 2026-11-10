@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use zeta_core::Feature;
 use zeta_shelf::Item;
 use zeta_ui::flyout::Rect;
+use zeta_ui::island::NoteChange;
 use zeta_ui::island::Repeat as RepeatView;
 use zeta_ui::island::goo::{self, Goo, Pose};
 use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin};
@@ -99,7 +100,25 @@ struct Extras {
     /// had it before, to hand it back.
     typing: Cell<Option<Instant>>,
     typed_from: Cell<Option<zeta_win::HWND>>,
+    /// What the last delete took, while it can be undone.
+    undo: RefCell<Option<(Undo, Instant)>>,
+    /// Where each tile sat when last drawn, for drops.
+    placed: RefCell<Vec<workspace_grid::Placed>>,
+    /// Opens a Settings page by its key.
+    settings: RefCell<Option<Opener>>,
 }
+
+/// Opens a Settings page by its key.
+type Opener = Box<dyn Fn(&str)>;
+
+/// A delete that Undo puts back.
+enum Undo {
+    Note(u64),
+    Task(zeta_workspace::tasks::Task),
+}
+
+/// How long Undo is offered after a delete.
+const UNDO_SHOWN: Duration = Duration::from_secs(5);
 
 pub struct IslandHost {
     inner: Rc<RefCell<Inner>>,
@@ -186,6 +205,12 @@ struct Surface {
 }
 
 impl IslandHost {
+    /// Open a Settings page by its key; the island has no window of its own
+    /// for that.
+    pub fn on_settings(&self, f: impl Fn(&str) + 'static) {
+        *self.inner.borrow().extras.settings.borrow_mut() = Some(Box::new(f));
+    }
+
     pub fn new(runtime: Rc<RefCell<Runtime>>) -> Self {
         let inner = Rc::new(RefCell::new(Inner {
             runtime,
@@ -1106,6 +1131,16 @@ impl Inner {
             top.ui.set_reminder("");
         }
         let reminding = top.reminder.is_some();
+        let expired = self
+            .extras
+            .undo
+            .borrow()
+            .as_ref()
+            .is_some_and(|(_, at)| now.duration_since(*at) >= UNDO_SHOWN);
+        if expired {
+            self.extras.undo.borrow_mut().take();
+            top.ui.set_undo("");
+        }
         let now = clock;
         let calendars = crate::calendar::with(|c| c.generation());
         let shown = (
@@ -1116,7 +1151,7 @@ impl Inner {
         if top.today_shown == Some(shown) && top.board_shown == Some((board, carry)) {
             return reminding;
         }
-        let (view, tiles) = crate::workspace::with(&dir, |ws| {
+        let (view, tiles, trash) = crate::workspace::with(&dir, |ws| {
             let view = today::view(
                 &ws.tasks,
                 &ws.notes,
@@ -1131,7 +1166,21 @@ impl Inner {
                 .iter()
                 .map(|pad| NoteTileView::new(pad, now.unix))
                 .collect();
-            (view, tiles)
+            let trash: Vec<(u64, String, String)> = ws
+                .notes
+                .trash
+                .iter()
+                .rev()
+                .take(6)
+                .map(|t| {
+                    (
+                        t.pad.id,
+                        t.pad.name.clone(),
+                        workspace_grid::ago(t.deleted, now.unix),
+                    )
+                })
+                .collect();
+            (view, tiles, trash)
         });
         let event = calendars.and_then(|_| {
             let (from, to) = today::calendar_window(now);
@@ -1144,6 +1193,9 @@ impl Inner {
         items.extend(tiles.iter().enumerate().map(|(i, t)| Tile::Note(i, t.size)));
         let placed = workspace_grid::pack(&items, board);
         top.ui.set_workspace(&view, &tiles, event.as_ref(), &placed);
+        top.ui.set_board(board);
+        top.ui.set_trash(&trash);
+        *self.extras.placed.borrow_mut() = placed;
         top.board_shown = Some((board, carry));
         // Loading may have moved the generation.
         top.today_shown = Some((crate::workspace::generation(), shown.1, shown.2));
@@ -1683,25 +1735,29 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
             }
         });
     });
-    let at = dir.clone();
+    let (at, window, keep) = (dir.clone(), Rc::downgrade(ui), extras.clone());
     ui.on_task_remove(move |id| {
-        crate::workspace::with(&at, |ws| {
+        let removed = crate::workspace::with(&at, |ws| {
+            let task = ws.tasks.get(id).cloned();
             if ws.tasks.remove(id) {
                 ws.tasks_changed();
             }
+            task
         });
+        if let (Some(task), Some(ui)) = (removed, window.upgrade()) {
+            ui.set_undo(&format!("Deleted \u{201c}{}\u{201d}", short(&task.title)));
+            *keep.undo.borrow_mut() = Some((Undo::Task(task), Instant::now()));
+        }
     });
-    let at = dir.clone();
-    ui.on_new_note(move || {
-        crate::workspace::with(&at, |ws| {
-            if ws
-                .notes
-                .add_from(Template::Note, crate::workspace::now().unix)
-                .is_some()
-            {
-                ws.notes_changed();
-            }
-        });
+    let (at, window, keep, settings) = (
+        dir.clone(),
+        Rc::downgrade(ui),
+        extras.clone(),
+        runtime.clone(),
+    );
+    ui.on_note_change(move |change| {
+        let Some(ui) = window.upgrade() else { return };
+        note_change(&ui, &at, &keep, &settings, change);
     });
     let opener = runtime.clone();
     ui.on_open_note(move |id| {
@@ -1732,6 +1788,113 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
             fluent::bring_forward(before);
         }
     });
+}
+
+/// A menu or tile asked the notes for something.
+fn note_change(
+    ui: &IslandUi,
+    dir: &std::path::Path,
+    extras: &Extras,
+    runtime: &Rc<RefCell<Runtime>>,
+    change: NoteChange,
+) {
+    let now = crate::workspace::now();
+    match change {
+        NoteChange::Board(on) => {
+            runtime.borrow_mut().update(|s| s.workspace.board = on);
+            return;
+        }
+        NoteChange::Settings => {
+            if let Some(open) = extras.settings.borrow().as_ref() {
+                open("scratchpad");
+            }
+            return;
+        }
+        _ => {}
+    }
+    let mut toast = None;
+    crate::workspace::with(dir, |ws| {
+        let notes = &mut ws.notes;
+        let changed = match change {
+            NoteChange::Rename(id, name) => notes.rename(id, &name),
+            NoteChange::Color(id, c) => notes.set_color(id, c),
+            NoteChange::Size(id, s) => notes.set_size(id, s),
+            NoteChange::Pin(id, on) => notes.set_pinned(id, on),
+            NoteChange::Duplicate(id) => notes.duplicate(id).is_some(),
+            NoteChange::Delete(id) => {
+                let name = notes.get(id).map(|p| p.name.clone());
+                let gone = notes.delete(id, now.unix);
+                if let (true, Some(name)) = (gone, name) {
+                    toast = Some((
+                        format!("Deleted \u{201c}{}\u{201d}", short(&name)),
+                        Undo::Note(id),
+                    ));
+                }
+                gone
+            }
+            NoteChange::Drop { id, page, col, row } => {
+                match workspace_grid::drop_index(&extras.placed.borrow(), page, col, row) {
+                    Some(to) => {
+                        notes.reorder(id, to);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            NoteChange::New(kind) => {
+                let template = match kind {
+                    1 => Template::Checklist,
+                    2 => Template::Meeting {
+                        title: "Meeting".into(),
+                        when: format!(
+                            "{} · {}",
+                            zeta_workspace::clock::date_text(now.today()),
+                            zeta_workspace::clock::clock_text(now.split(now.unix).1)
+                        ),
+                        location: String::new(),
+                        key: format!("adhoc-{}", now.unix),
+                    },
+                    3 => Template::Daily(now.today()),
+                    _ => Template::Note,
+                };
+                notes.add_from(template, now.unix).is_some()
+            }
+            NoteChange::Restore(id) => notes.restore(id),
+            NoteChange::Undo => {
+                let undo = extras.undo.borrow_mut().take();
+                match undo {
+                    Some((Undo::Note(id), _)) => notes.restore(id),
+                    Some((Undo::Task(task), _)) => {
+                        ws.tasks.restore(task);
+                        ws.tasks_changed();
+                        false
+                    }
+                    None => false,
+                }
+            }
+            NoteChange::Board(_) | NoteChange::Settings => false,
+        };
+        if changed {
+            ws.notes_changed();
+        }
+    });
+    match toast {
+        Some((text, undo)) => {
+            ui.set_undo(&text);
+            *extras.undo.borrow_mut() = Some((undo, Instant::now()));
+        }
+        None if extras.undo.borrow().is_none() => ui.set_undo(""),
+        None => {}
+    }
+}
+
+/// A title cut to fit the Undo toast.
+fn short(text: &str) -> String {
+    if text.chars().count() > 24 {
+        text.chars().take(23).chain(std::iter::once('…')).collect()
+    } else {
+        text.to_string()
+    }
 }
 
 /// Sample notes, tasks and an event for the Workspace shots, not the
@@ -1806,6 +1969,7 @@ fn smoke_workspace(ui: &IslandUi, board: bool) {
     let placed = workspace_grid::pack(&items, board);
     ui.set_workspace(&view, &tiles, event.as_ref(), &placed);
     ui.set_hint(if board { "" } else { "Tmrw 5:00 PM · #home" });
+    ui.set_undo("");
 }
 
 /// `zeta --island-smoke`: draw the island in each pose off-screen, with a
@@ -1889,6 +2053,8 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ("workspace", workspace_pose(), false),
         ("rest-reminder", Pose::Rest { wide: true }, true),
         ("workspace-board", workspace_pose(), false),
+        ("workspace-note-menu", workspace_pose(), false),
+        ("workspace-more", workspace_pose(), false),
     ];
     let failed = Rc::new(Cell::new(false));
     let dropped = Rc::new(RefCell::new(Vec::<Dropped>::new()));
@@ -2018,13 +2184,27 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         "links" => ui.set_tab(Tab::Links),
         "timer" | "timer-running" => ui.set_tab(Tab::Timer),
         "rest-reminder" => ui.set_reminder("Call mom"),
-        "workspace" | "workspace-board" => {
+        "workspace" | "workspace-board" | "workspace-note-menu" | "workspace-more" => {
             ui.set_system_on(true);
             ui.set_mixer_on(true);
             ui.set_downloads_on(true);
             ui.set_today_on(true);
             ui.set_tab(Tab::Workspace);
             smoke_workspace(ui, name == "workspace-board");
+            match name {
+                "workspace-note-menu" => {
+                    ui.show_menu(1, 560.0, 120.0, 1);
+                    ui.set_undo("Deleted “Standup notes”");
+                }
+                "workspace-more" => {
+                    ui.set_trash(&[
+                        (9, "Old ideas".into(), "2h ago".into()),
+                        (8, "List 3".into(), "3d ago".into()),
+                    ]);
+                    ui.show_menu(3, 470.0, 44.0, 0);
+                }
+                _ => {}
+            }
         }
         "mixer" | "rest-mic" => {
             ui.set_mixer_on(true);

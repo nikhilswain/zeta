@@ -1,0 +1,302 @@
+// Menus over the Workspace: a note's actions, the kinds of new note, the
+// Workspace's own options, and the Undo toast after a delete.
+
+import { Icon, Motion } from "../controls.slint";
+import { Paper } from "tiles.slint";
+
+export struct TrashRowData {
+    id: int,
+    name: string,
+    /// "2h ago".
+    ago: string,
+}
+
+component MenuRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> danger;
+    in property <bool> checked;
+    callback clicked;
+    height: 28px;
+    border-radius: 7px;
+    background: touch.has-hover ? #ffffff1a : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        x: 8px;
+        width: 16px;
+        text: root.icon;
+        font-size: 12px;
+        color: root.danger ? #ff6961 : #ffffffcc;
+    }
+    Text {
+        x: 32px;
+        width: parent.width - 40px;
+        height: parent.height;
+        text: root.label;
+        font-size: 12px;
+        color: root.danger ? #ff6961 : white;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.checked: Icon {
+        x: parent.width - 22px;
+        width: 14px;
+        text: "\u{E73E}";
+        font-size: 10px;
+        color: white;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component MenuFrame inherits Rectangle {
+    border-radius: 12px;
+    background: #2c2c2e;
+    border-width: 1px;
+    border-color: #ffffff1f;
+    drop-shadow-blur: 18px;
+    drop-shadow-color: #000000a0;
+    // Clicks on the menu stay on the menu.
+    TouchArea { }
+}
+
+/// A note's actions.
+export component NoteMenu inherits MenuFrame {
+    in property <string> name;
+    in property <int> tint;
+    in property <int> size;
+    in property <bool> pinned;
+    callback rename(string);
+    callback recolor(int);
+    callback resize(int);
+    callback pin(bool);
+    callback duplicate();
+    callback delete();
+    callback wants-keys();
+    property <bool> renaming;
+    width: 188px;
+    height: col.preferred-height + 12px;
+    col := VerticalLayout {
+        x: 6px;
+        y: 6px;
+        width: parent.width - 12px;
+        spacing: 2px;
+        if !root.renaming: MenuRow {
+            icon: "\u{E8AC}";
+            label: "Rename";
+            clicked => { root.renaming = true; }
+        }
+        if root.renaming: Rectangle {
+            height: 28px;
+            border-radius: 7px;
+            background: #ffffff1a;
+            field := TextInput {
+                x: 8px;
+                width: parent.width - 16px;
+                text: root.name;
+                font-size: 12px;
+                color: white;
+                single-line: true;
+                vertical-alignment: center;
+                accessible-label: "Name";
+                init => {
+                    self.focus();
+                    self.select-all();
+                    root.wants-keys();
+                }
+                accepted => {
+                    root.rename(self.text);
+                    root.renaming = false;
+                }
+            }
+        }
+        // Colours.
+        HorizontalLayout {
+            height: 30px;
+            padding-left: 8px;
+            spacing: 7px;
+            alignment: start;
+            for i in 6: Rectangle {
+                y: 6px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: Paper.tint(i);
+                border-width: i == root.tint ? 2px : 0;
+                border-color: white;
+                accessible-role: button;
+                accessible-label: "Colour " + (i + 1);
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.recolor(i); }
+                }
+            }
+        }
+        // Sizes.
+        HorizontalLayout {
+            height: 30px;
+            padding-left: 8px;
+            spacing: 6px;
+            alignment: start;
+            for label[i] in ["1×1", "2×1", "2×2"]: Rectangle {
+                y: 4px;
+                width: 40px;
+                height: 22px;
+                border-radius: 6px;
+                background: i == root.size ? #ffffff33 : size-touch.has-hover ? #ffffff1a : #ffffff0d;
+                accessible-role: button;
+                accessible-label: "Size " + label;
+                Text {
+                    text: label;
+                    font-size: 11px;
+                    color: white;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                size-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.resize(i); }
+                }
+            }
+        }
+        MenuRow {
+            icon: "\u{E718}";
+            label: root.pinned ? "Unpin" : "Pin";
+            clicked => { root.pin(!root.pinned); }
+        }
+        MenuRow {
+            icon: "\u{E8C8}";
+            label: "Duplicate";
+            clicked => { root.duplicate(); }
+        }
+        MenuRow {
+            icon: "\u{E74D}";
+            label: "Delete";
+            danger: true;
+            clicked => { root.delete(); }
+        }
+    }
+}
+
+/// What a new note starts as.
+export component NewMenu inherits MenuFrame {
+    callback pick(int);
+    width: 176px;
+    height: col.preferred-height + 12px;
+    col := VerticalLayout {
+        x: 6px;
+        y: 6px;
+        width: parent.width - 12px;
+        spacing: 2px;
+        MenuRow {
+            icon: "\u{E70B}";
+            label: "Note";
+            clicked => { root.pick(0); }
+        }
+        MenuRow {
+            icon: "\u{E9D5}";
+            label: "Checklist";
+            clicked => { root.pick(1); }
+        }
+        MenuRow {
+            icon: "\u{E716}";
+            label: "Meeting notes";
+            clicked => { root.pick(2); }
+        }
+        MenuRow {
+            icon: "\u{E787}";
+            label: "Daily log";
+            clicked => { root.pick(3); }
+        }
+    }
+}
+
+/// The Workspace's own options: its look and Recently deleted.
+export component MoreMenu inherits MenuFrame {
+    in property <bool> board;
+    in property <[TrashRowData]> trash;
+    callback set-board(bool);
+    callback restore(int);
+    callback settings();
+    width: 220px;
+    height: min(col.preferred-height + 12px, 250px);
+    clip: true;
+    col := VerticalLayout {
+        x: 6px;
+        y: 6px;
+        width: parent.width - 12px;
+        spacing: 2px;
+        MenuRow {
+            icon: "\u{F0E2}";
+            label: "Bento grid";
+            checked: !root.board;
+            clicked => { root.set-board(false); }
+        }
+        MenuRow {
+            icon: "\u{E8FD}";
+            label: "Board columns";
+            checked: root.board;
+            clicked => { root.set-board(true); }
+        }
+        Rectangle { height: 1px; background: #ffffff1f; }
+        Text {
+            height: 22px;
+            text: root.trash.length == 0 ? "Recently deleted: empty" : "Recently deleted";
+            font-size: 10.5px;
+            color: #ffffff80;
+            vertical-alignment: center;
+        }
+        for row in root.trash: MenuRow {
+            icon: "\u{E7A7}";
+            label: row.name + "  ·  " + row.ago;
+            clicked => { root.restore(row.id); }
+        }
+        Rectangle { height: 1px; background: #ffffff1f; }
+        MenuRow {
+            icon: "\u{E713}";
+            label: "Workspace settings";
+            clicked => { root.settings(); }
+        }
+    }
+}
+
+/// "Deleted Ideas · Undo".
+export component UndoToast inherits Rectangle {
+    in property <string> text;
+    callback undo();
+    height: 30px;
+    width: row.preferred-width + 24px;
+    border-radius: 15px;
+    background: #2c2c2e;
+    border-width: 1px;
+    border-color: #ffffff26;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000080;
+    row := HorizontalLayout {
+        x: 12px;
+        width: self.preferred-width;
+        height: parent.height;
+        spacing: 12px;
+        Text {
+            text: root.text;
+            font-size: 12px;
+            color: white;
+            vertical-alignment: center;
+        }
+        Text {
+            text: "Undo";
+            font-size: 12px;
+            font-weight: 650;
+            color: #64d2ff;
+            vertical-alignment: center;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.undo(); }
+            }
+        }
+    }
+}

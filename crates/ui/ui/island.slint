@@ -3,6 +3,7 @@
 
 import { Icon, Motion } from "controls.slint";
 import { WorkspaceGrid, ViewSwitch } from "workspace/workspace.slint";
+import { NoteMenu, NewMenu, MoreMenu, UndoToast, TrashRowData } from "workspace/menu.slint";
 import { NoteTileData, NoteLineData, EventTileData, TileSlotData } from "workspace/tiles.slint";
 import { TaskRowData, TodayData } from "workspace/today.slint";
 import "../fonts/Inter.ttf";
@@ -1153,11 +1154,31 @@ export component Island inherits Window {
     callback task-typed(string);
     callback task-toggle(int);
     callback task-remove(int);
+    /// Columns of tall cards instead of the bento grid.
+    in property <bool> ws-board;
+    in property <[TrashRowData]> ws-trash;
+    /// "Deleted Ideas" while it can be undone; "" for nothing.
+    in property <string> ws-undo;
+    /// The open menu: 0 none, 1 a note's, 2 new, 3 more.
+    in-out property <int> ws-menu;
+    in-out property <length> ws-menu-x;
+    in-out property <length> ws-menu-y;
+    in-out property <int> ws-menu-index;
     callback open-note(int);
-    callback note-menu(int, length, length);
-    callback new-note();
+    callback note-rename(int, string);
+    callback note-recolor(int, int);
+    callback note-resize(int, int);
+    callback note-pin(int, bool);
+    callback note-duplicate(int);
+    callback note-delete(int);
+    callback note-drop(int, int, int, int);
+    /// 0 note, 1 checklist, 2 meeting notes, 3 daily log.
+    callback new-from(int);
+    callback set-board(bool);
+    callback restore-note(int);
+    callback open-settings();
+    callback undo();
     callback ws-search();
-    callback ws-more();
     /// A task that just came due: the resting pill shows it.
     in property <string> reminder;
     /// A field was clicked: the island must take the keyboard.
@@ -1509,13 +1530,21 @@ export component Island inherits Window {
                 icon: "\u{E710}";
                 label: "New";
                 compact: true;
-                clicked => { root.new-note(); }
+                clicked => {
+                    root.ws-menu-x = root.pill-w - 20px - 176px;
+                    root.ws-menu-y = 44px;
+                    root.ws-menu = root.ws-menu == 2 ? 0 : 2;
+                }
             }
             if root.tab == 7 && root.today-on: IslandButton {
                 icon: "\u{E712}";
                 label: "More";
                 compact: true;
-                clicked => { root.ws-more(); }
+                clicked => {
+                    root.ws-menu-x = root.pill-w - 20px - 220px;
+                    root.ws-menu-y = 44px;
+                    root.ws-menu = root.ws-menu == 3 ? 0 : 3;
+                }
             }
             if root.tab == 6 && root.downloads-ready: IslandButton {
                 icon: "\u{E838}";
@@ -1598,8 +1627,19 @@ export component Island inherits Window {
             pages: root.ws-pages;
             page <=> root.ws-page;
             open-note(id) => { root.open-note(id); }
-            note-menu(id, x, y) => { root.note-menu(id, x, y); }
-            new-note => { root.new-note(); }
+            note-menu(index, x, y) => {
+                root.ws-menu-index = index;
+                root.ws-menu-x = 12px + x;
+                root.ws-menu-y = 46px + y;
+                root.ws-menu = 1;
+            }
+            note-delete(id) => { root.note-delete(id); }
+            note-drop(id, page, col, row) => { root.note-drop(id, page, col, row); }
+            new-menu(x, y) => {
+                root.ws-menu-x = 12px + x;
+                root.ws-menu-y = 46px + y;
+                root.ws-menu = 2;
+            }
             open-event => { root.ws-view = 2; }
             task-add(text) => { root.task-add(text); }
             task-typed(text) => { root.task-typed(text); }
@@ -1607,6 +1647,70 @@ export component Island inherits Window {
             task-remove(id) => { root.task-remove(id); }
             wants-keys => { root.wants-keys(); }
             keys-done => { root.keys-done(); }
+        }
+
+        // Workspace menus, over everything on the tab.
+        if root.tab == 7 && root.ws-menu > 0: TouchArea {
+            clicked => { root.ws-menu = 0; }
+        }
+        if root.tab == 7 && root.ws-menu == 1 && root.ws-menu-index < root.ws-notes.length: NoteMenu {
+            x: min(root.ws-menu-x, parent.width - self.width - 8px);
+            y: min(root.ws-menu-y, parent.height - self.height - 8px);
+            name: root.ws-notes[root.ws-menu-index].name;
+            tint: root.ws-notes[root.ws-menu-index].color;
+            size: root.ws-notes[root.ws-menu-index].size;
+            pinned: root.ws-notes[root.ws-menu-index].pinned;
+            rename(name) => {
+                root.note-rename(root.ws-notes[root.ws-menu-index].id, name);
+                root.ws-menu = 0;
+            }
+            recolor(c) => { root.note-recolor(root.ws-notes[root.ws-menu-index].id, c); }
+            resize(s) => { root.note-resize(root.ws-notes[root.ws-menu-index].id, s); }
+            pin(on) => {
+                root.note-pin(root.ws-notes[root.ws-menu-index].id, on);
+                root.ws-menu = 0;
+            }
+            duplicate => {
+                root.note-duplicate(root.ws-notes[root.ws-menu-index].id);
+                root.ws-menu = 0;
+            }
+            delete => {
+                root.note-delete(root.ws-notes[root.ws-menu-index].id);
+                root.ws-menu = 0;
+            }
+            wants-keys => { root.wants-keys(); }
+        }
+        if root.tab == 7 && root.ws-menu == 2: NewMenu {
+            x: min(root.ws-menu-x, parent.width - self.width - 8px);
+            y: min(root.ws-menu-y, parent.height - self.height - 8px);
+            pick(kind) => {
+                root.ws-menu = 0;
+                root.new-from(kind);
+            }
+        }
+        if root.tab == 7 && root.ws-menu == 3: MoreMenu {
+            x: min(root.ws-menu-x, parent.width - self.width - 8px);
+            y: root.ws-menu-y;
+            board: root.ws-board;
+            trash: root.ws-trash;
+            set-board(on) => {
+                root.ws-menu = 0;
+                root.set-board(on);
+            }
+            restore(id) => {
+                root.ws-menu = 0;
+                root.restore-note(id);
+            }
+            settings => {
+                root.ws-menu = 0;
+                root.open-settings();
+            }
+        }
+        if root.tab == 7 && root.ws-undo != "": UndoToast {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - 18px;
+            text: root.ws-undo;
+            undo => { root.undo(); }
         }
 
         // Downloads
