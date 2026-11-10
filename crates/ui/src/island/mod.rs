@@ -4,6 +4,7 @@
 pub mod calendar;
 pub mod downloads;
 pub mod editor;
+pub mod glance;
 pub mod goo;
 pub mod motion;
 pub mod music;
