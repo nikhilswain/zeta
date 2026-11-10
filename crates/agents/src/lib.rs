@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! AI coding agents' usage, read from their own local logs: Claude Code's
-//! `~/.claude/projects/**/*.jsonl` and Codex's `~/.codex/sessions/**/*.jsonl`.
+//! `~/.claude/projects/**/*.jsonl`, Codex's `~/.codex/sessions/**/*.jsonl`,
+//! GitHub Copilot's `~/.copilot/session-state/*/events.jsonl` and OpenCode's
+//! SQLite database.
 //!
 //! Only token counts, model names, times, session ids and the project
 //! folder's name are kept. Prompts, replies and tool output are skipped by
 //! the parser and never stored.
 
+mod opencode;
 mod prices;
 
 use std::collections::BTreeMap;
@@ -17,7 +20,7 @@ use serde::{Deserialize, Serialize};
 pub use prices::{Price, Prices};
 
 /// Usage older than this is dropped from the cache.
-const KEEP_DAYS: i64 = 100;
+pub(crate) const KEEP_DAYS: i64 = 100;
 /// A log written to this recently, with usage this recent, is working now.
 pub const LIVE_SECS: i64 = 180;
 /// Claude's usage windows.
@@ -28,15 +31,34 @@ pub enum Provider {
     #[default]
     Claude,
     Codex,
+    Copilot,
+    OpenCode,
 }
 
 impl Provider {
-    pub const ALL: [Provider; 2] = [Provider::Claude, Provider::Codex];
+    pub const ALL: [Provider; 4] = [
+        Provider::Claude,
+        Provider::Codex,
+        Provider::Copilot,
+        Provider::OpenCode,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Provider::Claude => "Claude Code",
             Provider::Codex => "Codex",
+            Provider::Copilot => "GitHub Copilot",
+            Provider::OpenCode => "OpenCode",
+        }
+    }
+
+    /// For narrow cards.
+    pub fn short_name(self) -> &'static str {
+        match self {
+            Provider::Claude => "Claude",
+            Provider::Codex => "Codex",
+            Provider::Copilot => "Copilot",
+            Provider::OpenCode => "OpenCode",
         }
     }
 }
@@ -68,12 +90,15 @@ impl Tokens {
 }
 
 /// One request's usage, as read from a log line.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Usage {
     pub at: i64,
     pub model: String,
     pub project: String,
     pub tokens: Tokens,
+    pub requests: u32,
+    /// The cost the agent recorded itself, or 0.
+    pub reported: f64,
 }
 
 /// A plan limit the agent reported.
@@ -120,7 +145,7 @@ pub fn parse_time(text: &str) -> Option<i64> {
     Some(unix)
 }
 
-fn folder_name(path: &str) -> String {
+pub(crate) fn folder_name(path: &str) -> String {
     let trimmed = path.trim_end_matches(['\\', '/']);
     trimmed
         .rsplit(['\\', '/'])
@@ -206,6 +231,8 @@ pub fn claude_line(line: &str) -> Option<(String, Usage)> {
                 cache_write: write,
                 cache_write_long: write_long,
             },
+            requests: 1,
+            reported: 0.0,
         },
     ))
 }
@@ -357,6 +384,8 @@ pub fn codex_line(state: &mut CodexState, line: &str) -> Vec<CodexEvent> {
                     output: delta[3],
                     cache_write_long: 0,
                 },
+                requests: 1,
+                reported: 0.0,
             }));
         }
     }
@@ -381,6 +410,164 @@ pub fn codex_line(state: &mut CodexState, line: &str) -> Vec<CodexEvent> {
     events
 }
 
+// ---- GitHub Copilot ----
+
+/// What a Copilot session log has said so far that later lines depend on.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CopilotState {
+    pub model: String,
+    pub project: String,
+    /// Token counters at the last shutdown, by model; they only grow.
+    pub totals: BTreeMap<String, Tokens>,
+    /// Recent API calls, so one call's several messages count once.
+    pub calls: Vec<String>,
+}
+
+fn copilot_tokens(metric: &serde_json::Value) -> Tokens {
+    let detail = |name: &str, fallback: &str| {
+        metric["tokenDetails"][name]["tokenCount"]
+            .as_u64()
+            .or_else(|| metric["usage"][fallback].as_u64())
+            .unwrap_or(0)
+    };
+    Tokens {
+        input: detail("input", "inputTokens"),
+        output: detail("output", "outputTokens")
+            + metric["usage"]["reasoningTokens"].as_u64().unwrap_or(0),
+        cache_read: detail("cache_read", "cacheReadTokens"),
+        cache_write: detail("cache_write", "cacheWriteTokens"),
+        cache_write_long: 0,
+    }
+}
+
+fn copilot_folder(context: &serde_json::Value) -> Option<String> {
+    ["gitRoot", "cwd", "repository"]
+        .iter()
+        .filter_map(|k| context[*k].as_str())
+        .find(|p| !p.is_empty())
+        .map(folder_name)
+}
+
+fn copilot_time(value: &serde_json::Value) -> Option<i64> {
+    match value {
+        serde_json::Value::String(text) => parse_time(text),
+        serde_json::Value::Number(n) => n
+            .as_i64()
+            .map(|ms| if ms > 100_000_000_000 { ms / 1000 } else { ms }),
+        _ => None,
+    }
+}
+
+/// A Copilot event line's usage. Each reply counts as a request; tokens
+/// arrive per model, as session-long counters, when the session shuts down.
+/// Only the session's folder, model names and counters are read.
+pub fn copilot_line(state: &mut CopilotState, line: &str) -> Vec<Usage> {
+    const EVENTS: [&str; 5] = [
+        "\"session.start\"",
+        "\"session.context_changed\"",
+        "\"session.model_change\"",
+        "\"assistant.message\"",
+        "\"session.shutdown\"",
+    ];
+    if !EVENTS.iter().any(|e| line.contains(e)) {
+        return Vec::new();
+    }
+    let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+        return Vec::new();
+    };
+    let data = &event["data"];
+    let Some(at) = copilot_time(&event["timestamp"]) else {
+        return Vec::new();
+    };
+    let text = |v: &serde_json::Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    let root = text(&event["agentId"]).is_none();
+    match event["type"].as_str().unwrap_or("") {
+        "session.start" if root => {
+            if let Some(model) = text(&data["selectedModel"]) {
+                state.model = model;
+            }
+            if let Some(folder) = copilot_folder(&data["context"]) {
+                state.project = folder;
+            }
+            Vec::new()
+        }
+        "session.context_changed" if root => {
+            if let Some(folder) = copilot_folder(data) {
+                state.project = folder;
+            }
+            Vec::new()
+        }
+        "session.model_change" if root => {
+            if let Some(model) = text(&data["newModel"]) {
+                state.model = model;
+            }
+            Vec::new()
+        }
+        "assistant.message" => {
+            let call = text(&data["apiCallId"])
+                .or_else(|| text(&data["messageId"]))
+                .or_else(|| text(&event["id"]));
+            if let Some(call) = call {
+                if state.calls.contains(&call) {
+                    return Vec::new();
+                }
+                state.calls.push(call);
+                if state.calls.len() > 64 {
+                    state.calls.remove(0);
+                }
+            }
+            let model = text(&data["model"]).unwrap_or_else(|| state.model.clone());
+            if root {
+                state.model = model.clone();
+            }
+            vec![Usage {
+                at,
+                model,
+                project: state.project.clone(),
+                tokens: Tokens::default(),
+                requests: 1,
+                reported: 0.0,
+            }]
+        }
+        "session.shutdown" => {
+            let Some(metrics) = data["modelMetrics"].as_object() else {
+                return Vec::new();
+            };
+            let mut out = Vec::new();
+            for (model, metric) in metrics {
+                let total = copilot_tokens(metric);
+                let before = state
+                    .totals
+                    .insert(model.clone(), total)
+                    .unwrap_or_default();
+                let grew = if total.total() >= before.total() {
+                    Tokens {
+                        input: total.input.saturating_sub(before.input),
+                        output: total.output.saturating_sub(before.output),
+                        cache_read: total.cache_read.saturating_sub(before.cache_read),
+                        cache_write: total.cache_write.saturating_sub(before.cache_write),
+                        cache_write_long: 0,
+                    }
+                } else {
+                    total
+                };
+                if grew.total() > 0 {
+                    out.push(Usage {
+                        at,
+                        model: model.clone(),
+                        project: state.project.clone(),
+                        tokens: grew,
+                        requests: 0,
+                        reported: 0.0,
+                    });
+                }
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
 // ---- The book: what has been read, file by file ----
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -391,6 +578,9 @@ pub struct Bucket {
     pub project: String,
     pub tokens: Tokens,
     pub requests: u32,
+    /// Cost the agent recorded itself (OpenCode), summed.
+    #[serde(default)]
+    pub reported: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -402,9 +592,15 @@ pub struct FileBook {
     /// The file's size when last looked at.
     #[serde(default)]
     pub size: u64,
-    /// The last Claude reply keys seen, to skip repeats.
+    /// The last Claude reply keys seen, to skip repeats; for OpenCode, the
+    /// replies still being written.
     pub recent: Vec<String>,
     pub codex: CodexState,
+    #[serde(default)]
+    pub copilot: CopilotState,
+    /// The OpenCode table read, to notice an upgrade.
+    #[serde(default)]
+    pub table: String,
     pub buckets: Vec<Bucket>,
     /// When its last usage happened.
     pub last_at: i64,
@@ -413,7 +609,7 @@ pub struct FileBook {
 }
 
 impl FileBook {
-    fn add(&mut self, usage: Usage, oldest: i64) {
+    pub(crate) fn add(&mut self, usage: Usage, oldest: i64) {
         if usage.at > self.last_at {
             self.last_at = usage.at;
             self.project = usage.project.clone();
@@ -429,14 +625,16 @@ impl FileBook {
         {
             Some(bucket) => {
                 bucket.tokens.add(&usage.tokens);
-                bucket.requests += 1;
+                bucket.requests += usage.requests;
+                bucket.reported += usage.reported;
             }
             None => self.buckets.push(Bucket {
                 hour,
                 model: usage.model,
                 project: usage.project,
                 tokens: usage.tokens,
-                requests: 1,
+                requests: usage.requests,
+                reported: usage.reported,
             }),
         }
     }
@@ -485,6 +683,12 @@ impl FileBook {
                         }
                     }
                 }
+                Provider::Copilot => {
+                    for usage in copilot_line(&mut self.copilot, line) {
+                        self.add(usage, oldest);
+                    }
+                }
+                Provider::OpenCode => {}
             }
         }
         self.offset += whole as u64;
@@ -508,7 +712,48 @@ pub fn log_roots(home: &Path) -> Vec<(Provider, PathBuf)> {
             home.join(".config").join("claude").join("projects"),
         ),
         (Provider::Codex, home.join(".codex").join("sessions")),
+        (
+            Provider::Copilot,
+            home.join(".copilot").join("session-state"),
+        ),
+        (
+            Provider::OpenCode,
+            home.join(".local")
+                .join("share")
+                .join("opencode")
+                .join("opencode.db"),
+        ),
     ]
+}
+
+/// Copilot keeps one folder per session, which can hold a whole checkout:
+/// only each folder's `events.jsonl` is looked at.
+fn copilot_files(root: &Path, out: &mut Vec<(PathBuf, u64, i64)>) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let file = if path.is_dir() {
+            path.join("events.jsonl")
+        } else if path.extension().is_some_and(|e| e == "jsonl") {
+            path
+        } else {
+            continue;
+        };
+        if let Ok(meta) = std::fs::metadata(&file)
+            && meta.is_file()
+        {
+            out.push((file, meta.len(), modified_secs(&meta)));
+        }
+    }
+}
+
+fn modified_secs(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 fn jsonl_files(root: &Path, out: &mut Vec<(PathBuf, u64, i64)>) {
@@ -521,12 +766,7 @@ fn jsonl_files(root: &Path, out: &mut Vec<(PathBuf, u64, i64)>) {
         if meta.is_dir() {
             jsonl_files(&path, out);
         } else if path.extension().is_some_and(|e| e == "jsonl") {
-            let modified = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_secs() as i64);
-            out.push((path, meta.len(), modified));
+            out.push((path, meta.len(), modified_secs(&meta)));
         }
     }
 }
@@ -538,8 +778,21 @@ impl Book {
         let mut seen = std::collections::BTreeSet::new();
         let mut read = 0;
         for (provider, root) in roots {
+            if *provider == Provider::OpenCode {
+                if self.refresh_opencode(root, now) {
+                    read += 1;
+                }
+                if root.is_file() {
+                    seen.insert(root.display().to_string());
+                }
+                continue;
+            }
             let mut files = Vec::new();
-            jsonl_files(root, &mut files);
+            if *provider == Provider::Copilot {
+                copilot_files(root, &mut files);
+            } else {
+                jsonl_files(root, &mut files);
+            }
             for (path, len, modified) in files {
                 let key = path.display().to_string();
                 seen.insert(key.clone());
@@ -566,6 +819,33 @@ impl Book {
         }
         self.files.retain(|key, _| seen.contains(key));
         read
+    }
+
+    /// Read OpenCode's database when it changed. True when it was read.
+    fn refresh_opencode(&mut self, path: &Path, now: i64) -> bool {
+        let Some((modified, size)) = opencode::stamp(path) else {
+            return false;
+        };
+        let book = self
+            .files
+            .entry(path.display().to_string())
+            .or_insert_with(|| FileBook {
+                provider: Provider::OpenCode,
+                ..FileBook::default()
+            });
+        if book.modified == modified && book.size == size {
+            return false;
+        }
+        match opencode::read(book, path, now) {
+            Ok(()) => {
+                book.modified = modified;
+                book.size = size;
+                book.buckets
+                    .retain(|b| b.hour * 3600 >= now - KEEP_DAYS * 86_400);
+                true
+            }
+            Err(_) => false,
+        }
     }
 
     pub fn summary(&self, now: i64, offset: i64, prices: &Prices) -> Summary {
@@ -645,7 +925,12 @@ fn summarize(book: &Book, now: i64, offset: i64, prices: &Prices) -> Summary {
                 limits = Some((file.last_at, &file.limits));
             }
             for b in &file.buckets {
-                let cost = prices.cost(provider, &b.model, &b.tokens).unwrap_or(0.0);
+                // What the agent recorded wins; else the list price.
+                let cost = if b.reported > 0.0 {
+                    b.reported
+                } else {
+                    prices.cost(provider, &b.model, &b.tokens).unwrap_or(0.0)
+                };
                 let age = today - day_of(b.hour * 3600);
                 if (0..7).contains(&age) {
                     s.days[6 - age as usize].add(&b.tokens, b.requests, cost);
@@ -853,6 +1138,34 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(book.refresh(&roots, now), 0);
         assert!(book.files.is_empty(), "gone files are forgotten");
+    }
+
+    #[test]
+    fn copilot_counts_replies_and_shutdown_token_growth() {
+        let mut state = CopilotState::default();
+        let start = r#"{"type":"session.start","timestamp":"2026-11-10T10:00:00Z","data":{"selectedModel":"claude-sonnet-4.5","context":{"cwd":"E:\\Projects\\zeta"}}}"#;
+        assert!(copilot_line(&mut state, start).is_empty());
+        assert_eq!(state.project, "zeta");
+        let reply = r#"{"type":"assistant.message","timestamp":"2026-11-10T10:01:00Z","data":{"apiCallId":"c1","content":"secret"}}"#;
+        let usage = copilot_line(&mut state, reply);
+        assert_eq!((usage.len(), usage[0].requests), (1, 1));
+        assert_eq!(usage[0].model, "claude-sonnet-4.5");
+        assert!(copilot_line(&mut state, reply).is_empty(), "same call once");
+        let shutdown = |input: u64| {
+            format!(
+                r#"{{"type":"session.shutdown","timestamp":"2026-11-10T10:05:00Z","data":{{"modelMetrics":{{"claude-sonnet-4.5":{{"usage":{{"inputTokens":{input},"outputTokens":50}}}}}}}}}}"#
+            )
+        };
+        let first = copilot_line(&mut state, &shutdown(100));
+        assert_eq!(first[0].tokens.input, 100);
+        assert_eq!(first[0].requests, 0);
+        let second = copilot_line(&mut state, &shutdown(160));
+        assert_eq!((second[0].tokens.input, second[0].tokens.output), (60, 0));
+        let prices = Prices::bundled();
+        assert!(
+            prices.find(Provider::Copilot, "claude-opus-5.5").is_some(),
+            "Copilot dots map to Claude ids"
+        );
     }
 
     #[test]

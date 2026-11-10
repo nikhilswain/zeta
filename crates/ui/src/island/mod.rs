@@ -745,6 +745,7 @@ impl IslandUi {
                 limit: c.limit.into(),
                 limit_fill: c.limit_fill,
                 live: c.live,
+                compact: c.compact,
             })
             .collect();
         self.window

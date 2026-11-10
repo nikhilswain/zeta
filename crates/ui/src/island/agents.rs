@@ -16,6 +16,8 @@ pub struct AgentCardView {
     /// 0..=1, or negative for none.
     pub limit_fill: f32,
     pub live: bool,
+    /// Three or more cards share the row: shorter words, smaller numbers.
+    pub compact: bool,
 }
 
 pub fn tokens(n: u64) -> String {
@@ -82,7 +84,7 @@ pub fn until(seconds: i64) -> String {
     }
 }
 
-fn card(p: &ProviderSummary, live: bool, now: i64) -> AgentCardView {
+fn card(p: &ProviderSummary, live: bool, now: i64, compact: bool) -> AgentCardView {
     let costs: Vec<f64> = p.days.iter().map(|d| d.cost).collect();
     let scale: Vec<f64> = if costs.iter().any(|c| *c > 0.0) {
         costs
@@ -100,28 +102,60 @@ fn card(p: &ProviderSummary, live: bool, now: i64) -> AgentCardView {
         .max_by(|a, b| a.used_percent.total_cmp(&b.used_percent))
     {
         (
-            format!(
-                "{} limit {:.0}% used · resets in {}",
-                l.label,
-                l.used_percent,
-                until(l.resets_at - now)
-            ),
+            if compact {
+                format!("{:.0}% · {}", l.used_percent, until(l.resets_at - now))
+            } else {
+                format!(
+                    "{} limit {:.0}% used · resets in {}",
+                    l.label,
+                    l.used_percent,
+                    until(l.resets_at - now)
+                )
+            },
             (l.used_percent / 100.0).clamp(0.0, 1.0) as f32,
         )
     } else if let Some(b) = &p.block {
         (
-            format!(
-                "5-hour window · {} so far · {} left",
-                dollars(b.totals.cost),
-                until(b.end - now)
-            ),
+            if compact {
+                format!("Window · {} left", until(b.end - now))
+            } else {
+                format!(
+                    "5-hour window · {} so far · {} left",
+                    dollars(b.totals.cost),
+                    until(b.end - now)
+                )
+            },
             ((now - b.start) as f32 / (b.end - b.start) as f32).clamp(0.0, 1.0),
         )
-    } else {
+    } else if p.provider == Provider::Claude {
         ("No window open".to_string(), -1.0)
+    } else {
+        let week = p
+            .days
+            .iter()
+            .fold((0u64, 0.0), |(t, c), d| (t + d.tokens, c + d.cost));
+        (
+            if compact {
+                format!("Week · {}", dollars(week.1))
+            } else {
+                format!(
+                    "This week · {} · {} tokens",
+                    dollars(week.1),
+                    tokens(week.0)
+                )
+            },
+            -1.0,
+        )
     };
     let detail = if p.today.requests == 0 {
-        "Nothing yet today".to_string()
+        if compact {
+            "Quiet today"
+        } else {
+            "Nothing yet today"
+        }
+        .to_string()
+    } else if compact {
+        format!("{} tokens", tokens(p.today.tokens))
     } else {
         format!(
             "{} tokens · {} requests",
@@ -130,7 +164,12 @@ fn card(p: &ProviderSummary, live: bool, now: i64) -> AgentCardView {
         )
     };
     AgentCardView {
-        name: p.provider.name().to_string(),
+        name: if compact {
+            p.provider.short_name()
+        } else {
+            p.provider.name()
+        }
+        .to_string(),
         model: model_name(&p.top_model),
         cost: dollars(p.today.cost),
         detail,
@@ -138,11 +177,13 @@ fn card(p: &ProviderSummary, live: bool, now: i64) -> AgentCardView {
         limit,
         limit_fill,
         live,
+        compact,
     }
 }
 
 /// One card for each agent whose logs were found.
 pub fn cards(summary: &Summary, now: i64) -> Vec<AgentCardView> {
+    let compact = summary.providers.iter().filter(|p| p.found).count() >= 3;
     summary
         .providers
         .iter()
@@ -152,6 +193,7 @@ pub fn cards(summary: &Summary, now: i64) -> Vec<AgentCardView> {
                 p,
                 summary.live.iter().any(|l| l.provider == p.provider),
                 now,
+                compact,
             )
         })
         .collect()

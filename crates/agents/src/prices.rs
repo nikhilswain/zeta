@@ -56,17 +56,28 @@ impl Prices {
     }
 
     /// The price for `model`: an exact id, else the longest id it starts
-    /// with (dated variants like `claude-opus-5-5-20261001`).
+    /// with (dated variants like `claude-opus-5-5-20261001`). Copilot and
+    /// OpenCode run either family's models, named their own way
+    /// (`claude-opus-5.5`, `anthropic/claude-opus-5-5`).
     pub fn find(&self, provider: Provider, model: &str) -> Option<&Price> {
-        let list = match provider {
-            Provider::Claude => &self.claude,
-            Provider::Codex => &self.codex,
-        };
         let model = model.trim().to_ascii_lowercase();
-        list.iter().find(|p| p.id == model).or_else(|| {
-            list.iter()
-                .filter(|p| model.starts_with(&p.id))
-                .max_by_key(|p| p.id.len())
+        let model = model.rsplit('/').next().unwrap_or(&model).to_string();
+        let lists: &[&Vec<Price>] = match provider {
+            Provider::Claude => &[&self.claude],
+            Provider::Codex => &[&self.codex],
+            Provider::Copilot | Provider::OpenCode => &[&self.claude, &self.codex],
+        };
+        let model = if model.starts_with("claude") && provider != Provider::Claude {
+            model.replace('.', "-")
+        } else {
+            model
+        };
+        lists.iter().find_map(|list| {
+            list.iter().find(|p| p.id == model).or_else(|| {
+                list.iter()
+                    .filter(|p| model.starts_with(&p.id))
+                    .max_by_key(|p| p.id.len())
+            })
         })
     }
 

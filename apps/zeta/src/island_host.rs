@@ -3967,8 +3967,24 @@ fn smoke_agents() -> zeta_agents::Summary {
         day(3.2),
     ];
     codex.today = codex.days[6];
+    let mut copilot = ProviderSummary {
+        provider: Provider::Copilot,
+        found: true,
+        top_model: "claude-sonnet-4.5".into(),
+        ..ProviderSummary::default()
+    };
+    copilot.days = [2.0, 0.0, 1.0, 0.0, 3.0, 0.5, 1.2].map(day);
+    copilot.today = copilot.days[6];
+    let mut opencode = ProviderSummary {
+        provider: Provider::OpenCode,
+        found: true,
+        top_model: "deepseek-v4.1-flash".into(),
+        ..ProviderSummary::default()
+    };
+    opencode.days = [0.4, 1.1, 0.0, 0.9, 0.2, 1.5, 0.31].map(day);
+    opencode.today = opencode.days[6];
     Summary {
-        providers: vec![claude, codex],
+        providers: vec![claude, codex, copilot, opencode],
         live: vec![Live {
             provider: Provider::Claude,
             project: "zeta".into(),

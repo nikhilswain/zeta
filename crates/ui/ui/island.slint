@@ -514,6 +514,7 @@ export struct AgentCardData {
     /// 0..1, or below 0 for none.
     limit-fill: float,
     live: bool,
+    compact: bool,
 }
 
 component AgentCard inherits Rectangle {
@@ -542,7 +543,7 @@ component AgentCard inherits Rectangle {
         x: 12px;
         y: 30px;
         width: parent.width - 24px;
-        text: root.card.model == "" ? "Today" : "Today · " + root.card.model;
+        text: root.card.model == "" ? "Today" : root.card.compact ? root.card.model : "Today · " + root.card.model;
         font-size: 11px;
         color: #ffffff80;
         overflow: elide;
@@ -551,7 +552,7 @@ component AgentCard inherits Rectangle {
         x: 12px;
         y: 46px;
         text: root.card.cost;
-        font-size: 24px;
+        font-size: root.card.compact ? 20px : 24px;
         font-weight: 700;
         color: white;
     }
@@ -566,8 +567,9 @@ component AgentCard inherits Rectangle {
     }
     // The week, a bar a day, today brightest.
     for bar[i] in root.card.bars: Rectangle {
-        property <length> slot: (root.width * 0.4 - 12px) / 7;
-        x: root.width * 0.6 + i * self.slot;
+        property <float> share: root.card.compact ? 0.34 : 0.4;
+        property <length> slot: (root.width * self.share - 12px) / 7;
+        x: root.width * (1 - self.share) + i * self.slot;
         width: self.slot - 3px;
         height: max(2px, 30px * bar);
         y: 74px - self.height;
@@ -2137,7 +2139,7 @@ export component Island inherits Window {
             y: 44px;
             width: parent.width;
             height: parent.height - 44px - 14px;
-            text: root.agents-state == 0 ? "Reading your coding agents' logs\u{2026}" : "No Claude Code or Codex logs on this PC yet";
+            text: root.agents-state == 0 ? "Reading your coding agents' logs\u{2026}" : "No coding agent logs on this PC yet";
             font-size: 13px;
             color: #ffffff99;
             horizontal-alignment: center;
