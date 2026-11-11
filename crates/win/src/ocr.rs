@@ -8,7 +8,7 @@ use windows::Globalization::Language;
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::DataWriter;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::CoIncrementMTAUsage;
 
 use crate::{Error, Result};
 
@@ -33,23 +33,16 @@ pub fn qr_code(bgra: &[u8], width: usize, height: usize) -> Option<String> {
         .find_map(|grid| grid.decode().ok().map(|(_, text)| text))
 }
 
-/// The multithreaded COM apartment, for this thread while it lives.
-struct Mta(bool);
-
-impl Mta {
-    fn init() -> Mta {
-        // SAFETY: paired with CoUninitialize in Drop when it succeeded.
-        Mta(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
-    }
-}
-
-impl Drop for Mta {
-    fn drop(&mut self) {
-        if self.0 {
-            // SAFETY: balances the successful CoInitializeEx above.
-            unsafe { CoUninitialize() };
-        }
-    }
+/// Keep the process's multithreaded COM apartment alive from the first use
+/// on. The engine's factory is cached for the process, and starting and
+/// ending the apartment around each call freed it under the cache: listing
+/// the languages and then reading text crashed.
+fn keep_mta() {
+    static MTA: std::sync::Once = std::sync::Once::new();
+    MTA.call_once(|| {
+        // SAFETY: deliberately never decremented; it lasts for the process.
+        let _ = unsafe { CoIncrementMTAUsage() };
+    });
 }
 
 /// How much to scale an image `width` x `height` before recognition: small
@@ -86,7 +79,7 @@ fn scaled(bgra: &[u8], width: u32, height: u32, scale: f32) -> Option<(Cow<'_, [
 /// The recognized lines in `bgra` (top-down rows), joined with newlines.
 /// Blocks while Windows reads; call it off the UI thread.
 pub fn text(bgra: &[u8], width: u32, height: u32) -> Result<String> {
-    let _mta = Mta::init();
+    keep_mta();
     let engine = OcrEngine::TryCreateFromUserProfileLanguages()
         .map_err(|_| Error::Unavailable("text recognition: Windows has no recognition language"))?;
     let max = OcrEngine::MaxImageDimension()?;
@@ -111,7 +104,7 @@ pub fn text(bgra: &[u8], width: u32, height: u32) -> Result<String> {
 
 /// The languages Windows can recognize, by display name ("English (United States)").
 pub fn languages() -> Vec<String> {
-    let _mta = Mta::init();
+    keep_mta();
     let Ok(list) = OcrEngine::AvailableRecognizerLanguages() else {
         return Vec::new();
     };
