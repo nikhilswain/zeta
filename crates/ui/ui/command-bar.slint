@@ -1,0 +1,202 @@
+// The command bar: one box for apps, pins, Zeta's tools and pages, sums,
+// unit conversions, emoji and a web search.
+
+import { Palette } from "std-widgets.slint";
+import { Icon, Tone, Motion } from "controls.slint";
+
+export struct BarItemData {
+    title: string,
+    detail: string,
+    glyph: string,
+    icon: image,
+    has-icon: bool,
+    // The glyph is an emoji, drawn larger in the emoji font.
+    emoji: bool,
+    // What Enter does: "Open", "Copy", "Paste", "Search".
+    action: string,
+}
+
+export component CommandBar inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    title: "Zeta command bar";
+    width: 640px;
+    height: 456px;
+    in property <bool> backdrop: true;
+    in property <bool> dark: true;
+    in property <[BarItemData]> items;
+    in-out property <int> selected;
+    in-out property <string> query;
+    callback searched(string);
+    // The row, and whether Ctrl was held (copy instead of paste).
+    callback activate(int, bool);
+    callback dismiss();
+
+    property <length> row-h: 48px;
+
+    init => {
+        Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
+        search.focus();
+    }
+    changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    // Solid: the blur of a frameless window often comes out fully see-through.
+    background: Palette.background;
+
+    function step(by: int) {
+        if root.items.length > 0 {
+            root.selected = clamp(root.selected + by, 0, root.items.length - 1);
+            if root.selected * root.row-h < -list.content-y {
+                list.content-y = -root.selected * root.row-h;
+            }
+            if (root.selected + 1) * root.row-h > -list.content-y + list.height {
+                list.content-y = list.height - (root.selected + 1) * root.row-h;
+            }
+        }
+    }
+
+    keys := FocusScope {
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.dismiss(); return accept; }
+            if event.text == Key.Return { root.activate(root.selected, event.modifiers.control); return accept; }
+            if event.text == Key.DownArrow { root.step(1); return accept; }
+            if event.text == Key.UpArrow { root.step(-1); return accept; }
+            if event.text == Key.PageDown { root.step(8); return accept; }
+            if event.text == Key.PageUp { root.step(-8); return accept; }
+            if event.text == Key.Tab { root.step(event.modifiers.shift ? -1 : 1); return accept; }
+            reject
+        }
+
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+
+            Rectangle {
+                height: 48px;
+                border-radius: 8px;
+                background: Tone.card;
+                border-width: 1px;
+                border-color: search.has-focus ? Palette.accent-background : Tone.card-border;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 10px;
+                    Icon {
+                        width: 18px;
+                        text: "\u{E721}";
+                        color: Tone.secondary-text;
+                    }
+                    search := TextInput {
+                        text <=> root.query;
+                        font-size: 16px;
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                        single-line: true;
+                        accessible-label: "Command bar";
+                        edited => {
+                            root.searched(self.text);
+                            list.content-y = 0;
+                        }
+                        Text {
+                            x: 0;
+                            width: parent.width;
+                            visible: search.text == "";
+                            text: "Search apps and Zeta, or type a sum, 10 km to mi, :emoji";
+                            font-size: 16px;
+                            color: Tone.secondary-text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+
+            list := Flickable {
+                vertical-stretch: 1;
+                content-height: root.items.length * root.row-h;
+                for item[i] in root.items: Rectangle {
+                    y: i * root.row-h;
+                    height: root.row-h - 2px;
+                    border-radius: 6px;
+                    background: i == root.selected ? Tone.subtle-selected : touch.has-hover ? Tone.subtle-hover : transparent;
+                    animate background { duration: Motion.fast; }
+                    accessible-role: button;
+                    accessible-label: item.title;
+                    accessible-action-default => { root.activate(i, false); }
+                    touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.selected = i;
+                            root.activate(i, false);
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        Rectangle {
+                            width: 28px;
+                            if item.has-icon: Image {
+                                width: 24px;
+                                height: 24px;
+                                source: item.icon;
+                            }
+                            if !item.has-icon && !item.emoji: Icon {
+                                text: item.glyph;
+                                font-size: 18px;
+                            }
+                            if item.emoji: Text {
+                                text: item.glyph;
+                                font-family: "Segoe UI Emoji";
+                                font-size: 22px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 1px;
+                            Text {
+                                text: item.title;
+                                font-size: 14px;
+                                color: Palette.foreground;
+                                overflow: elide;
+                            }
+                            if item.detail != "": Text {
+                                text: item.detail;
+                                font-size: 11px;
+                                color: Tone.secondary-text;
+                                overflow: elide;
+                            }
+                        }
+                        Text {
+                            text: item.action;
+                            visible: i == root.selected;
+                            font-size: 11px;
+                            color: Tone.secondary-text;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                if root.items.length == 0: Text {
+                    width: parent.width;
+                    y: 40px;
+                    text: root.query == "" ? "Pin apps in the Quick launcher to see them here." : "Nothing matches \"" + root.query + "\".";
+                    color: Tone.secondary-text;
+                    horizontal-alignment: center;
+                }
+            }
+
+            Text {
+                height: 18px;
+                text: root.query == ""
+                    ? "Type an app, a sum like 12 * 7, 10 km to mi, or :fire for emoji  ·  Esc closes"
+                    : "Enter does it  ·  Ctrl+Enter copies an emoji instead  ·  Arrows move  ·  Esc closes";
+                font-size: 11px;
+                color: Tone.secondary-text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}

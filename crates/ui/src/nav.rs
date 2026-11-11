@@ -60,10 +60,11 @@ pub enum PageId {
     ColorPicker,
     Snippets,
     Launcher,
+    CommandBar,
 }
 
 impl PageId {
-    pub const ALL: [PageId; 14] = [
+    pub const ALL: [PageId; 15] = [
         PageId::KeepAwake,
         PageId::WindowLayout,
         PageId::Clipboard,
@@ -78,6 +79,7 @@ impl PageId {
         PageId::ColorPicker,
         PageId::Snippets,
         PageId::Launcher,
+        PageId::CommandBar,
     ];
 
     pub fn key(self) -> &'static str {
@@ -96,6 +98,7 @@ impl PageId {
             PageId::ColorPicker => "color-picker",
             PageId::Snippets => "snippets",
             PageId::Launcher => "launcher",
+            PageId::CommandBar => "command-bar",
         }
     }
 
@@ -115,6 +118,7 @@ impl PageId {
             PageId::ColorPicker => "Color picker",
             PageId::Snippets => "Text snippets",
             PageId::Launcher => "Quick launcher",
+            PageId::CommandBar => "Command bar",
         }
     }
 
@@ -135,6 +139,7 @@ impl PageId {
             PageId::ColorPicker => Feature::ColorPicker,
             PageId::Snippets => Feature::TextSnippets,
             PageId::Launcher => Feature::QuickLauncher,
+            PageId::CommandBar => Feature::CommandBar,
         }
     }
 }
@@ -154,6 +159,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         Feature::ColorPicker => Some(PageId::ColorPicker),
         Feature::TextSnippets => Some(PageId::Snippets),
         Feature::QuickLauncher => Some(PageId::Launcher),
+        Feature::CommandBar => Some(PageId::CommandBar),
         Feature::ScrollInverter
         | Feature::MouseNavigation
         | Feature::ScrollHorizontal

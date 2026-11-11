@@ -935,6 +935,30 @@ impl UiHost {
             }
         });
 
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_command_bar_key(move |key| {
+            let Some(ui) = weak.upgrade() else { return };
+            let key = key.trim().to_string();
+            if zeta_win::hotkeys::parse_chord(&key).is_none() {
+                let shown = runtime.borrow().settings().command_bar.key.clone();
+                ui.set_command_bar_key(&shown, "Use modifiers and one key, like Alt+Space.");
+                return;
+            }
+            runtime
+                .borrow_mut()
+                .update(|s| s.command_bar.key = key.clone());
+            let taken = runtime
+                .borrow()
+                .unavailable_hotkeys()
+                .contains(&crate::COMMAND_BAR_HOTKEY);
+            let error = if taken {
+                "Another app already uses that shortcut."
+            } else {
+                ""
+            };
+            ui.set_command_bar_key(&key, error);
+        });
+
         let weak = Rc::downgrade(&ui);
         ui.on_apps(move |action| {
             let Some(ui) = weak.upgrade() else { return };
@@ -1262,6 +1286,17 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     {
         let send = ui.apps_sink();
         std::thread::spawn(move || crate::uninstaller::list(send));
+    }
+    if ui.showing(PageId::CommandBar) {
+        let taken = runtime
+            .unavailable_hotkeys()
+            .contains(&crate::COMMAND_BAR_HOTKEY);
+        let error = if taken {
+            "That shortcut is taken or not understood; set another."
+        } else {
+            ""
+        };
+        ui.set_command_bar_key(&runtime.settings().command_bar.key, error);
     }
     if ui.showing(PageId::Cleaner) {
         let (roots, defaults) = crate::cleaner::roots(runtime.settings());
@@ -1649,6 +1684,7 @@ impl StatusSource for Runtime {
             PageId::Processes => "Search running processes and end them".into(),
             PageId::Cleaner => "Find and delete what your tools can make again".into(),
             PageId::Uninstaller => "Everything installed, and a way to remove each".into(),
+            PageId::CommandBar => "One box for apps, sums, conversions and emoji".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),

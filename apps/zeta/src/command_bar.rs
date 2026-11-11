@@ -1,0 +1,597 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The command bar: one box for the apps in Start, pins, Zeta's tools and
+//! pages, sums, unit conversions, emoji and a web search.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::Path;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use zeta_core::Feature;
+use zeta_settings::Settings;
+use zeta_ui::slint::{self, ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, VecModel};
+use zeta_ui::{BarItemData, CommandBar};
+use zeta_win::start_apps::StartApp;
+
+use crate::launcher::{self, Target, Tool};
+
+const MAX_ROWS: usize = 40;
+const MAX_EMOJI: usize = 60;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Act {
+    /// A pin or one of Zeta's tools.
+    Launch(Target),
+    /// An app from Start, by its shell id.
+    App(String),
+    Copy(String),
+    /// Paste into the window the bar was opened over; Ctrl+Enter copies.
+    Paste(String),
+    Web(String),
+}
+
+#[derive(Clone)]
+enum Look {
+    Glyph,
+    Image(Image),
+    App(String),
+}
+
+#[derive(Clone)]
+struct Choice {
+    title: String,
+    detail: String,
+    glyph: &'static str,
+    emoji: bool,
+    look: Look,
+    act: Act,
+}
+
+/// What a result row shows; the bar fills in icons and labels.
+fn choice(
+    title: impl Into<String>,
+    detail: impl Into<String>,
+    glyph: &'static str,
+    act: Act,
+) -> Choice {
+    Choice {
+        title: title.into(),
+        detail: detail.into(),
+        glyph,
+        emoji: false,
+        look: Look::Glyph,
+        act,
+    }
+}
+
+/// Pins and tools first (shown before anything is typed), then pages.
+struct Base {
+    pinned: Vec<Choice>,
+    pages: Vec<Choice>,
+}
+
+fn base(settings: &Settings) -> Base {
+    let entries = launcher::entries(settings);
+    let pinned: Vec<Choice> = entries
+        .iter()
+        .map(|entry| {
+            let detail = if entry.detail.is_empty() {
+                "Pinned"
+            } else {
+                entry.detail.as_str()
+            };
+            let mut c = choice(
+                &entry.name,
+                detail,
+                launcher::glyph(entry),
+                Act::Launch(entry.target.clone()),
+            );
+            if let Some(icon) = launcher::icon_of(entry) {
+                c.look = Look::Image(icon);
+            }
+            c
+        })
+        .collect();
+    let mut pages: Vec<Choice> = Vec::new();
+    for feature in Feature::ALL {
+        let Some(page) = zeta_ui::nav::page_id(feature).filter(|_| settings.is_installed(feature))
+        else {
+            continue;
+        };
+        let target = Target::Tool(Tool::Settings(page.key()));
+        let known = pinned
+            .iter()
+            .chain(&pages)
+            .any(|c| c.act == Act::Launch(target.clone()));
+        if !known {
+            pages.push(choice(
+                page.title(),
+                "Zeta settings",
+                "\u{E713}",
+                Act::Launch(target),
+            ));
+        }
+    }
+    for (title, key) in [("Features", "features"), ("General settings", "general")] {
+        pages.push(choice(
+            title,
+            "Zeta settings",
+            "\u{E713}",
+            Act::Launch(Target::Tool(Tool::Settings(key))),
+        ));
+    }
+    Base { pinned, pages }
+}
+
+fn title_case(name: &str) -> String {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+fn results(query: &str, base: &Base, apps: &[StartApp]) -> Vec<Choice> {
+    let query = query.trim();
+    if let Some(rest) = query.strip_prefix(':') {
+        return zeta_command::emoji::search(rest, MAX_EMOJI)
+            .into_iter()
+            .map(|found| Choice {
+                emoji: true,
+                ..choice(
+                    title_case(found.name),
+                    "",
+                    found.emoji,
+                    Act::Paste(found.emoji.into()),
+                )
+            })
+            .collect();
+    }
+    let mut out = Vec::new();
+    if let Some(answer) = zeta_command::answer(query) {
+        out.push(choice(
+            answer.shown,
+            answer.kind,
+            "\u{E8EF}",
+            Act::Copy(answer.value),
+        ));
+    }
+    if query.is_empty() {
+        out.extend(base.pinned.iter().cloned());
+        return out;
+    }
+    // Pins, then apps, then Zeta's own tools and pages: among equally good
+    // matches, what the person installed or pinned comes first.
+    let (pins, tools): (Vec<&Choice>, Vec<&Choice>) = base
+        .pinned
+        .iter()
+        .partition(|c| matches!(c.act, Act::Launch(Target::Open(_))));
+    let mut pool: Vec<Choice> = pins.into_iter().cloned().collect();
+    pool.extend(apps.iter().map(|app| Choice {
+        look: Look::App(app.id.clone()),
+        ..choice(&app.name, "App", "\u{E737}", Act::App(app.id.clone()))
+    }));
+    pool.extend(tools.into_iter().chain(&base.pages).cloned());
+    // Two letters match too much spread out; ask for them together.
+    let lower = query.to_lowercase();
+    let short = lower.chars().count() < 3;
+    let names: Vec<&str> = pool.iter().map(|c| c.title.as_str()).collect();
+    for i in zeta_ui::launcher::rank(query, &names)
+        .into_iter()
+        .filter(|&i| !short || names[i].to_lowercase().contains(&lower))
+        .take(MAX_ROWS)
+    {
+        out.push(pool[i].clone());
+    }
+    out.push(choice(
+        format!("Search the web for \u{201c}{query}\u{201d}"),
+        "Google",
+        "\u{E774}",
+        Act::Web(zeta_command::web_search(query)),
+    ));
+    out
+}
+
+fn action_label(act: &Act) -> &'static str {
+    match act {
+        Act::Launch(_) | Act::App(_) => "Open",
+        Act::Copy(_) => "Copy",
+        Act::Paste(_) => "Paste",
+        Act::Web(_) => "Search",
+    }
+}
+
+thread_local! {
+    /// The apps in Start, from the last time the bar opened.
+    static APPS: RefCell<Vec<StartApp>> = const { RefCell::new(Vec::new()) };
+    static ICONS: RefCell<HashMap<String, Image>> = RefCell::new(HashMap::new());
+    static BAR: RefCell<Option<Bar>> = const { RefCell::new(None) };
+}
+
+struct Bar {
+    window: CommandBar,
+    model: Rc<VecModel<BarItemData>>,
+    base: Base,
+    shown: Vec<Choice>,
+    came_from: Option<zeta_win::HWND>,
+    act: Rc<dyn Fn(Act)>,
+    _watch: Option<slint::Timer>,
+}
+
+fn row(c: &Choice) -> BarItemData {
+    let icon = match &c.look {
+        Look::Glyph => None,
+        Look::Image(image) => Some(image.clone()),
+        Look::App(id) => ICONS.with(|icons| icons.borrow().get(id).cloned()),
+    };
+    BarItemData {
+        title: c.title.as_str().into(),
+        detail: c.detail.as_str().into(),
+        glyph: c.glyph.into(),
+        has_icon: icon.is_some(),
+        icon: icon.unwrap_or_default(),
+        emoji: c.emoji,
+        action: action_label(&c.act).into(),
+    }
+}
+
+/// Search again for what is typed; `keep` holds the selection (new icons or
+/// a fresh app list), otherwise the best match is selected.
+fn refresh(keep: bool) {
+    BAR.with(|bar| {
+        let mut bar = bar.borrow_mut();
+        let Some(bar) = bar.as_mut() else { return };
+        let query = bar.window.get_query();
+        bar.shown = APPS.with(|apps| results(&query, &bar.base, &apps.borrow()));
+        bar.model
+            .set_vec(bar.shown.iter().map(row).collect::<Vec<_>>());
+        let last = bar.shown.len().saturating_sub(1) as i32;
+        let selected = if keep {
+            bar.window.get_selected().min(last)
+        } else {
+            0
+        };
+        bar.window.set_selected(selected);
+    });
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Then {
+    /// Something else opens and takes the keyboard.
+    Nothing,
+    /// Hand the keyboard back to the window the bar opened over.
+    GoBack,
+    /// Hand it back and press Ctrl+V there.
+    Paste,
+}
+
+fn close(then: Then) {
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        let Some(bar) = BAR.with(|b| b.borrow_mut().take()) else {
+            return;
+        };
+        let _ = bar.window.hide();
+        let Some(hwnd) = bar.came_from.filter(|_| then != Then::Nothing) else {
+            return;
+        };
+        zeta_win::fluent::bring_forward(hwnd);
+        if then == Then::Paste {
+            let work = || {
+                std::thread::sleep(Duration::from_millis(120));
+                if !zeta_win::paste::paste_now() {
+                    elog!("command bar: keys still held, not pasted");
+                }
+            };
+            if let Err(err) = std::thread::Builder::new()
+                .name("zeta-bar-paste".into())
+                .spawn(work)
+            {
+                elog!("command bar: cannot paste: {err}");
+            }
+        }
+    });
+}
+
+fn activate(index: i32, ctrl: bool) {
+    let picked = BAR.with(|bar| {
+        let bar = bar.borrow();
+        let bar = bar.as_ref()?;
+        let c = usize::try_from(index).ok().and_then(|i| bar.shown.get(i))?;
+        Some((c.act.clone(), bar.act.clone()))
+    });
+    let Some((act, run)) = picked else { return };
+    let act = match act {
+        Act::Paste(text) if ctrl => Act::Copy(text),
+        other => other,
+    };
+    close(match act {
+        Act::Copy(_) => Then::GoBack,
+        Act::Paste(_) => Then::Paste,
+        _ => Then::Nothing,
+    });
+    run(act);
+}
+
+/// What the real bar does with a pick.
+fn perform(act: Act, launch: &Rc<dyn Fn(Target)>) {
+    let done = match &act {
+        Act::Launch(target) => {
+            launch(target.clone());
+            Ok(())
+        }
+        Act::App(id) => zeta_win::start_apps::launch(id),
+        Act::Copy(text) | Act::Paste(text) => zeta_win::clipboard::write_text(text),
+        Act::Web(url) => zeta_win::fluent::open_link(url),
+    };
+    if let Err(err) = done {
+        elog!("command bar: {act:?}: {err}");
+    }
+}
+
+fn build(base: Base, dark: bool, act: Rc<dyn Fn(Act)>) -> Result<(), slint::PlatformError> {
+    let window = CommandBar::new()?;
+    window.set_dark(dark);
+    let model = Rc::new(VecModel::<BarItemData>::default());
+    window.set_items(model.clone().into());
+    window.on_searched(|_| refresh(false));
+    window.on_activate(activate);
+    window.on_dismiss(|| close(Then::GoBack));
+    BAR.with(|b| {
+        *b.borrow_mut() = Some(Bar {
+            window,
+            model,
+            base,
+            shown: Vec::new(),
+            came_from: None,
+            act,
+            _watch: None,
+        })
+    });
+    refresh(false);
+    Ok(())
+}
+
+/// Read Start's apps, then the icons not seen yet, off the UI thread.
+fn load_apps() {
+    let known: Vec<String> = ICONS.with(|icons| icons.borrow().keys().cloned().collect());
+    let work = move || {
+        let apps = match zeta_win::start_apps::list() {
+            Ok(apps) => apps,
+            Err(err) => {
+                elog!("command bar: cannot list apps: {err}");
+                return;
+            }
+        };
+        let ids: Vec<String> = apps
+            .iter()
+            .map(|a| a.id.clone())
+            .filter(|id| !known.contains(id))
+            .collect();
+        let _ = slint::invoke_from_event_loop(move || {
+            APPS.with(|a| *a.borrow_mut() = apps);
+            refresh(true);
+        });
+        let mut batch = Vec::new();
+        let mut last = Instant::now();
+        let count = ids.len();
+        for (i, id) in ids.into_iter().enumerate() {
+            if let Some(icon) = zeta_win::start_apps::icon(&id, 32) {
+                batch.push((id, icon));
+            }
+            if last.elapsed() >= Duration::from_millis(150) || i + 1 == count {
+                last = Instant::now();
+                let ready = std::mem::take(&mut batch);
+                let _ = slint::invoke_from_event_loop(move || {
+                    ICONS.with(|icons| {
+                        let mut icons = icons.borrow_mut();
+                        for (id, icon) in ready {
+                            let pixels = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+                                &icon.rgba,
+                                icon.width,
+                                icon.height,
+                            );
+                            icons.insert(id, Image::from_rgba8(pixels));
+                        }
+                    });
+                    refresh(true);
+                });
+            }
+        }
+    };
+    if let Err(err) = std::thread::Builder::new()
+        .name("zeta-bar-apps".into())
+        .spawn(work)
+    {
+        elog!("command bar: cannot read apps: {err}");
+    }
+}
+
+/// Show the bar, or close it when it is already open.
+pub fn toggle(settings: &Settings, dark: bool, launch: Rc<dyn Fn(Target)>) {
+    if BAR.with(|b| b.borrow().is_some()) {
+        close(Then::GoBack);
+        return;
+    }
+    let came_from = zeta_win::fluent::foreground_window();
+    let act: Rc<dyn Fn(Act)> = Rc::new(move |act| perform(act, &launch));
+    if let Err(err) = build(base(settings), dark, act) {
+        elog!("command bar: {err}");
+        return;
+    }
+    load_apps();
+    BAR.with(|bar| {
+        let mut bar = bar.borrow_mut();
+        let Some(bar) = bar.as_mut() else { return };
+        bar.came_from = came_from;
+        let window = &bar.window;
+        let (cx, cy) = zeta_win::island::cursor();
+        if let Some(monitor) = zeta_win::island::monitor_at(cx, cy) {
+            let work = monitor.work;
+            let scale = window.window().scale_factor();
+            let (w, h) = ((640.0 * scale) as i32, (456.0 * scale) as i32);
+            let x = work.left + (work.right - work.left - w) / 2;
+            let y = work.top + (work.bottom - work.top - h) / 4;
+            window
+                .window()
+                .set_position(slint::PhysicalPosition::new(x, y));
+        }
+        if let Err(err) = window.show() {
+            elog!("command bar: cannot show: {err}");
+            return;
+        }
+        let hwnd = launcher::hwnd_of(window.window());
+        if let Some(hwnd) = hwnd {
+            zeta_win::fluent::make_popup(hwnd);
+            let backdrop = zeta_win::fluent::backdrop_for(
+                zeta_win::fluent::Material::Flyout,
+                zeta_win::windows_build_number(),
+                zeta_win::fluent::transparency_enabled(),
+                zeta_win::fluent::high_contrast(),
+            );
+            let applied = zeta_win::fluent::apply_backdrop(hwnd, backdrop, dark).is_ok();
+            window.set_backdrop(applied && backdrop != zeta_win::fluent::Backdrop::Opaque);
+            zeta_win::fluent::bring_forward(hwnd);
+        }
+        // Close once another window takes the keyboard.
+        let watch = slint::Timer::default();
+        let seen = Cell::new(false);
+        watch.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(150),
+            move || {
+                let Some(hwnd) = hwnd else { return };
+                if zeta_win::fluent::foreground_window() == Some(hwnd) {
+                    seen.set(true);
+                } else if seen.get() {
+                    close(Then::Nothing);
+                }
+            },
+        );
+        bar._watch = Some(watch);
+    });
+}
+
+/// `zeta --command-bar-smoke`: the bar with sample apps, off-screen and
+/// without focus; saves PNGs of a sum, emoji and an app search, and checks
+/// typing, arrows and Enter. Opens and copies nothing.
+pub fn smoke(data_root: &Path) -> i32 {
+    use slint::platform::{Key, WindowEvent};
+    let selected = slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .with_winit_window_attributes_hook(|attributes| attributes.with_active(false))
+        .select();
+    if let Err(err) = selected {
+        elog!("command-bar-smoke: no winit backend: {err}");
+        return 1;
+    }
+    let app = |name: &str| StartApp {
+        name: name.into(),
+        id: format!("Sample.{name}"),
+    };
+    APPS.with(|a| {
+        *a.borrow_mut() = ["Terminal", "Visual Studio Code", "Task Manager", "Telegram"]
+            .map(app)
+            .to_vec()
+    });
+    let mut settings = Settings::default();
+    settings.launcher.pins = vec![zeta_settings::Pin {
+        name: "Data folder".into(),
+        target: data_root.display().to_string(),
+    }];
+    let log = Rc::new(RefCell::new(Vec::<String>::new()));
+    let l = log.clone();
+    let act: Rc<dyn Fn(Act)> = Rc::new(move |act| l.borrow_mut().push(format!("{act:?}")));
+    if let Err(err) = build(base(&settings), false, act) {
+        elog!("command-bar-smoke: {err}");
+        return 1;
+    }
+    let Some(window) = BAR.with(|b| b.borrow().as_ref().map(|bar| bar.window.clone_strong()))
+    else {
+        return 1;
+    };
+    window.set_backdrop(false);
+    window
+        .window()
+        .set_position(slint::PhysicalPosition::new(-4000, -4000));
+    if let Err(err) = window.show() {
+        elog!("command-bar-smoke: cannot show: {err}");
+        return 1;
+    }
+    let dir = data_root.join("ui-smoke");
+    let failed = Rc::new(Cell::new(false));
+    let weak = window.as_weak();
+    let steps: Vec<(&str, &str)> = vec![
+        ("bar-sum", "12 * (3 + 4)"),
+        ("bar-emoji", ":heart"),
+        ("bar-apps", "te"),
+    ];
+    let step = Rc::new(Cell::new(0usize));
+    let timer = Rc::new(slint::Timer::default());
+    let (f, t) = (failed.clone(), timer.clone());
+    timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_millis(400),
+        move || {
+            let Some(window) = weak.upgrade() else { return };
+            let w = window.window();
+            let key = |text: slint::SharedString| {
+                w.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                w.dispatch_event(WindowEvent::KeyReleased { text });
+            };
+            let type_text = |text: &str| {
+                window.set_query("".into());
+                text.chars().for_each(|c| key(c.to_string().into()));
+            };
+            let i = step.get();
+            step.set(i + 1);
+            if i > 0 {
+                let path = dir.join(format!("{}.png", steps[i - 1].0));
+                let saved = w
+                    .take_snapshot()
+                    .map_err(|err| err.to_string())
+                    .and_then(|shot| crate::save_png(&path, &shot));
+                match saved {
+                    Ok(()) => out!("command-bar-smoke: {}", path.display()),
+                    Err(err) => {
+                        elog!("command-bar-smoke: {err}");
+                        f.set(true);
+                    }
+                }
+            }
+            if let Some((_, text)) = steps.get(i) {
+                type_text(text);
+                return;
+            }
+            t.stop();
+            // Enter copies a sum's answer and pastes an emoji. Closing waits for
+            // the event loop, so both land before the bar goes.
+            type_text("12*3");
+            key(Key::Return.into());
+            type_text(":fire");
+            key(Key::Return.into());
+            let want = vec![
+                format!("{:?}", Act::Copy("36".into())),
+                format!("{:?}", Act::Paste("\u{1f525}".into())),
+            ];
+            let (f, log) = (f.clone(), log.clone());
+            slint::Timer::single_shot(Duration::from_millis(100), move || {
+                let seen = log.borrow().clone();
+                if seen == want {
+                    out!("command-bar-check type-enter: ok");
+                } else {
+                    elog!("command-bar-check type-enter: wanted {want:?}, saw {seen:?}");
+                    f.set(true);
+                }
+                let _ = slint::quit_event_loop();
+            });
+        },
+    );
+    // Hiding the bar must not end the run before the checks.
+    if let Err(err) = slint::run_event_loop_until_quit() {
+        elog!("command-bar-smoke: {err}");
+        return 1;
+    }
+    drop(timer);
+    i32::from(failed.get())
+}

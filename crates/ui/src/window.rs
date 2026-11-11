@@ -783,6 +783,18 @@ impl SettingsUi {
     }
 
     /// Why the capture key typed cannot be used; "" clears it.
+    pub fn set_command_bar_key(&self, key: &str, error: &str) {
+        let bar = self.window.global::<crate::Commands>();
+        bar.set_key(key.into());
+        bar.set_key_error(error.into());
+    }
+
+    pub fn on_command_bar_key(&self, f: impl Fn(String) + 'static) {
+        self.window
+            .global::<crate::Commands>()
+            .on_set_key(move |key| f(key.to_string()));
+    }
+
     pub fn set_capture_error(&self, error: &str) {
         self.window.global::<Pad>().set_capture_error(error.into());
     }
@@ -1705,6 +1717,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Uninstaller => "\u{E7B8}",
         PageId::Scratchpad => "\u{E70B}",
         PageId::ColorPicker => "\u{E790}",
+        PageId::CommandBar => "\u{E721}",
         PageId::Snippets => "\u{E8C8}",
         PageId::Launcher => "\u{E8FC}",
     }

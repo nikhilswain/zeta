@@ -76,7 +76,7 @@ pub fn entries(settings: &Settings) -> Vec<Entry> {
     list
 }
 
-fn glyph(entry: &Entry) -> &'static str {
+pub(crate) fn glyph(entry: &Entry) -> &'static str {
     match &entry.target {
         Target::Open(t) if zeta_ui::launcher::is_link(t) => "\u{E774}",
         Target::Open(t) if Path::new(t).is_dir() => "\u{E8B7}",
@@ -89,7 +89,7 @@ fn glyph(entry: &Entry) -> &'static str {
     }
 }
 
-fn icon_of(entry: &Entry) -> Option<Image> {
+pub(crate) fn icon_of(entry: &Entry) -> Option<Image> {
     let Target::Open(target) = &entry.target else {
         return None;
     };
@@ -250,7 +250,7 @@ pub fn open(target: &str) {
     }
 }
 
-fn hwnd_of(window: &slint::Window) -> Option<zeta_win::HWND> {
+pub(crate) fn hwnd_of(window: &slint::Window) -> Option<zeta_win::HWND> {
     use zeta_ui::slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     window
         .with_winit_window(|window| match window.window_handle().ok()?.as_raw() {

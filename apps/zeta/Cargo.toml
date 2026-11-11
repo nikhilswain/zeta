@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 zeta-agents.workspace = true
 zeta-cleaner.workspace = true
+zeta-command.workspace = true
 zeta-clipboard.workspace = true
 zeta-core.workspace = true
 zeta-layout.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "zeta-command"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "The command bar's answers: a calculator, unit conversions and emoji search"
+
+[dependencies]
+emojis = "0.9"

@@ -31,6 +31,7 @@ mod agents;
 mod calendar;
 mod capture;
 mod cleaner;
+mod command_bar;
 mod downloads;
 mod island_clips;
 mod island_host;
@@ -125,6 +126,7 @@ fn run() -> i32 {
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
         Some("--picker-smoke") => picker::smoke(Store::resolve().root()),
         Some("--launcher-smoke") => launcher::smoke(Store::resolve().root()),
+        Some("--command-bar-smoke") => command_bar::smoke(Store::resolve().root()),
         Some("--snippets-probe") => match snippets::Snippets::start(Vec::new()) {
             Ok(running) => {
                 std::thread::sleep(std::time::Duration::from_millis(500));
@@ -451,6 +453,7 @@ pub(crate) const SCRATCHPAD_HOTKEY: u32 = 18;
 pub(crate) const CAPTURE_HOTKEY: u32 = 19;
 const COLOR_PICKER_HOTKEY: u32 = 20;
 const LAUNCHER_HOTKEY: u32 = 21;
+pub(crate) const COMMAND_BAR_HOTKEY: u32 = 22;
 
 /// Install the hook for a few seconds and print every wheel event it sees.
 /// This is the diagnostic for "does my input reach the hook at all".
@@ -1212,7 +1215,12 @@ fn hotkey_list() -> i32 {
         LAUNCHER_HOTKEY,
         "Ctrl+Alt+O"
     );
-    out!("{} shortcut(s)", bindings::BINDINGS.len() + 7);
+    out!(
+        "{:<4} {:<24} open the command bar",
+        COMMAND_BAR_HOTKEY,
+        "Alt+Space (settable)"
+    );
+    out!("{} shortcut(s)", bindings::BINDINGS.len() + 8);
     0
 }
 
@@ -1451,6 +1459,21 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
         elog!("hotkey Ctrl+Alt+O unavailable: {err}");
         unavailable.push(LAUNCHER_HOTKEY);
     }
+    if settings.is_installed(Feature::CommandBar) {
+        let key = &settings.command_bar.key;
+        match zeta_win::hotkeys::parse_chord(key) {
+            Some((modifiers, code)) => {
+                if let Err(err) = hotkeys.register(COMMAND_BAR_HOTKEY, modifiers, code) {
+                    elog!("hotkey {key} unavailable: {err}");
+                    unavailable.push(COMMAND_BAR_HOTKEY);
+                }
+            }
+            None => {
+                elog!("command bar key {key:?} not understood");
+                unavailable.push(COMMAND_BAR_HOTKEY);
+            }
+        }
+    }
     unavailable
 }
 
@@ -1471,7 +1494,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 27] = [
+const SMOKE_PAGES: [&str; 28] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1494,6 +1517,7 @@ const SMOKE_PAGES: [&str; 27] = [
     "processes",
     "cleaner",
     "uninstaller",
+    "command-bar",
     "scratchpad",
     "scratchpad-calendars",
     "color-picker",
@@ -1692,6 +1716,13 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                         if settings.is_installed(Feature::QuickLauncher) {
                             let dark = ui_host::is_dark(settings.appearance);
                             launcher::toggle(&settings, dark, launch.clone());
+                        }
+                    }
+                    TrayEvent::Hotkey(id) if id == COMMAND_BAR_HOTKEY => {
+                        let settings = runtime.borrow().settings().clone();
+                        if settings.is_installed(Feature::CommandBar) {
+                            let dark = ui_host::is_dark(settings.appearance);
+                            command_bar::toggle(&settings, dark, launch.clone());
                         }
                     }
                     TrayEvent::Hotkey(id) if id == SCRATCHPAD_HOTKEY => {

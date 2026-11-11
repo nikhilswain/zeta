@@ -1,0 +1,72 @@
+// Command bar: its shortcut, and what can be typed into it.
+
+import { LineEdit, Button } from "std-widgets.slint";
+import { SettingCard, CardGroup } from "../controls.slint";
+
+export global Commands {
+    in property <string> key;
+    in-out property <string> key-error;
+    callback set-key(string);
+}
+
+component Example inherits SettingCard {
+    nested: true;
+}
+
+export component CommandBarPage inherits VerticalLayout {
+    spacing: 4px;
+
+    CardGroup {
+        SettingCard {
+            icon: "\u{E721}";
+            title: "Open the command bar";
+            description: Commands.key-error != "" ? Commands.key-error : "Press the shortcut anywhere; Esc closes the bar";
+            HorizontalLayout {
+                spacing: 8px;
+                key-edit := LineEdit {
+                    width: 160px;
+                    text: Commands.key;
+                    placeholder-text: "Alt+Space";
+                    accessible-label: "Command bar shortcut";
+                    edited => { Commands.key-error = ""; }
+                    accepted => { Commands.set-key(self.text); }
+                }
+                Button {
+                    text: "Set";
+                    enabled: key-edit.text != Commands.key;
+                    clicked => { Commands.set-key(key-edit.text); }
+                }
+            }
+        }
+    }
+
+    Rectangle { height: 16px; }
+
+    CardGroup {
+        SettingCard {
+            icon: "\u{E8FD}";
+            title: "What you can type";
+            description: "The best match is picked; arrows choose another, Enter does it";
+        }
+        Example {
+            title: "An app, a pin or a Zeta page";
+            description: "Terminal, Downloads, Cleaner. Enter opens it";
+        }
+        Example {
+            title: "A sum";
+            description: "12 * (3 + 4), 200 + 15%, 20% of 80, sqrt 2, 5!. Enter copies the answer";
+        }
+        Example {
+            title: "A conversion";
+            description: "10 km to mi, 72 f to c, 3 gb in mb, 90 min as h. Enter copies it";
+        }
+        Example {
+            title: "An emoji";
+            description: ":fire, :thumbs up. Enter pastes it where you were typing, Ctrl+Enter copies it";
+        }
+        Example {
+            title: "Anything else";
+            description: "Search the web for it";
+        }
+    }
+}

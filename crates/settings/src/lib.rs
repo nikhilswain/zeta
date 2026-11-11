@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 33] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 34] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -53,6 +53,7 @@ pub const IMPLEMENTED_FEATURES: [Feature; 33] = [
     Feature::KillProcess,
     Feature::Cleaner,
     Feature::Uninstaller,
+    Feature::CommandBar,
     Feature::Scratchpad,
     Feature::ColorPicker,
     Feature::TextSnippets,
@@ -82,10 +83,26 @@ pub struct Settings {
     pub launcher: LauncherSettings,
     pub mouse: MouseSettings,
     pub cleaner: CleanerSettings,
+    pub command_bar: CommandBarSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
     pub appearance: Appearance,
+}
+
+/// Command bar: the shortcut that opens it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CommandBarSettings {
+    pub key: String,
+}
+
+impl Default for CommandBarSettings {
+    fn default() -> Self {
+        CommandBarSettings {
+            key: "Alt+Space".into(),
+        }
+    }
 }
 
 /// Cleaner: where it looks for projects.
@@ -401,6 +418,7 @@ impl Default for Settings {
             launcher: LauncherSettings::default(),
             mouse: MouseSettings::default(),
             cleaner: CleanerSettings::default(),
+            command_bar: CommandBarSettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
         }

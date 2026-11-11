@@ -31,6 +31,7 @@ pub mod screen;
 pub mod scroll;
 pub mod sidebuttons;
 pub mod sound;
+pub mod start_apps;
 pub mod stats;
 mod sys;
 mod tray;

@@ -3,7 +3,7 @@
 
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits,
-    GetObjectW, HGDIOBJ, ReleaseDC,
+    GetObjectW, HBITMAP, HGDIOBJ, ReleaseDC,
 };
 use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
 use windows::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
@@ -34,7 +34,11 @@ pub fn file_icon(path: &std::path::Path) -> Option<Icon> {
         }
         let mut parts = ICONINFO::default();
         let got = GetIconInfo(info.hIcon, &mut parts).is_ok();
-        let icon = if got { read_color(&parts) } else { None };
+        let icon = if got && !parts.hbmColor.is_invalid() {
+            read_bitmap(parts.hbmColor)
+        } else {
+            None
+        };
         if !parts.hbmColor.is_invalid() {
             let _ = DeleteObject(parts.hbmColor);
         }
@@ -47,16 +51,13 @@ pub fn file_icon(path: &std::path::Path) -> Option<Icon> {
 }
 
 /// # Safety
-/// `parts` must come from a successful `GetIconInfo`.
-unsafe fn read_color(parts: &ICONINFO) -> Option<Icon> {
-    if parts.hbmColor.is_invalid() {
-        return None;
-    }
+/// `bitmap_handle` must be a valid bitmap not selected into a DC.
+pub(crate) unsafe fn read_bitmap(bitmap_handle: HBITMAP) -> Option<Icon> {
     let mut bitmap = BITMAP::default();
     // SAFETY: reading the bitmap's header into a struct of its size.
     let size = unsafe {
         GetObjectW(
-            HGDIOBJ(parts.hbmColor.0),
+            HGDIOBJ(bitmap_handle.0),
             std::mem::size_of::<BITMAP>() as i32,
             Some((&mut bitmap as *mut BITMAP).cast()),
         )
@@ -84,7 +85,7 @@ unsafe fn read_color(parts: &ICONINFO) -> Option<Icon> {
         let screen = GetDC(None);
         let rows = GetDIBits(
             screen,
-            parts.hbmColor,
+            bitmap_handle,
             0,
             height as u32,
             Some(bgra.as_mut_ptr().cast()),
