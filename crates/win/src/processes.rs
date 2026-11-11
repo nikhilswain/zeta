@@ -76,6 +76,11 @@ pub fn list() -> Result<Vec<Process>> {
         .collect())
 }
 
+/// The full path of `pid`'s program, when Windows will say.
+pub fn path_of(pid: u32) -> Option<String> {
+    details(pid).0
+}
+
 fn details(pid: u32) -> (Option<String>, u64, u64) {
     if pid == 0 {
         return (None, 0, 0);

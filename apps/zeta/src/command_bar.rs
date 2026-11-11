@@ -12,6 +12,7 @@ use zeta_core::Feature;
 use zeta_settings::Settings;
 use zeta_ui::slint::{self, ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use zeta_ui::{BarItemData, CommandBar};
+use zeta_win::open_windows::OpenWindow;
 use zeta_win::start_apps::StartApp;
 
 use crate::launcher::{self, Target, Tool};
@@ -25,6 +26,8 @@ pub enum Act {
     Launch(Target),
     /// An app from Start, by its shell id.
     App(String),
+    /// Bring an open window forward, by its handle.
+    Window(isize),
     Copy(String),
     /// Paste into the window the bar was opened over; Ctrl+Enter copies.
     Paste(String),
@@ -35,7 +38,8 @@ pub enum Act {
 enum Look {
     Glyph,
     Image(Image),
-    App(String),
+    /// An icon in the cache, by app id or program path.
+    Cached(String),
 }
 
 #[derive(Clone)]
@@ -132,7 +136,27 @@ fn title_case(name: &str) -> String {
         .unwrap_or_default()
 }
 
-fn results(query: &str, base: &Base, apps: &[StartApp]) -> Vec<Choice> {
+/// Shown under the pins before anything is typed.
+const IDLE_WINDOWS: usize = 8;
+
+fn window_choice(w: &OpenWindow) -> Choice {
+    let program = w
+        .path
+        .as_deref()
+        .and_then(|p| Path::new(p).file_stem())
+        .map(|s| s.to_string_lossy().into_owned())
+        .filter(|s| !s.eq_ignore_ascii_case("ApplicationFrameHost"));
+    let detail = match program {
+        Some(program) => format!("Window  \u{b7}  {program}"),
+        None => "Window".into(),
+    };
+    Choice {
+        look: w.path.clone().map_or(Look::Glyph, Look::Cached),
+        ..choice(&w.title, detail, "\u{E737}", Act::Window(w.handle))
+    }
+}
+
+fn results(query: &str, base: &Base, apps: &[StartApp], windows: &[OpenWindow]) -> Vec<Choice> {
     let query = query.trim();
     if let Some(rest) = query.strip_prefix(':') {
         return zeta_command::emoji::search(rest, MAX_EMOJI)
@@ -158,18 +182,25 @@ fn results(query: &str, base: &Base, apps: &[StartApp]) -> Vec<Choice> {
         ));
     }
     if query.is_empty() {
-        out.extend(base.pinned.iter().cloned());
+        let (pins, tools): (Vec<&Choice>, Vec<&Choice>) = base
+            .pinned
+            .iter()
+            .partition(|c| matches!(c.act, Act::Launch(Target::Open(_))));
+        out.extend(pins.into_iter().cloned());
+        out.extend(windows.iter().take(IDLE_WINDOWS).map(window_choice));
+        out.extend(tools.into_iter().cloned());
         return out;
     }
-    // Pins, then apps, then Zeta's own tools and pages: among equally good
-    // matches, what the person installed or pinned comes first.
+    // Pins, open windows, apps, then Zeta's own tools and pages: among
+    // equally good matches, what the person is using comes first.
     let (pins, tools): (Vec<&Choice>, Vec<&Choice>) = base
         .pinned
         .iter()
         .partition(|c| matches!(c.act, Act::Launch(Target::Open(_))));
     let mut pool: Vec<Choice> = pins.into_iter().cloned().collect();
+    pool.extend(windows.iter().map(window_choice));
     pool.extend(apps.iter().map(|app| Choice {
-        look: Look::App(app.id.clone()),
+        look: Look::Cached(app.id.clone()),
         ..choice(&app.name, "App", "\u{E737}", Act::App(app.id.clone()))
     }));
     pool.extend(tools.into_iter().chain(&base.pages).cloned());
@@ -196,6 +227,7 @@ fn results(query: &str, base: &Base, apps: &[StartApp]) -> Vec<Choice> {
 fn action_label(act: &Act) -> &'static str {
     match act {
         Act::Launch(_) | Act::App(_) => "Open",
+        Act::Window(_) => "Switch",
         Act::Copy(_) => "Copy",
         Act::Paste(_) => "Paste",
         Act::Web(_) => "Search",
@@ -213,6 +245,7 @@ struct Bar {
     window: CommandBar,
     model: Rc<VecModel<BarItemData>>,
     base: Base,
+    windows: Vec<OpenWindow>,
     shown: Vec<Choice>,
     came_from: Option<zeta_win::HWND>,
     act: Rc<dyn Fn(Act)>,
@@ -223,7 +256,7 @@ fn row(c: &Choice) -> BarItemData {
     let icon = match &c.look {
         Look::Glyph => None,
         Look::Image(image) => Some(image.clone()),
-        Look::App(id) => ICONS.with(|icons| icons.borrow().get(id).cloned()),
+        Look::Cached(key) => ICONS.with(|icons| icons.borrow().get(key).cloned()),
     };
     BarItemData {
         title: c.title.as_str().into(),
@@ -243,7 +276,7 @@ fn refresh(keep: bool) {
         let mut bar = bar.borrow_mut();
         let Some(bar) = bar.as_mut() else { return };
         let query = bar.window.get_query();
-        bar.shown = APPS.with(|apps| results(&query, &bar.base, &apps.borrow()));
+        bar.shown = APPS.with(|apps| results(&query, &bar.base, &apps.borrow(), &bar.windows));
         bar.model
             .set_vec(bar.shown.iter().map(row).collect::<Vec<_>>());
         let last = bar.shown.len().saturating_sub(1) as i32;
@@ -321,6 +354,7 @@ fn perform(act: Act, launch: &Rc<dyn Fn(Target)>) {
             Ok(())
         }
         Act::App(id) => zeta_win::start_apps::launch(id),
+        Act::Window(handle) => zeta_win::open_windows::activate(*handle),
         Act::Copy(text) | Act::Paste(text) => zeta_win::clipboard::write_text(text),
         Act::Web(url) => zeta_win::fluent::open_link(url),
     };
@@ -329,7 +363,32 @@ fn perform(act: Act, launch: &Rc<dyn Fn(Target)>) {
     }
 }
 
-fn build(base: Base, dark: bool, act: Rc<dyn Fn(Act)>) -> Result<(), slint::PlatformError> {
+/// Icons for the windows' programs not seen yet; quick enough to do here.
+fn window_icons(windows: &[OpenWindow]) {
+    ICONS.with(|icons| {
+        let mut icons = icons.borrow_mut();
+        for path in windows.iter().filter_map(|w| w.path.as_ref()) {
+            if icons.contains_key(path) {
+                continue;
+            }
+            if let Some(icon) = zeta_win::icons::file_icon(Path::new(path)) {
+                let pixels = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+                    &icon.rgba,
+                    icon.width,
+                    icon.height,
+                );
+                icons.insert(path.clone(), Image::from_rgba8(pixels));
+            }
+        }
+    });
+}
+
+fn build(
+    base: Base,
+    windows: Vec<OpenWindow>,
+    dark: bool,
+    act: Rc<dyn Fn(Act)>,
+) -> Result<(), slint::PlatformError> {
     let window = CommandBar::new()?;
     window.set_dark(dark);
     let model = Rc::new(VecModel::<BarItemData>::default());
@@ -342,6 +401,7 @@ fn build(base: Base, dark: bool, act: Rc<dyn Fn(Act)>) -> Result<(), slint::Plat
             window,
             model,
             base,
+            windows,
             shown: Vec::new(),
             came_from: None,
             act,
@@ -415,7 +475,9 @@ pub fn toggle(settings: &Settings, dark: bool, launch: Rc<dyn Fn(Target)>) {
     }
     let came_from = zeta_win::fluent::foreground_window();
     let act: Rc<dyn Fn(Act)> = Rc::new(move |act| perform(act, &launch));
-    if let Err(err) = build(base(settings), dark, act) {
+    let windows = zeta_win::open_windows::list();
+    window_icons(&windows);
+    if let Err(err) = build(base(settings), windows, dark, act) {
         elog!("command bar: {err}");
         return;
     }
@@ -502,7 +564,20 @@ pub fn smoke(data_root: &Path) -> i32 {
     let log = Rc::new(RefCell::new(Vec::<String>::new()));
     let l = log.clone();
     let act: Rc<dyn Fn(Act)> = Rc::new(move |act| l.borrow_mut().push(format!("{act:?}")));
-    if let Err(err) = build(base(&settings), false, act) {
+    let window = |handle: isize, title: &str| OpenWindow {
+        handle,
+        title: title.into(),
+        pid: 1,
+        path: None,
+    };
+    let windows = vec![
+        window(
+            1,
+            "zeta \u{2013} command_bar.rs \u{2013} Visual Studio Code",
+        ),
+        window(2, "Pull requests \u{b7} GitHub \u{2014} Mozilla Firefox"),
+    ];
+    if let Err(err) = build(base(&settings), windows, false, act) {
         elog!("command-bar-smoke: {err}");
         return 1;
     }
@@ -525,6 +600,7 @@ pub fn smoke(data_root: &Path) -> i32 {
         ("bar-sum", "12 * (3 + 4)"),
         ("bar-emoji", ":heart"),
         ("bar-apps", "te"),
+        ("bar-windows", "rs"),
     ];
     let step = Rc::new(Cell::new(0usize));
     let timer = Rc::new(slint::Timer::default());
@@ -570,9 +646,13 @@ pub fn smoke(data_root: &Path) -> i32 {
             key(Key::Return.into());
             type_text(":fire");
             key(Key::Return.into());
+            // A window by part of its title.
+            type_text("github");
+            key(Key::Return.into());
             let want = vec![
                 format!("{:?}", Act::Copy("36".into())),
                 format!("{:?}", Act::Paste("\u{1f525}".into())),
+                format!("{:?}", Act::Window(2)),
             ];
             let (f, log) = (f.clone(), log.clone());
             slint::Timer::single_shot(Duration::from_millis(100), move || {

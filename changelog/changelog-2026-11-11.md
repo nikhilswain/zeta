@@ -13,6 +13,7 @@
 - 20:40 — Cleaner, in Developer: finds project build folders (node_modules, Rust target, .venv, .next, .NET bin and obj, Gradle and more), tool caches (npm, pnpm, pip, uv, Cargo, NuGet, Go, Playwright and more) and winget, Chocolatey and Scoop leftovers, and deletes the ones you tick, permanently and without following links
 - 20:55 — Uninstaller, in Developer: everything installed, from Windows apps (winget's included) to Chocolatey, Scoop, global npm (nvm too), cargo install, pipx and uv, with size and install date, searchable and sortable; each uninstalls its own way after asking, and Chocolatey's command is copied since it needs administrator rights
 - 21:47 — Command bar, in Everyday tools: Alt+Space (settable) opens one box for every app in Start (Store apps too, with their icons), pins, Zeta's tools and pages, sums (12 * (3 + 4), 200 + 15%, 5!), unit conversions (10 km to mi, 72 f to c, 3 gb in mb) and emoji (:fire pastes where you were typing), with a web search for anything else
+- 22:07 — Command bar switches to open windows: type part of a window's title (a file, a page, a project) and Enter brings it forward, restoring it if minimised; with nothing typed it lists your open windows under the pins
 
 ## Changed
 

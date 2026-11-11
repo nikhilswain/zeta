@@ -1684,7 +1684,7 @@ impl StatusSource for Runtime {
             PageId::Processes => "Search running processes and end them".into(),
             PageId::Cleaner => "Find and delete what your tools can make again".into(),
             PageId::Uninstaller => "Everything installed, and a way to remove each".into(),
-            PageId::CommandBar => "One box for apps, sums, conversions and emoji".into(),
+            PageId::CommandBar => "One box for apps, windows, sums, conversions and emoji".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),
