@@ -7,7 +7,16 @@ use crate::FeatureGroup;
 include!("feature_generated.rs");
 
 impl Feature {
-    /// The hub section this feature belongs to, in upstream display order.
+    /// The hub section this feature sits in: upstream's, except Zeta's own
+    /// Developer section.
+    pub const fn group(self) -> FeatureGroup {
+        match self {
+            Feature::PortManager | Feature::KillProcess => FeatureGroup::Developer,
+            _ => self.upstream_group(),
+        }
+    }
+
+    /// The hub section this feature belongs to, in display order.
     pub fn section_index(self) -> usize {
         self.group() as usize
     }
@@ -49,7 +58,8 @@ mod tests {
             (FeatureGroup::ClipboardFiles, 7),
             (FeatureGroup::Sound, 5),
             (FeatureGroup::EnergyDisplay, 4),
-            (FeatureGroup::Tools, 20),
+            (FeatureGroup::Tools, 18),
+            (FeatureGroup::Developer, 2),
             (FeatureGroup::DynamicIsland, 13),
             (FeatureGroup::Monitor, 8),
         ];

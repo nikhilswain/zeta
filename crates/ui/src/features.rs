@@ -203,7 +203,9 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         Feature::CommandBar => "Search apps, windows and commands from one box.",
         Feature::ScreenRecorder => "Record your screen to a video file.",
         Feature::Wallpaper => "Change and schedule your desktop wallpaper.",
-        Feature::KillProcess => "Find and force-quit a stuck process.",
+        Feature::KillProcess => {
+            "Search running processes and end them, one, a whole app or a process tree."
+        }
         Feature::PortManager => "See which apps listen on which network ports.",
         Feature::Notch => "A small floating island at the top of the screen.",
         Feature::NotchCalendar => "Show your next events in the island.",

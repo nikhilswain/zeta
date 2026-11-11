@@ -23,6 +23,10 @@ export global Ports {
     callback refresh();
     /// A row's index in `rows`.
     callback copy(int);
+    /// Kill process is installed, so rows can stop their app.
+    in property <bool> can-stop;
+    /// End the app listening on a row's port, once confirmed on the row.
+    callback stop(int);
 }
 
 component CopyButton inherits Rectangle {
@@ -49,6 +53,8 @@ component CopyButton inherits Rectangle {
 component PortCard inherits SettingCard {
     in property <PortRowData> item;
     callback copy;
+    callback stop;
+    property <bool> asking;
     title: root.item.port + "  ·  " + root.item.process;
     description: "PID " + root.item.pid + "  ·  " + root.item.reach;
     HorizontalLayout {
@@ -72,6 +78,20 @@ component PortCard inherits SettingCard {
             y: (parent.height - self.height) / 2;
             label: "Copy port " + root.item.port;
             clicked => { root.copy(); }
+        }
+        if Ports.can-stop: Button {
+            y: (parent.height - self.height) / 2;
+            text: root.asking ? "Stop " + root.item.process + "?" : "Stop";
+            primary: root.asking;
+            accessible-label: "Stop " + root.item.process + ", which listens on port " + root.item.port;
+            clicked => {
+                if root.asking {
+                    root.asking = false;
+                    root.stop();
+                } else {
+                    root.asking = true;
+                }
+            }
         }
     }
 }
@@ -108,6 +128,7 @@ export component PortsPage inherits VerticalLayout {
         for item[index] in Ports.rows: PortCard {
             item: item;
             copy => { Ports.copy(index); }
+            stop => { Ports.stop(index); }
         }
     }
 }

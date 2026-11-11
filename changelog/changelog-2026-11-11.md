@@ -5,3 +5,11 @@
 ## Added
 
 - 03:15 — Agents tab: GitHub Copilot and OpenCode usage, read from their own local logs and database; cards shrink to fit four agents
+- 18:26 — Shelf: dropped links become link cards at once, as Vorssaint does; selected text still goes to the Drops note
+- 18:26 — Island Clipboard tab in place of Links: history with picture thumbnails, click to paste into the last window, drag out, copy, pin, delete, search, pinned filter, clear recent
+- 18:26 — Agents tab: Claude's real plan limits from Claude Code's own usage check, every 5 minutes
+- 18:26 — Kill process: search running processes and end one, a whole app or a process tree, each after asking; Port manager rows can stop their app; both now sit in a new Developer section
+
+## Decided
+
+- 18:26 — Price updates for the Agents tab skipped: the bundled table covers current models

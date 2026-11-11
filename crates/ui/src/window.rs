@@ -21,6 +21,7 @@ use crate::pages::keep_awake::{
 };
 use crate::pages::monitor::MonitorView;
 use crate::pages::ports::{PortInput, PortRow, port_rows, summary};
+use crate::pages::processes::{ProcInput, ProcRow};
 use crate::pages::scrolling::{
     ScrollChange, ScrollSection, ScrollView, frames_value, modifier_at, modifier_options,
 };
@@ -31,8 +32,8 @@ use crate::search::{self, SearchEntry, SearchHit};
 use crate::{
     Awake, CleanUrl, ClipRowData, Clips, Crumb, FeatureGroupData, FeatureRowData, Features,
     FeedRowData, Gauges, General, GroupFeatureData, Home, HomeCardData, MeasureData, Motion, Nav,
-    NavEntry, Notch, Pad, PickerParamData, PortRowData, Ports, ReleaseData, RuleGroupData,
-    RuleRowData, SearchRow, SettingsWindow, ShortcutData, Wheel, WindowLayout,
+    NavEntry, Notch, Pad, PickerParamData, PortRowData, Ports, ProcRowData, Procs, ReleaseData,
+    RuleGroupData, RuleRowData, SearchRow, SettingsWindow, ShortcutData, Wheel, WindowLayout,
 };
 
 /// How long a card stays highlighted after a search jump.
@@ -51,6 +52,15 @@ struct State {
     /// The last read of the listening ports; `None` when it failed.
     ports: Option<Vec<PortInput>>,
     port_rows: Vec<PortRow>,
+    /// The last read of the running processes; `None` when it failed.
+    procs: Option<Vec<ProcInput>>,
+    /// Processor time per PID at the read before, and the time between.
+    proc_before: std::collections::HashMap<u32, u64>,
+    proc_elapsed: u64,
+    proc_read_at: Option<std::time::Instant>,
+    proc_rows: Vec<ProcRow>,
+    /// What the question on screen will end: PIDs, force, name.
+    proc_pending: Option<(Vec<u32>, bool, String)>,
     url_groups: Vec<RuleGroupView>,
     url_group_model: Option<Rc<VecModel<RuleGroupData>>>,
     picker: Option<LinkPicker>,
@@ -826,6 +836,11 @@ impl SettingsUi {
     }
 
     /// A new read of the listening ports, `None` when it failed.
+    /// Port rows offer Stop while Kill process is installed.
+    pub fn set_ports_can_stop(&self, on: bool) {
+        self.window.global::<Ports>().set_can_stop(on);
+    }
+
     pub fn set_ports(&self, listeners: Option<Vec<PortInput>>) {
         self.state.borrow_mut().ports = listeners;
         show_ports(&self.window, &self.state);
@@ -838,13 +853,25 @@ impl SettingsUi {
             let f = f.clone();
             move || f(PortsAction::Refresh)
         });
-        let state = self.state.clone();
+        let (state, g) = (self.state.clone(), f.clone());
         ports.on_copy(move |index| {
             let port = usize::try_from(index)
                 .ok()
                 .and_then(|i| state.borrow().port_rows.get(i).map(|row| row.port));
             if let Some(port) = port {
-                f(PortsAction::Copy(port.to_string()));
+                g(PortsAction::Copy(port.to_string()));
+            }
+        });
+        let (state, g) = (self.state.clone(), f);
+        ports.on_stop(move |index| {
+            let row = usize::try_from(index)
+                .ok()
+                .and_then(|i| state.borrow().port_rows.get(i).cloned());
+            if let Some(row) = row {
+                g(PortsAction::Stop {
+                    pid: row.pid,
+                    name: row.process,
+                });
             }
         });
         let (weak, state) = (self.window.as_weak(), self.state.clone());
@@ -1462,6 +1489,11 @@ pub struct FeedRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortsAction {
     Refresh,
+    /// End the process listening on a port (confirmed on its row).
+    Stop {
+        pid: u32,
+        name: String,
+    },
     /// Put this text on the clipboard.
     Copy(String),
 }
@@ -1611,6 +1643,7 @@ pub fn group_icon(group: FeatureGroup) -> &'static str {
         FeatureGroup::Sound => "\u{E767}",
         FeatureGroup::EnergyDisplay => "\u{E7E8}",
         FeatureGroup::Tools => "\u{E90F}",
+        FeatureGroup::Developer => "\u{EC7A}",
         FeatureGroup::DynamicIsland => "\u{E8BD}",
         FeatureGroup::Monitor => "\u{E9D9}",
     }
@@ -1625,6 +1658,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Scrolling => "\u{E962}",
         PageId::Island => "\u{E8BD}",
         PageId::Ports => "\u{E968}",
+        PageId::Processes => "\u{E71A}",
         PageId::Scratchpad => "\u{E70B}",
         PageId::ColorPicker => "\u{E790}",
         PageId::Snippets => "\u{E8C8}",
@@ -1886,4 +1920,216 @@ mod tests {
             .expect("smooth scrolling is available");
         assert!(row.kept);
     }
+}
+
+/// What the Kill process page asks of the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProcsAction {
+    Refresh,
+    /// The person said yes: ask to close (`force` false) or end at once.
+    End {
+        pids: Vec<u32>,
+        force: bool,
+        name: String,
+    },
+    /// Put this text on the clipboard.
+    Copy(String),
+    /// Show this file in its folder.
+    Reveal(String),
+}
+
+/// Rows past this many are left out until a search narrows the list.
+const PROC_ROWS_SHOWN: usize = 120;
+
+impl SettingsUi {
+    /// A new read of the running processes, `None` when it failed.
+    pub fn set_processes(&self, list: Option<Vec<ProcInput>>) {
+        {
+            let mut state = self.state.borrow_mut();
+            let now = std::time::Instant::now();
+            if let Some(old) = state.procs.take() {
+                state.proc_before = old.iter().map(|p| (p.pid, p.cpu_time)).collect();
+                state.proc_elapsed = state
+                    .proc_read_at
+                    .map_or(0, |at| (now - at).as_nanos() as u64 / 100);
+            }
+            state.proc_read_at = Some(now);
+            state.procs = list;
+        }
+        show_procs(&self.window, &self.state);
+    }
+
+    /// The outcome of the last end, under the search.
+    pub fn set_procs_notice(&self, text: &str) {
+        self.window.global::<Procs>().set_notice(text.into());
+    }
+
+    pub fn on_processes(&self, f: impl Fn(ProcsAction) + 'static) {
+        let f = Rc::new(f);
+        let procs = self.window.global::<Procs>();
+        procs.on_refresh({
+            let f = f.clone();
+            move || f(ProcsAction::Refresh)
+        });
+        for redraw in [true, false] {
+            let (weak, state) = (self.window.as_weak(), self.state.clone());
+            let show = move || {
+                if let Some(window) = weak.upgrade() {
+                    show_procs(&window, &state);
+                }
+            };
+            if redraw {
+                procs.on_search(move |_| show());
+            } else {
+                procs.on_grouping(move |_| show());
+            }
+        }
+        let (weak, state, g) = (self.window.as_weak(), self.state.clone(), f.clone());
+        procs.on_act(move |index, what| {
+            let Some(window) = weak.upgrade() else { return };
+            let mut state = state.borrow_mut();
+            let Some(row) = usize::try_from(index)
+                .ok()
+                .and_then(|i| state.proc_rows.get(i).cloned())
+            else {
+                return;
+            };
+            let first = row.pids[0];
+            let many = row.pids.len();
+            let (pids, force, question) = match what {
+                0 => (
+                    row.pids.clone(),
+                    false,
+                    format!(
+                        "Ask {} to close? It closes the way its window's close button does, so it can ask to save first.",
+                        row.name
+                    ),
+                ),
+                1 if many > 1 => (
+                    row.pids.clone(),
+                    true,
+                    format!(
+                        "Force end all {many} {} processes? Anything unsaved in them is lost.",
+                        row.name
+                    ),
+                ),
+                1 => (
+                    row.pids.clone(),
+                    true,
+                    format!(
+                        "Force end {} (PID {first})? Anything unsaved in it is lost.",
+                        row.name
+                    ),
+                ),
+                2 => {
+                    let all = state.procs.clone().unwrap_or_default();
+                    let own = std::process::id();
+                    let pids: Vec<u32> = crate::pages::processes::tree(first, &all)
+                        .into_iter()
+                        .filter(|pid| {
+                            all.iter()
+                                .find(|p| p.pid == *pid)
+                                .is_some_and(|p| !crate::pages::processes::protected(p.pid, &p.name, own))
+                        })
+                        .collect();
+                    let children = pids.len().saturating_sub(1);
+                    (
+                        pids,
+                        true,
+                        format!(
+                            "Force end {} and the {children} process{} it started? Anything unsaved in them is lost.",
+                            row.name,
+                            if children == 1 { "" } else { "es" }
+                        ),
+                    )
+                }
+                3 => {
+                    drop(state);
+                    g(ProcsAction::Copy(first.to_string()));
+                    return;
+                }
+                4 | 5 => {
+                    let Some(path) = row.path.clone() else { return };
+                    drop(state);
+                    g(if what == 4 {
+                        ProcsAction::Copy(path)
+                    } else {
+                        ProcsAction::Reveal(path)
+                    });
+                    return;
+                }
+                _ => return,
+            };
+            if pids.is_empty() {
+                return;
+            }
+            state.proc_pending = Some((pids, force, row.name.clone()));
+            window.global::<Procs>().set_confirm(question.into());
+        });
+        let (weak, state) = (self.window.as_weak(), self.state.clone());
+        procs.on_answer(move |yes| {
+            let Some(window) = weak.upgrade() else { return };
+            window.global::<Procs>().set_confirm("".into());
+            let pending = state.borrow_mut().proc_pending.take();
+            if let (true, Some((pids, force, name))) = (yes, pending) {
+                f(ProcsAction::End { pids, force, name });
+            }
+        });
+    }
+}
+
+fn show_procs(window: &SettingsWindow, state: &Rc<RefCell<State>>) {
+    use crate::pages::processes::{cpu_text, memory_text, proc_rows};
+    let procs = window.global::<Procs>();
+    let mut state = state.borrow_mut();
+    let Some(list) = state.procs.as_ref() else {
+        procs.set_failed(true);
+        procs.set_rows(model(Vec::new()));
+        state.proc_rows.clear();
+        return;
+    };
+    procs.set_failed(false);
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+    let mut rows = proc_rows(
+        list,
+        &state.proc_before,
+        state.proc_elapsed,
+        cores,
+        std::process::id(),
+        procs.get_query().as_str(),
+        procs.get_grouped(),
+    );
+    let total = list.len();
+    let matching = rows.len();
+    rows.truncate(PROC_ROWS_SHOWN);
+    procs.set_summary(
+        if matching > rows.len() {
+            format!(
+                "{total} processes, busiest first. The top {} are shown; search to find the rest.",
+                rows.len()
+            )
+        } else {
+            format!("{total} processes, busiest first")
+        }
+        .into(),
+    );
+    procs.set_rows(model(
+        rows.iter()
+            .map(|row| ProcRowData {
+                name: row.name.as_str().into(),
+                detail: if row.pids.len() > 1 {
+                    format!("{} processes", row.pids.len())
+                } else {
+                    format!("PID {}", row.pids[0])
+                }
+                .into(),
+                cpu: cpu_text(row.cpu).into(),
+                memory: memory_text(row.memory).into(),
+                protected: row.protected,
+                single: row.pids.len() == 1,
+                has_path: row.path.is_some(),
+            })
+            .collect(),
+    ));
+    state.proc_rows = rows;
 }

@@ -80,7 +80,7 @@ def main() -> int:
         lines.append(f'            Feature::{variant_for(feature)} => "{feature}",\n')
     lines.append("        }\n    }\n\n")
 
-    lines.append("    pub const fn group(self) -> FeatureGroup {\n        match self {\n")
+    lines.append("    pub const fn upstream_group(self) -> FeatureGroup {\n        match self {\n")
     for feature, group, _ in catalog:
         lines.append(
             f"            Feature::{variant_for(feature)} => "

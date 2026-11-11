@@ -53,6 +53,7 @@ pub enum PageId {
     Scrolling,
     Island,
     Ports,
+    Processes,
     Scratchpad,
     ColorPicker,
     Snippets,
@@ -60,7 +61,7 @@ pub enum PageId {
 }
 
 impl PageId {
-    pub const ALL: [PageId; 11] = [
+    pub const ALL: [PageId; 12] = [
         PageId::KeepAwake,
         PageId::WindowLayout,
         PageId::Clipboard,
@@ -68,6 +69,7 @@ impl PageId {
         PageId::Scrolling,
         PageId::Island,
         PageId::Ports,
+        PageId::Processes,
         PageId::Scratchpad,
         PageId::ColorPicker,
         PageId::Snippets,
@@ -83,6 +85,7 @@ impl PageId {
             PageId::Scrolling => "scrolling",
             PageId::Island => "island",
             PageId::Ports => "ports",
+            PageId::Processes => "processes",
             PageId::Scratchpad => "scratchpad",
             PageId::ColorPicker => "color-picker",
             PageId::Snippets => "snippets",
@@ -99,6 +102,7 @@ impl PageId {
             PageId::Scrolling => "Scrolling",
             PageId::Island => "Island",
             PageId::Ports => "Port manager",
+            PageId::Processes => "Kill process",
             PageId::Scratchpad => "Workspace",
             PageId::ColorPicker => "Color picker",
             PageId::Snippets => "Text snippets",
@@ -116,6 +120,7 @@ impl PageId {
             PageId::Scrolling => Feature::ScrollInverter,
             PageId::Island => Feature::Notch,
             PageId::Ports => Feature::PortManager,
+            PageId::Processes => Feature::KillProcess,
             PageId::Scratchpad => Feature::Scratchpad,
             PageId::ColorPicker => Feature::ColorPicker,
             PageId::Snippets => Feature::TextSnippets,
@@ -132,6 +137,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         Feature::ClipboardHistory | Feature::PastePlain => Some(PageId::Clipboard),
         Feature::UrlCleaner => Some(PageId::CleanUrl),
         Feature::PortManager => Some(PageId::Ports),
+        Feature::KillProcess => Some(PageId::Processes),
         Feature::Scratchpad => Some(PageId::Scratchpad),
         Feature::ColorPicker => Some(PageId::ColorPicker),
         Feature::TextSnippets => Some(PageId::Snippets),
@@ -177,6 +183,7 @@ pub fn sidebar_title(g: FeatureGroup) -> &'static str {
         FeatureGroup::Sound => "Sound",
         FeatureGroup::EnergyDisplay => "Energy & display",
         FeatureGroup::Tools => "Everyday tools",
+        FeatureGroup::Developer => "Developer",
         FeatureGroup::DynamicIsland => "Island",
         FeatureGroup::Monitor => "Monitor",
     }

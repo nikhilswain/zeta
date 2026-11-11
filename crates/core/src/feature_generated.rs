@@ -258,7 +258,7 @@ impl Feature {
         }
     }
 
-    pub const fn group(self) -> FeatureGroup {
+    pub const fn upstream_group(self) -> FeatureGroup {
         match self {
             Feature::Switcher => FeatureGroup::WindowsDock,
             Feature::DockPreview => FeatureGroup::WindowsDock,

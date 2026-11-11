@@ -1469,7 +1469,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 23] = [
+const SMOKE_PAGES: [&str; 25] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1488,6 +1488,8 @@ const SMOKE_PAGES: [&str; 23] = [
     "sound",
     "tools",
     "ports",
+    "developer",
+    "processes",
     "scratchpad",
     "scratchpad-calendars",
     "color-picker",

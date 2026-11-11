@@ -10,23 +10,26 @@ pub enum FeatureGroup {
     Sound = 3,
     EnergyDisplay = 4,
     Tools = 5,
-    DynamicIsland = 6,
-    Monitor = 7,
+    /// Zeta's own: not an upstream section.
+    Developer = 6,
+    DynamicIsland = 7,
+    Monitor = 8,
 }
 
 impl FeatureGroup {
-    pub const ALL: [FeatureGroup; 8] = [
+    pub const ALL: [FeatureGroup; 9] = [
         FeatureGroup::WindowsDock,
         FeatureGroup::MouseKeyboard,
         FeatureGroup::ClipboardFiles,
         FeatureGroup::Sound,
         FeatureGroup::EnergyDisplay,
         FeatureGroup::Tools,
+        FeatureGroup::Developer,
         FeatureGroup::DynamicIsland,
         FeatureGroup::Monitor,
     ];
 
-    /// Upstream `FeatureGroup.rawValue`.
+    /// Upstream `FeatureGroup.rawValue` (Developer is Zeta's own).
     pub const fn id(self) -> &'static str {
         match self {
             FeatureGroup::WindowsDock => "windowsDock",
@@ -35,6 +38,7 @@ impl FeatureGroup {
             FeatureGroup::Sound => "sound",
             FeatureGroup::EnergyDisplay => "energyDisplay",
             FeatureGroup::Tools => "tools",
+            FeatureGroup::Developer => "developer",
             FeatureGroup::DynamicIsland => "dynamicIsland",
             FeatureGroup::Monitor => "monitor",
         }
@@ -49,6 +53,7 @@ impl FeatureGroup {
             FeatureGroup::Sound => "Sound",
             FeatureGroup::EnergyDisplay => "Energy and display",
             FeatureGroup::Tools => "Everyday tools",
+            FeatureGroup::Developer => "Developer tools",
             FeatureGroup::DynamicIsland => "Dynamic Island",
             FeatureGroup::Monitor => "Monitor",
         }
@@ -75,6 +80,7 @@ mod tests {
                 "sound",
                 "energyDisplay",
                 "tools",
+                "developer",
                 "dynamicIsland",
                 "monitor"
             ]

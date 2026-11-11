@@ -24,6 +24,7 @@ pub mod outputs;
 pub mod paste;
 pub mod pick;
 pub mod ports;
+pub mod processes;
 pub mod screen;
 pub mod scroll;
 pub mod sidebuttons;

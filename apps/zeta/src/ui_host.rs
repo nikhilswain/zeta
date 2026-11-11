@@ -21,6 +21,7 @@ use zeta_ui::pages::island::{IslandChange, IslandView};
 use zeta_ui::pages::keep_awake::{KeepAwakeChange, KeepAwakeView, remaining_text};
 use zeta_ui::pages::monitor::MonitorView;
 use zeta_ui::pages::ports::PortInput;
+use zeta_ui::pages::processes::ProcInput;
 use zeta_ui::pages::scrolling::{
     ScrollChange, ScrollView, add_excluded, join_excluded, master_state, parse_excluded,
     scroll_sections,
@@ -29,7 +30,7 @@ use zeta_ui::pages::window_layout::{WindowLayoutChange, WindowLayoutView, shortc
 use zeta_ui::slint;
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::window::{
-    FeedRow, PortsAction, ScratchpadChange, SettingsUi, WorkspaceSwitch, WorkspaceView,
+    FeedRow, PortsAction, ProcsAction, ScratchpadChange, SettingsUi, WorkspaceSwitch, WorkspaceView,
 };
 
 /// Calendar feeds cycle through this many event colours.
@@ -712,6 +713,34 @@ impl UiHost {
                     elog!("copy port: {err}");
                 }
             }
+            PortsAction::Stop { pid, name } => {
+                out!("port manager: {}", end_processes(&[pid], true, &name));
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_ports(read_ports());
+                }
+            }
+        });
+
+        let weak = Rc::downgrade(&ui);
+        ui.on_processes(move |action| {
+            let Some(ui) = weak.upgrade() else { return };
+            match action {
+                ProcsAction::Refresh => ui.set_processes(read_processes()),
+                ProcsAction::Copy(text) => {
+                    if let Err(err) = zeta_win::clipboard::write_text(&text) {
+                        elog!("copy: {err}");
+                    }
+                }
+                ProcsAction::Reveal(path) => {
+                    if let Err(err) = zeta_win::fluent::reveal(std::path::Path::new(&path)) {
+                        elog!("show {path}: {err}");
+                    }
+                }
+                ProcsAction::End { pids, force, name } => {
+                    ui.set_procs_notice(&end_processes(&pids, force, &name));
+                    ui.set_processes(read_processes());
+                }
+            }
         });
 
         let (weak, runtime, tray) = (Rc::downgrade(&ui), self.runtime.clone(), self.tray.clone());
@@ -984,8 +1013,12 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     );
     let picker = &runtime.settings().color_picker;
     ui.set_color_picker(picker.format, &picker.history);
+    ui.set_ports_can_stop(runtime.settings().is_installed(Feature::KillProcess));
     if ui.showing(PageId::Ports) && runtime.settings().is_installed(Feature::PortManager) {
         ui.set_ports(read_ports());
+    }
+    if ui.showing(PageId::Processes) && runtime.settings().is_installed(Feature::KillProcess) {
+        ui.set_processes(read_processes());
     }
     ui.set_clipboard_parts(
         runtime.settings().is_installed(Feature::ClipboardHistory),
@@ -995,6 +1028,61 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_clipboard(runtime.history(), unix_now(), &|meta| {
         thumbnail(&images, meta.hash, &meta.file)
     });
+}
+
+fn read_processes() -> Option<Vec<ProcInput>> {
+    match zeta_win::processes::list() {
+        Ok(list) => Some(
+            list.into_iter()
+                .map(|p| ProcInput {
+                    pid: p.pid,
+                    parent: p.parent,
+                    name: p.name,
+                    path: p.path,
+                    cpu_time: p.cpu_time,
+                    memory: p.memory,
+                })
+                .collect(),
+        ),
+        Err(err) => {
+            elog!("processes: {err}");
+            None
+        }
+    }
+}
+
+/// End what the person confirmed; what happened, in a sentence.
+fn end_processes(pids: &[u32], force: bool, name: &str) -> String {
+    let own = std::process::id();
+    let mut refused = 0;
+    let mut windowless = 0;
+    for &pid in pids {
+        if zeta_ui::pages::processes::protected(pid, name, own) {
+            refused += 1;
+        } else if !force {
+            if zeta_win::processes::close(pid) == 0 {
+                windowless += 1;
+            }
+        } else if let Err(err) = zeta_win::processes::terminate(pid) {
+            out!("kill process: {name} ({pid}) refused: {err}");
+            refused += 1;
+        }
+    }
+    if windowless > 0 {
+        format!("{name} has no window to close. Use Force end instead.")
+    } else if refused == pids.len() {
+        format!(
+            "Windows would not let Zeta end {name}. It may need administrator rights, which Zeta never asks for."
+        )
+    } else if refused > 0 {
+        format!(
+            "Ended {name}, but Windows kept {refused} of its processes running. They may need administrator rights."
+        )
+    } else if force {
+        format!("Ended {name}.")
+    } else {
+        format!("Asked {name} to close.")
+    }
 }
 
 fn read_ports() -> Option<Vec<PortInput>> {
@@ -1305,6 +1393,7 @@ impl StatusSource for Runtime {
             }
             PageId::CleanUrl => "Cleans the copied link when you press the shortcut".into(),
             PageId::Ports => "See which apps listen on which ports".into(),
+            PageId::Processes => "Search running processes and end them".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),
