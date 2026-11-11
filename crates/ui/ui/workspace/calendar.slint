@@ -1,7 +1,7 @@
 // The Calendar: a month grid with a dot per event, a collapsible panel for
 // the picked day, a day's timed list, and a year of tiny months.
 
-import { Icon, Motion } from "../controls.slint";
+import { Icon, Motion, TipTouch } from "../controls.slint";
 import { AddLine } from "today.slint";
 
 export struct CalCellData {
@@ -67,7 +67,9 @@ component SmallButton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    touch := TouchArea {
+    touch := TipTouch {
+        tip: root.label;
+        tip-window: "island";
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }

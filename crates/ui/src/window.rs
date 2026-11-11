@@ -21,7 +21,7 @@ use crate::pages::keep_awake::{
 };
 use crate::pages::monitor::MonitorView;
 use crate::pages::ports::{PortInput, PortRow, port_rows, summary};
-use crate::pages::processes::{ProcInput, ProcRow};
+use crate::pages::processes::{Line as ProcLine, ProcInput, ProcRow};
 use crate::pages::scrolling::{
     ScrollChange, ScrollSection, ScrollView, frames_value, modifier_at, modifier_options,
 };
@@ -59,6 +59,9 @@ struct State {
     proc_elapsed: u64,
     proc_read_at: Option<std::time::Instant>,
     proc_rows: Vec<ProcRow>,
+    /// What each line on the page is, and which apps are opened up.
+    proc_lines: Vec<ProcLine>,
+    proc_open: std::collections::HashSet<String>,
     /// What the question on screen will end: PIDs, force, name.
     proc_pending: Option<(Vec<u32>, bool, String)>,
     url_groups: Vec<RuleGroupView>,
@@ -712,6 +715,40 @@ impl SettingsUi {
         pad.set_evening(view.evening);
         pad.set_glance(view.glance);
         pad.set_chime(view.chime);
+    }
+
+    /// Sample processes with Discord opened up (a smoke shot).
+    pub fn smoke_processes(&self) {
+        let p = |pid, parent, name: &str, cpu_time, mb: u64| ProcInput {
+            pid,
+            parent,
+            name: name.into(),
+            path: Some(format!("C:\\Apps\\{name}")),
+            cpu_time,
+            memory: mb * 1024 * 1024,
+        };
+        let before = [
+            p(36776, 1, "Dia.exe", 0, 4100),
+            p(30296, 36776, "Dia.exe", 0, 254),
+            p(50448, 1, "Discord.exe", 0, 423),
+            p(14212, 50448, "Discord.exe", 0, 62),
+            p(14300, 50448, "Discord.exe", 0, 40),
+            p(13020, 1, "node.exe", 0, 286),
+            p(std::process::id(), 1, "zeta.exe", 0, 175),
+            p(700, 1, "csrss.exe", 0, 6),
+        ];
+        self.set_processes(Some(before.to_vec()));
+        let mut later = before.to_vec();
+        for (item, used) in later
+            .iter_mut()
+            .zip([700_000, 8_000, 44_000, 26_000, 2_000, 10_000, 8_000, 0])
+        {
+            item.cpu_time = used;
+        }
+        self.state.borrow_mut().proc_read_at =
+            Some(std::time::Instant::now() - std::time::Duration::from_millis(250));
+        self.set_processes(Some(later));
+        self.window.global::<Procs>().invoke_act(1, 6);
     }
 
     /// Only the Calendars section, with sample feeds (a smoke shot).
@@ -1965,71 +2002,65 @@ impl SettingsUi {
     }
 
     pub fn on_processes(&self, f: impl Fn(ProcsAction) + 'static) {
+        use crate::pages::processes::{protected, tree};
         let f = Rc::new(f);
         let procs = self.window.global::<Procs>();
         procs.on_refresh({
             let f = f.clone();
             move || f(ProcsAction::Refresh)
         });
-        for redraw in [true, false] {
-            let (weak, state) = (self.window.as_weak(), self.state.clone());
-            let show = move || {
-                if let Some(window) = weak.upgrade() {
-                    show_procs(&window, &state);
-                }
-            };
-            if redraw {
-                procs.on_search(move |_| show());
-            } else {
-                procs.on_grouping(move |_| show());
+        let (weak, state) = (self.window.as_weak(), self.state.clone());
+        procs.on_search(move |_| {
+            if let Some(window) = weak.upgrade() {
+                show_procs(&window, &state);
             }
-        }
+        });
         let (weak, state, g) = (self.window.as_weak(), self.state.clone(), f.clone());
         procs.on_act(move |index, what| {
             let Some(window) = weak.upgrade() else { return };
-            let mut state = state.borrow_mut();
-            let Some(row) = usize::try_from(index)
+            let mut st = state.borrow_mut();
+            let Some(line) = usize::try_from(index)
                 .ok()
-                .and_then(|i| state.proc_rows.get(i).cloned())
+                .and_then(|i| st.proc_lines.get(i).copied())
             else {
                 return;
             };
-            let first = row.pids[0];
-            let many = row.pids.len();
+            let Some(row) = st.proc_rows.get(line.row).cloned() else {
+                return;
+            };
+            // One process: a line under an opened app, or an app with only one.
+            let one = match line.member {
+                Some(m) => row.members.get(m).map(|m| m.pid),
+                None if row.pids.len() == 1 => Some(row.pids[0]),
+                None => None,
+            };
+            let (pids, label) = match one {
+                Some(pid) => (vec![pid], format!("{} (PID {pid})", row.name)),
+                None => (row.pids.clone(), format!("all {} {} processes", row.pids.len(), row.name)),
+            };
             let (pids, force, question) = match what {
                 0 => (
-                    row.pids.clone(),
+                    pids,
                     false,
                     format!(
-                        "Ask {} to close? It closes the way its window's close button does, so it can ask to save first. Apps that live in the tray may only hide.",
-                        row.name
-                    ),
-                ),
-                1 if many > 1 => (
-                    row.pids.clone(),
-                    true,
-                    format!(
-                        "Force end all {many} {} processes? Anything unsaved in them is lost.",
-                        row.name
+                        "Ask {label} to close? It closes the way its window's close button does, so it can ask to save first. Apps that live in the tray may only hide."
                     ),
                 ),
                 1 => (
-                    row.pids.clone(),
+                    pids,
                     true,
-                    format!(
-                        "Force end {} (PID {first})? Anything unsaved in it is lost.",
-                        row.name
-                    ),
+                    format!("Force end {label}? Anything unsaved is lost."),
                 ),
                 2 => {
-                    let all = state.procs.clone().unwrap_or_default();
+                    let Some(root) = one else { return };
+                    let all = st.procs.clone().unwrap_or_default();
                     let own = std::process::id();
-                    let pids: Vec<u32> = crate::pages::processes::tree(first, &all)
+                    let pids: Vec<u32> = tree(root, &all)
                         .into_iter()
                         .filter(|pid| {
                             all.iter()
                                 .find(|p| p.pid == *pid)
-                                .is_some_and(|p| !crate::pages::processes::protected(p.pid, &p.name, own))
+                                .is_some_and(|p| !protected(p.pid, &p.name, own))
                         })
                         .collect();
                     let children = pids.len().saturating_sub(1);
@@ -2037,25 +2068,30 @@ impl SettingsUi {
                         pids,
                         true,
                         format!(
-                            "Force end {} and the {children} process{} it started? Anything unsaved in them is lost.",
-                            row.name,
+                            "Force end {label} and the {children} process{} it started? Anything unsaved is lost.",
                             if children == 1 { "" } else { "es" }
                         ),
                     )
                 }
                 3 => {
-                    drop(state);
-                    g(ProcsAction::Copy(first.to_string()));
+                    let Some(pid) = one else { return };
+                    drop(st);
+                    g(ProcsAction::Copy(pid.to_string()));
                     return;
                 }
-                4 | 5 => {
+                5 => {
                     let Some(path) = row.path.clone() else { return };
-                    drop(state);
-                    g(if what == 4 {
-                        ProcsAction::Copy(path)
-                    } else {
-                        ProcsAction::Reveal(path)
-                    });
+                    drop(st);
+                    g(ProcsAction::Reveal(path));
+                    return;
+                }
+                6 => {
+                    let key = row.name.to_lowercase();
+                    if !st.proc_open.remove(&key) {
+                        st.proc_open.insert(key);
+                    }
+                    drop(st);
+                    show_procs(&window, &state);
                     return;
                 }
                 _ => return,
@@ -2063,7 +2099,7 @@ impl SettingsUi {
             if pids.is_empty() {
                 return;
             }
-            state.proc_pending = Some((pids, force, row.name.clone()));
+            st.proc_pending = Some((pids, force, row.name.clone()));
             window.global::<Procs>().set_confirm(question.into());
         });
         let (weak, state) = (self.window.as_weak(), self.state.clone());
@@ -2079,13 +2115,14 @@ impl SettingsUi {
 }
 
 fn show_procs(window: &SettingsWindow, state: &Rc<RefCell<State>>) {
-    use crate::pages::processes::{cpu_text, memory_text, proc_rows};
+    use crate::pages::processes::{cpu_text, lines, memory_text, proc_rows};
     let procs = window.global::<Procs>();
     let mut state = state.borrow_mut();
     let Some(list) = state.procs.as_ref() else {
         procs.set_failed(true);
         procs.set_rows(model(Vec::new()));
         state.proc_rows.clear();
+        state.proc_lines.clear();
         return;
     };
     procs.set_failed(false);
@@ -2097,39 +2134,64 @@ fn show_procs(window: &SettingsWindow, state: &Rc<RefCell<State>>) {
         cores,
         std::process::id(),
         procs.get_query().as_str(),
-        procs.get_grouped(),
     );
     let total = list.len();
-    let matching = rows.len();
+    let apps = rows.len();
     rows.truncate(PROC_ROWS_SHOWN);
     procs.set_summary(
-        if matching > rows.len() {
+        if apps > rows.len() {
             format!(
-                "{total} processes, busiest first. The top {} are shown; search to find the rest.",
+                "{total} processes in {apps} apps, busiest first. The top {} are shown; search to find the rest.",
                 rows.len()
             )
         } else {
-            format!("{total} processes, busiest first")
+            format!("{total} processes in {apps} apps, busiest first")
         }
         .into(),
     );
+    let shown = lines(&rows, &state.proc_open);
     procs.set_rows(model(
-        rows.iter()
-            .map(|row| ProcRowData {
-                name: row.name.as_str().into(),
-                detail: if row.pids.len() > 1 {
-                    format!("{} processes", row.pids.len())
-                } else {
-                    format!("PID {}", row.pids[0])
+        shown
+            .iter()
+            .map(|line| {
+                let row = &rows[line.row];
+                match line.member.and_then(|m| row.members.get(m)) {
+                    Some(m) => ProcRowData {
+                        name: format!("PID {}", m.pid).into(),
+                        detail: "".into(),
+                        cpu: cpu_text(m.cpu).into(),
+                        memory: memory_text(m.memory).into(),
+                        protected: row.protected,
+                        child: true,
+                        expandable: false,
+                        expanded: false,
+                        single: true,
+                        has_path: false,
+                    },
+                    None => {
+                        let many = row.pids.len() > 1;
+                        ProcRowData {
+                            name: row.name.as_str().into(),
+                            detail: if many {
+                                format!("{} processes", row.pids.len())
+                            } else {
+                                format!("PID {}", row.pids[0])
+                            }
+                            .into(),
+                            cpu: cpu_text(row.cpu).into(),
+                            memory: memory_text(row.memory).into(),
+                            protected: row.protected,
+                            child: false,
+                            expandable: many,
+                            expanded: many && state.proc_open.contains(&row.name.to_lowercase()),
+                            single: !many,
+                            has_path: row.path.is_some(),
+                        }
+                    }
                 }
-                .into(),
-                cpu: cpu_text(row.cpu).into(),
-                memory: memory_text(row.memory).into(),
-                protected: row.protected,
-                single: row.pids.len() == 1,
-                has_path: row.path.is_some(),
             })
             .collect(),
     ));
     state.proc_rows = rows;
+    state.proc_lines = shown;
 }

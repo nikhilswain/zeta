@@ -1,24 +1,28 @@
 // Kill process: search running processes and end them.
 
 import { Button, LineEdit, Palette } from "std-widgets.slint";
-import { CardGroup, InfoBar, Icon, OnOffSwitch, SettingCard, Tone, Motion } from "../controls.slint";
+import { CardGroup, Chevron, InfoBar, Icon, SettingCard, Tone, Motion, TipTouch } from "../controls.slint";
 
 export struct ProcRowData {
     name: string,
-    /// "PID 1234" or "12 processes".
+    /// "PID 1234" or "12 processes"; empty on a process under its app.
     detail: string,
     cpu: string,
     memory: string,
     /// Windows itself or Zeta: never ended.
     protected: bool,
-    /// Ask to close works only for a single process with a window to ask.
+    /// A process listed under its opened app.
+    child: bool,
+    /// An app with several processes, which opens to list them.
+    expandable: bool,
+    expanded: bool,
+    /// One process: it has a PID to copy and a tree to end.
     single: bool,
     has-path: bool,
 }
 
 export global Procs {
     in-out property <string> query;
-    in-out property <bool> grouped: true;
     in property <[ProcRowData]> rows;
     in property <string> summary;
     in property <bool> failed;
@@ -28,9 +32,8 @@ export global Procs {
     in property <string> notice;
     callback search(string);
     callback refresh();
-    callback grouping(bool);
-    /// A row's index and what to do: 0 end, 1 force end, 2 end tree,
-    /// 3 copy PID, 4 copy path, 5 open its folder.
+    /// A line's index and what to do: 0 end, 1 force end, 2 end tree,
+    /// 3 copy PID, 5 open its folder, 6 open or close the app.
     callback act(int, int);
     callback answer(bool);
 }
@@ -48,7 +51,8 @@ component RowButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
-    touch := TouchArea {
+    touch := TipTouch {
+        tip: root.label;
         clicked => { root.clicked(); }
     }
     Icon {
@@ -61,47 +65,68 @@ component RowButton inherits Rectangle {
 component ProcCard inherits SettingCard {
     in property <ProcRowData> item;
     callback act(int);
+    nested: root.item.child;
+    clickable: root.item.expandable;
+    clicked => { root.act(6); }
     title: root.item.name;
-    description: root.item.detail + "  ·  CPU " + root.item.cpu + "  ·  " + root.item.memory;
+    description: (root.item.detail == "" ? "" : root.item.detail + "  ·  ") + "CPU " + root.item.cpu + "  ·  " + root.item.memory;
     HorizontalLayout {
         alignment: end;
-        spacing: 2px;
-        if root.item.protected: Text {
-            text: "Protected";
-            font-size: 12px;
-            color: Tone.secondary-text;
-            vertical-alignment: center;
+        spacing: 4px;
+        if root.item.protected: VerticalLayout {
+            alignment: center;
+            Text {
+                text: "Protected";
+                font-size: 12px;
+                color: Tone.secondary-text;
+            }
         }
-        if !root.item.protected: Button {
-            y: (parent.height - self.height) / 2;
-            text: "End";
-            accessible-label: "End " + root.item.name;
-            clicked => { root.act(0); }
+        if !root.item.protected: VerticalLayout {
+            alignment: center;
+            Button {
+                text: "End";
+                accessible-label: "End " + root.item.name;
+                clicked => { root.act(0); }
+            }
         }
-        if !root.item.protected: Button {
-            y: (parent.height - self.height) / 2;
-            text: "Force end";
-            accessible-label: "Force end " + root.item.name;
-            clicked => { root.act(1); }
+        if !root.item.protected: VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.item.expandable ? "Force end all" : "Force end";
+                accessible-label: "Force end " + root.item.name;
+                clicked => { root.act(1); }
+            }
         }
-        if !root.item.protected && root.item.single: RowButton {
-            y: (parent.height - self.height) / 2;
-            icon: "\u{E8EF}";
-            danger: true;
-            label: "End " + root.item.name + " and everything it started";
-            clicked => { root.act(2); }
+        if !root.item.protected && root.item.single: VerticalLayout {
+            alignment: center;
+            RowButton {
+                icon: "\u{E8EF}";
+                danger: true;
+                label: "End tree: this process and everything it started";
+                clicked => { root.act(2); }
+            }
         }
-        if root.item.single: RowButton {
-            y: (parent.height - self.height) / 2;
-            icon: "\u{E8C8}";
-            label: "Copy the PID of " + root.item.name;
-            clicked => { root.act(3); }
+        if root.item.single: VerticalLayout {
+            alignment: center;
+            RowButton {
+                icon: "\u{E8C8}";
+                label: "Copy PID";
+                clicked => { root.act(3); }
+            }
         }
-        if root.item.has-path: RowButton {
-            y: (parent.height - self.height) / 2;
-            icon: "\u{E838}";
-            label: "Open the folder of " + root.item.name;
-            clicked => { root.act(5); }
+        if root.item.has-path: VerticalLayout {
+            alignment: center;
+            RowButton {
+                icon: "\u{E838}";
+                label: "Open file location";
+                clicked => { root.act(5); }
+            }
+        }
+        if root.item.expandable: VerticalLayout {
+            alignment: center;
+            Chevron {
+                text: root.item.expanded ? "\u{E70D}" : "\u{E76C}";
+            }
         }
     }
 }
@@ -116,14 +141,20 @@ export component ProcessesPage inherits VerticalLayout {
             alignment: end;
             spacing: 8px;
             padding-right: 12px;
-            Button {
-                text: "End";
-                primary: true;
-                clicked => { Procs.answer(true); }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "End";
+                    primary: true;
+                    clicked => { Procs.answer(true); }
+                }
             }
-            Button {
-                text: "Cancel";
-                clicked => { Procs.answer(false); }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Cancel";
+                    clicked => { Procs.answer(false); }
+                }
             }
         }
     }
@@ -138,18 +169,6 @@ export component ProcessesPage inherits VerticalLayout {
         Button {
             text: "Refresh";
             clicked => { Procs.refresh(); }
-        }
-    }
-    CardGroup {
-        SettingCard {
-            icon: "\u{E8FD}";
-            title: "Group by app";
-            description: "One row per app, with all its processes together";
-            OnOffSwitch {
-                checked <=> Procs.grouped;
-                label: "Group by app";
-                toggled(on) => { Procs.grouping(on); }
-            }
         }
     }
     Text {

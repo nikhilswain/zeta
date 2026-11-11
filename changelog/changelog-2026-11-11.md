@@ -9,6 +9,7 @@
 - 18:26 — Island Clipboard tab in place of Links: history with picture thumbnails, click to paste into the last window, drag out, copy, pin, delete, search, pinned filter, clear recent
 - 18:26 — Agents tab: Claude's real plan limits from Claude Code's own usage check, every 5 minutes
 - 18:26 — Kill process: search running processes and end one, a whole app or a process tree, each after asking; Port manager rows can stop their app; both now sit in a new Developer section
+- 20:20 — Hover tooltips on every icon-only button in Settings and the island; Features page pills centred beside their button; Kill process always groups by app, with a dropdown of each app's processes to end one or all
 
 ## Decided
 

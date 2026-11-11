@@ -122,6 +122,12 @@ impl UiHost {
     }
 
     /// The Workspace page's Calendars alone, with sample feeds.
+    pub fn smoke_processes(&self) {
+        if let Some(ui) = &self.ui {
+            ui.smoke_processes();
+        }
+    }
+
     pub fn smoke_calendars(&self) {
         if let Some(ui) = &self.ui {
             ui.smoke_calendars();

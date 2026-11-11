@@ -2,7 +2,7 @@
 //! Kill process page: running processes as rows, busiest first, with the
 //! ones Windows needs kept out of reach.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// One process, as read from Windows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,11 +16,21 @@ pub struct ProcInput {
     pub memory: u64,
 }
 
+/// One process inside an app's row, shown when the row is opened.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Member {
+    pub pid: u32,
+    pub cpu: f32,
+    pub memory: u64,
+}
+
+/// One app: every running process with the same file name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProcRow {
     pub name: String,
-    /// Every process in the row: one, or all of a grouped app's.
+    /// Every process in the row, busiest first.
     pub pids: Vec<u32>,
+    pub members: Vec<Member>,
     /// Share of the whole processor since the last read, 0..100.
     pub cpu: f32,
     pub memory: u64,
@@ -61,7 +71,6 @@ pub fn proc_rows(
     cores: u32,
     own: u32,
     query: &str,
-    grouped: bool,
 ) -> Vec<ProcRow> {
     let budget = (elapsed_ticks as f64 * f64::from(cores.max(1))).max(1.0);
     let query = query.trim().to_lowercase();
@@ -84,9 +93,15 @@ pub fn proc_rows(
         };
         let shielded = protected(p.pid, &p.name, own);
         let key = p.name.to_lowercase();
-        if grouped && let Some(&at) = by_name.get(&key) {
+        let member = Member {
+            pid: p.pid,
+            cpu,
+            memory: p.memory,
+        };
+        if let Some(&at) = by_name.get(&key) {
             let row = &mut rows[at];
             row.pids.push(p.pid);
+            row.members.push(member);
             row.cpu += cpu;
             row.memory += p.memory;
             row.protected |= shielded;
@@ -99,11 +114,17 @@ pub fn proc_rows(
         rows.push(ProcRow {
             name: p.name.clone(),
             pids: vec![p.pid],
+            members: vec![member],
             cpu,
             memory: p.memory,
             path: p.path.clone(),
             protected: shielded,
         });
+    }
+    for row in &mut rows {
+        row.members
+            .sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.memory.cmp(&a.memory)));
+        row.pids = row.members.iter().map(|m| m.pid).collect();
     }
     rows.sort_by(|a, b| {
         b.cpu
@@ -112,6 +133,30 @@ pub fn proc_rows(
             .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     rows
+}
+
+/// What one line on the page shows: an app, or one of its processes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Line {
+    pub row: usize,
+    /// `None` for the app itself.
+    pub member: Option<usize>,
+}
+
+/// Lines for the page: each app, then its processes when it is open
+/// (apps with one process have nothing to open).
+pub fn lines(rows: &[ProcRow], open: &HashSet<String>) -> Vec<Line> {
+    let mut out = Vec::new();
+    for (row, app) in rows.iter().enumerate() {
+        out.push(Line { row, member: None });
+        if app.members.len() > 1 && open.contains(&app.name.to_lowercase()) {
+            out.extend((0..app.members.len()).map(|m| Line {
+                row,
+                member: Some(m),
+            }));
+        }
+    }
+    out
 }
 
 /// `root` and everything it started, deepest first, so children cannot be
@@ -184,13 +229,12 @@ mod tests {
         ];
         let before: HashMap<u32, u64> = [(10, 100), (11, 100), (20, 0)].into();
         // 1000 ticks on 2 cores: 2000 ticks of budget.
-        let flat = proc_rows(&now, &before, 1000, 2, 99, "", false);
-        assert_eq!(flat[0].pids, vec![11]);
-        assert_eq!(flat[0].cpu, 20.0);
-        assert_eq!(flat.len(), 5);
-        let grouped = proc_rows(&now, &before, 1000, 2, 99, "", true);
+        let grouped = proc_rows(&now, &before, 1000, 2, 99, "");
+        assert_eq!(grouped.len(), 4);
         assert_eq!(grouped[0].name, "chrome.exe");
-        assert_eq!(grouped[0].pids, vec![10, 11]);
+        // The busier process comes first inside its app.
+        assert_eq!(grouped[0].pids, vec![11, 10]);
+        assert_eq!(grouped[0].members[0].cpu, 20.0);
         assert_eq!(grouped[0].cpu, 30.0);
         assert_eq!(grouped[0].memory, 300);
         assert!(
@@ -208,12 +252,33 @@ mod tests {
                 .protected
         );
         assert!(!grouped[0].protected);
-        let found = proc_rows(&now, &before, 1000, 2, 99, "NODE", true);
+        let found = proc_rows(&now, &before, 1000, 2, 99, "NODE");
         assert_eq!(found.len(), 1);
+        assert_eq!(proc_rows(&now, &before, 1000, 2, 99, "2")[0].pids, vec![20]);
+    }
+
+    #[test]
+    fn an_open_app_lists_its_processes_under_it() {
+        let now = [
+            p(10, 1, "Discord.exe", 0, 100),
+            p(11, 10, "Discord.exe", 0, 200),
+            p(20, 1, "node.exe", 0, 50),
+        ];
+        let rows = proc_rows(&now, &HashMap::new(), 0, 1, 99, "");
+        let closed = lines(&rows, &HashSet::new());
+        assert_eq!(closed.len(), 2);
+        let open: HashSet<String> = ["discord.exe".to_string(), "node.exe".to_string()].into();
+        let opened = lines(&rows, &open);
+        // node.exe has one process: nothing to open.
+        assert_eq!(opened.len(), 4);
         assert_eq!(
-            proc_rows(&now, &before, 1000, 2, 99, "2", false)[0].pids,
-            vec![20]
+            opened[1],
+            Line {
+                row: 0,
+                member: Some(0)
+            }
         );
+        assert_eq!(rows[0].members[opened[2].member.unwrap()].pid, 10);
     }
 
     #[test]

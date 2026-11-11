@@ -1,7 +1,7 @@
 // Port manager: the ports apps listen on.
 
 import { Button, LineEdit, Palette } from "std-widgets.slint";
-import { CardGroup, InfoBar, Icon, SettingCard, Tone, Motion } from "../controls.slint";
+import { CardGroup, InfoBar, Icon, SettingCard, Tone, Motion, TipTouch } from "../controls.slint";
 
 export struct PortRowData {
     port: int,
@@ -40,7 +40,8 @@ component CopyButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
-    touch := TouchArea {
+    touch := TipTouch {
+        tip: root.label;
         clicked => { root.clicked(); }
     }
     Icon {

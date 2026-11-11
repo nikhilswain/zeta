@@ -253,3 +253,73 @@ export component OnOffSwitch inherits HorizontalLayout {
         toggled => { root.toggled(self.checked); }
     }
 }
+
+/// The hover label for an icon-only button, drawn by the window's TipLayer.
+export global Tip {
+    in-out property <string> text;
+    /// Which window's layer draws it: "settings" or "island".
+    in-out property <string> window;
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> w;
+    in-out property <length> h;
+}
+
+/// A TouchArea that shows `tip` after a short hover, as Windows tooltips do.
+export component TipTouch inherits TouchArea {
+    in property <string> tip;
+    in property <string> tip-window: "settings";
+    Timer {
+        interval: 500ms;
+        running: root.has-hover && !root.pressed && root.tip != ""
+            && !(Tip.text == root.tip && Tip.window == root.tip-window);
+        triggered => {
+            Tip.window = root.tip-window;
+            Tip.x = root.absolute-position.x;
+            Tip.y = root.absolute-position.y;
+            Tip.w = root.width;
+            Tip.h = root.height;
+            Tip.text = root.tip;
+        }
+    }
+    changed has-hover => {
+        if !self.has-hover && Tip.text == root.tip {
+            Tip.text = "";
+        }
+    }
+    changed pressed => {
+        if self.pressed {
+            Tip.text = "";
+        }
+    }
+}
+
+/// Covers its window and draws the tooltip; takes no input.
+export component TipLayer inherits Rectangle {
+    in property <string> window: "settings";
+    in property <bool> dark: Tone.dark;
+    if Tip.text != "" && Tip.window == root.window: Rectangle {
+        property <length> below: Tip.y + Tip.h + 6px;
+        width: min(label.preferred-width + 16px, root.width - 16px);
+        height: 26px;
+        x: max(8px, min(Tip.x + Tip.w / 2 - self.width / 2, root.width - self.width - 8px));
+        y: self.below + self.height > root.height - 4px ? Tip.y - self.height - 6px : self.below;
+        border-radius: 4px;
+        background: root.dark ? #2c2c2c : #f9f9f9;
+        border-width: 1px;
+        border-color: root.dark ? #00000066 : #0000001a;
+        drop-shadow-blur: 8px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000040;
+        label := Text {
+            x: 8px;
+            width: parent.width - 16px;
+            height: parent.height;
+            text: Tip.text;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+            color: root.dark ? #ffffff : #1b1b1b;
+        }
+    }
+}

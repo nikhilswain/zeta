@@ -1,4 +1,5 @@
 import { Palette } from "std-widgets.slint";
+import { TipLayer } from "controls.slint";
 import { Shell, Nav, NavEntry, Crumb, SearchRow } from "shell.slint";
 import { Motion, Tone } from "controls.slint";
 import { HomePage, GroupPage, Home, HomeCardData, ReleaseData } from "pages/home.slint";
@@ -69,5 +70,9 @@ export component SettingsWindow inherits Window {
             && Nav.current != "scrolling" && Nav.current != "island" && Nav.current != "ports" && Nav.current != "processes" && Nav.current != "scratchpad"
             && Nav.current != "color-picker" && Nav.current != "snippets" && Nav.current != "launcher"
             && Nav.current != "monitor": GroupPage { group: Nav.current; }
+    }
+    TipLayer {
+        width: root.width;
+        height: root.height;
     }
 }

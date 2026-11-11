@@ -1,7 +1,7 @@
 // The expanded note: it grows out of its tile to fill the Workspace. The
 // line with the cursor shows its marks as typed; every other line renders.
 
-import { Icon, Motion } from "../controls.slint";
+import { Icon, Motion, TipTouch } from "../controls.slint";
 import { Paper, PaperCard, NoteLine, NoteLineData } from "tiles.slint";
 
 export struct EditorRowData {
@@ -42,7 +42,9 @@ component ToolButton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    touch := TouchArea {
+    touch := TipTouch {
+        tip: root.name;
+        tip-window: "island";
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }

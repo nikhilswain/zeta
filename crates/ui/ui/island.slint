@@ -1,7 +1,7 @@
 // The island: a liquid black shape at the top of the screen. The shape is a
 // rendered image (crates/ui/src/island/goo.rs); this file lays content over it.
 
-import { Icon, Motion } from "controls.slint";
+import { Icon, Motion, TipTouch, TipLayer } from "controls.slint";
 import { WorkspaceGrid, ViewSwitch } from "workspace/workspace.slint";
 import { NoteMenu, NewMenu, MoreMenu, TaskMenu, UndoToast, TrashRowData } from "workspace/menu.slint";
 import { NoteEditor, EditorRowData, JumpData } from "workspace/editor.slint";
@@ -172,7 +172,9 @@ component IslandButton inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    touch := TouchArea {
+    touch := TipTouch {
+        tip: root.label;
+        tip-window: "island";
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -210,7 +212,9 @@ component TabChip inherits Rectangle {
         font-size: 13px;
         color: touch.has-hover ? white : #ffffffb3;
     }
-    touch := TouchArea {
+    touch := TipTouch {
+        tip: root.icon-only ? root.label : "";
+        tip-window: "island";
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -239,7 +243,9 @@ component RoundButton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    touch := TouchArea {
+    touch := TipTouch {
+        tip: root.label;
+        tip-window: "island";
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -462,7 +468,9 @@ component ClipButton inherits Rectangle {
         font-size: 11px;
         color: root.on ? #ffd76a : white;
     }
-    touch := TouchArea {
+    touch := TipTouch {
+        tip: root.label;
+        tip-window: "island";
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -2905,5 +2913,11 @@ export component Island inherits Window {
                 }
             }
         }
+    }
+    TipLayer {
+        window: "island";
+        dark: true;
+        width: root.width;
+        height: root.height;
     }
 }

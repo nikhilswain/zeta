@@ -60,19 +60,22 @@ component Tab inherits Rectangle {
     }
 }
 
-component StatePill inherits Rectangle {
+component StatePill inherits VerticalLayout {
     in property <string> text;
-    height: 22px;
-    border-radius: 11px;
-    background: Tone.subtle-selected;
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        Text {
-            text: root.text;
-            font-size: 12px;
-            vertical-alignment: center;
-            color: Tone.secondary-text;
+    alignment: center;
+    Rectangle {
+        height: 22px;
+        border-radius: 11px;
+        background: Tone.subtle-selected;
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            Text {
+                text: root.text;
+                font-size: 12px;
+                vertical-alignment: center;
+                color: Tone.secondary-text;
+            }
         }
     }
 }

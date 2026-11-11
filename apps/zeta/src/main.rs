@@ -1528,6 +1528,9 @@ fn smoke_step(
         host.borrow().smoke_calendars();
     } else {
         host.borrow_mut().show_quietly(page);
+        if *page == "processes" {
+            host.borrow().smoke_processes();
+        }
     }
     slint::Timer::single_shot(Duration::from_millis(400), move || {
         let path = dir.join(format!("{:02}-{page}.png", index + 1));

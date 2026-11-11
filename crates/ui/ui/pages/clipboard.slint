@@ -1,7 +1,7 @@
 // Clipboard history: search, copy again, pin and delete.
 
 import { Button, LineEdit, Palette } from "std-widgets.slint";
-import { CardGroup, InfoBar, Icon, SettingCard, Tone, Motion } from "../controls.slint";
+import { CardGroup, InfoBar, Icon, SettingCard, Tone, Motion, TipTouch } from "../controls.slint";
 
 export struct ClipRowData {
     label: string,
@@ -43,7 +43,8 @@ component IconButton inherits Rectangle {
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
 
-    touch := TouchArea {
+    touch := TipTouch {
+        tip: root.label;
         clicked => { root.clicked(); }
     }
     Icon {
