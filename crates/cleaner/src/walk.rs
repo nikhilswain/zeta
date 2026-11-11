@@ -365,6 +365,7 @@ mod tests {
                 cargo_home: none.clone(),
                 scoop: none.clone(),
                 gopath: none,
+                npm_roots: Vec::new(),
             }
         }
     }

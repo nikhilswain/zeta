@@ -22,7 +22,9 @@ use crate::pages::keep_awake::{
 use crate::pages::monitor::MonitorView;
 use crate::pages::ports::{PortInput, PortRow, port_rows, summary};
 mod cleaner;
+mod uninstaller;
 pub use cleaner::{CleanerAction, CleanerNews};
+pub use uninstaller::{AppsAction, AppsNews};
 
 use crate::pages::processes::{Line as ProcLine, ProcInput, ProcRow};
 use crate::pages::scrolling::{
@@ -1700,6 +1702,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Ports => "\u{E968}",
         PageId::Processes => "\u{E71A}",
         PageId::Cleaner => "\u{E74D}",
+        PageId::Uninstaller => "\u{E7B8}",
         PageId::Scratchpad => "\u{E70B}",
         PageId::ColorPicker => "\u{E790}",
         PageId::Snippets => "\u{E8C8}",

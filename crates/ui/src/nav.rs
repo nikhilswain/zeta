@@ -55,6 +55,7 @@ pub enum PageId {
     Ports,
     Processes,
     Cleaner,
+    Uninstaller,
     Scratchpad,
     ColorPicker,
     Snippets,
@@ -62,7 +63,7 @@ pub enum PageId {
 }
 
 impl PageId {
-    pub const ALL: [PageId; 13] = [
+    pub const ALL: [PageId; 14] = [
         PageId::KeepAwake,
         PageId::WindowLayout,
         PageId::Clipboard,
@@ -72,6 +73,7 @@ impl PageId {
         PageId::Ports,
         PageId::Processes,
         PageId::Cleaner,
+        PageId::Uninstaller,
         PageId::Scratchpad,
         PageId::ColorPicker,
         PageId::Snippets,
@@ -89,6 +91,7 @@ impl PageId {
             PageId::Ports => "ports",
             PageId::Processes => "processes",
             PageId::Cleaner => "cleaner",
+            PageId::Uninstaller => "uninstaller",
             PageId::Scratchpad => "scratchpad",
             PageId::ColorPicker => "color-picker",
             PageId::Snippets => "snippets",
@@ -107,6 +110,7 @@ impl PageId {
             PageId::Ports => "Port manager",
             PageId::Processes => "Kill process",
             PageId::Cleaner => "Cleaner",
+            PageId::Uninstaller => "Uninstaller",
             PageId::Scratchpad => "Workspace",
             PageId::ColorPicker => "Color picker",
             PageId::Snippets => "Text snippets",
@@ -126,6 +130,7 @@ impl PageId {
             PageId::Ports => Feature::PortManager,
             PageId::Processes => Feature::KillProcess,
             PageId::Cleaner => Feature::Cleaner,
+            PageId::Uninstaller => Feature::Uninstaller,
             PageId::Scratchpad => Feature::Scratchpad,
             PageId::ColorPicker => Feature::ColorPicker,
             PageId::Snippets => Feature::TextSnippets,
@@ -144,6 +149,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         Feature::PortManager => Some(PageId::Ports),
         Feature::KillProcess => Some(PageId::Processes),
         Feature::Cleaner => Some(PageId::Cleaner),
+        Feature::Uninstaller => Some(PageId::Uninstaller),
         Feature::Scratchpad => Some(PageId::Scratchpad),
         Feature::ColorPicker => Some(PageId::ColorPicker),
         Feature::TextSnippets => Some(PageId::Snippets),

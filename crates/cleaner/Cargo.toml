@@ -7,3 +7,4 @@ rust-version.workspace = true
 description = "Finds build folders, tool caches and installer leftovers, and deletes them without following links"
 
 [dependencies]
+serde_json.workspace = true

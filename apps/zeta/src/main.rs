@@ -45,6 +45,7 @@ mod snippets;
 #[allow(dead_code)]
 mod status;
 mod ui_host;
+mod uninstaller;
 mod workspace;
 
 const USAGE: &str = "\
@@ -1470,7 +1471,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 26] = [
+const SMOKE_PAGES: [&str; 27] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1492,6 +1493,7 @@ const SMOKE_PAGES: [&str; 26] = [
     "developer",
     "processes",
     "cleaner",
+    "uninstaller",
     "scratchpad",
     "scratchpad-calendars",
     "color-picker",
@@ -1535,6 +1537,9 @@ fn smoke_step(
         }
         if *page == "cleaner" {
             host.borrow().smoke_cleaner();
+        }
+        if *page == "uninstaller" {
+            host.borrow().smoke_apps();
         }
     }
     slint::Timer::single_shot(Duration::from_millis(400), move || {

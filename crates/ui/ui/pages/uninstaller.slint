@@ -1,0 +1,167 @@
+// Uninstaller: everything installed, from Windows and from package managers.
+
+import { Button, ComboBox, LineEdit, Palette } from "std-widgets.slint";
+import { CardGroup, Icon, InfoBar, SettingCard, Tone, Motion, TipTouch } from "../controls.slint";
+
+export struct AppRowData {
+    title: string,
+    detail: string,
+    /// "" while not known.
+    size: string,
+    can-open: bool,
+    /// Removing it needs administrator rights.
+    admin: bool,
+}
+
+export global Apps {
+    in-out property <string> query;
+    in-out property <int> sort;
+    in-out property <int> source;
+    in property <[string]> sorts;
+    in property <[string]> sources;
+    in property <[AppRowData]> rows;
+    in property <bool> loading;
+    /// An uninstall is under way.
+    in property <bool> busy;
+    in property <string> status;
+    /// The question waiting for an answer; "" for none.
+    in property <string> confirm;
+    /// The question is about a command to copy, not an uninstall to run.
+    in property <bool> confirm-copy;
+    callback search(string);
+    callback changed();
+    callback refresh();
+    callback uninstall(int);
+    callback open(int);
+    callback answer(bool);
+}
+
+component OpenButton inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background: touch.pressed ? Tone.subtle-selected : touch.has-hover ? Tone.subtle-hover : transparent;
+    animate background { duration: Motion.fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    touch := TipTouch {
+        tip: root.label;
+        clicked => { root.clicked(); }
+    }
+    Icon {
+        text: "\u{E838}";
+        font-size: 14px;
+        color: Palette.foreground;
+    }
+}
+
+component AppCard inherits SettingCard {
+    in property <AppRowData> item;
+    callback uninstall;
+    callback open;
+    title: root.item.title;
+    description: root.item.detail;
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.item.size;
+                font-size: 13px;
+                color: Palette.foreground;
+            }
+        }
+        if root.item.can-open: VerticalLayout {
+            alignment: center;
+            OpenButton {
+                label: "Open install folder";
+                clicked => { root.open(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Uninstall";
+                enabled: !Apps.busy;
+                accessible-label: "Uninstall " + root.item.title;
+                clicked => { root.uninstall(); }
+            }
+        }
+    }
+}
+
+export component UninstallerPage inherits VerticalLayout {
+    spacing: 8px;
+
+    if Apps.confirm != "": InfoBar {
+        warning: true;
+        message: Apps.confirm;
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            padding-right: 12px;
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: Apps.confirm-copy ? "Copy command" : "Uninstall";
+                    primary: true;
+                    clicked => { Apps.answer(true); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Cancel";
+                    clicked => { Apps.answer(false); }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        LineEdit {
+            placeholder-text: "Search by name or publisher";
+            accessible-label: "Search by name or publisher";
+            text <=> Apps.query;
+            edited(text) => { Apps.search(text); }
+        }
+        ComboBox {
+            width: 190px;
+            model: Apps.sources;
+            current-index <=> Apps.source;
+            selected => { Apps.changed(); }
+        }
+        ComboBox {
+            width: 150px;
+            model: Apps.sorts;
+            current-index <=> Apps.sort;
+            selected => { Apps.changed(); }
+        }
+        Button {
+            text: "Refresh";
+            enabled: !Apps.loading && !Apps.busy;
+            clicked => { Apps.refresh(); }
+        }
+    }
+    Text {
+        text: Apps.status;
+        font-size: 12px;
+        color: Tone.secondary-text;
+        wrap: word-wrap;
+    }
+    if !Apps.loading && Apps.rows.length == 0: Text {
+        text: "Nothing matches";
+        color: Tone.secondary-text;
+    }
+    CardGroup {
+        for item[index] in Apps.rows: AppCard {
+            item: item;
+            uninstall => { Apps.uninstall(index); }
+            open => { Apps.open(index); }
+        }
+    }
+}

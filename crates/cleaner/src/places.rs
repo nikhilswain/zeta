@@ -20,23 +20,40 @@ pub struct Env {
     pub cargo_home: PathBuf,
     pub scoop: PathBuf,
     pub gopath: PathBuf,
+    /// Where `npm install -g` puts packages: %APPDATA%\npm, and beside the
+    /// node.exe on PATH (nvm and the official installer put them there).
+    pub npm_roots: Vec<PathBuf>,
 }
 
 impl Env {
     pub fn from_system() -> Option<Env> {
         let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
         let home = var("USERPROFILE")?;
+        let roaming = var("APPDATA").unwrap_or_else(|| home.join("AppData\\Roaming"));
         Some(Env {
             local: var("LOCALAPPDATA").unwrap_or_else(|| home.join("AppData\\Local")),
-            roaming: var("APPDATA").unwrap_or_else(|| home.join("AppData\\Roaming")),
+            roaming: roaming.clone(),
             temp: var("TEMP").unwrap_or_else(|| home.join("AppData\\Local\\Temp")),
             program_data: var("ProgramData").unwrap_or_else(|| PathBuf::from("C:\\ProgramData")),
             cargo_home: var("CARGO_HOME").unwrap_or_else(|| home.join(".cargo")),
             scoop: var("SCOOP").unwrap_or_else(|| home.join("scoop")),
             gopath: var("GOPATH").unwrap_or_else(|| home.join("go")),
+            npm_roots: npm_roots(&roaming),
             home,
         })
     }
+}
+
+fn npm_roots(roaming: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![roaming.join("npm\\node_modules")];
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if let Some(dir) = std::env::split_paths(&path).find(|d| d.join("node.exe").is_file()) {
+        let beside = dir.join("node_modules");
+        if !roots.contains(&beside) {
+            roots.push(beside);
+        }
+    }
+    roots
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,6 +173,7 @@ mod tests {
             cargo_home: home.join(".cargo"),
             scoop: home.join("scoop"),
             gopath: home.join("go"),
+            npm_roots: Vec::new(),
             home,
         }
     }

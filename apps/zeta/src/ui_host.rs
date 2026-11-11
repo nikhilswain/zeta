@@ -32,7 +32,7 @@ use zeta_ui::pages::window_layout::{WindowLayoutChange, WindowLayoutView, shortc
 use zeta_ui::slint;
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::window::{
-    CleanerAction, FeedRow, PortsAction, ProcsAction, ScratchpadChange, SettingsUi,
+    AppsAction, CleanerAction, FeedRow, PortsAction, ProcsAction, ScratchpadChange, SettingsUi,
     WorkspaceSwitch, WorkspaceView,
 };
 
@@ -129,6 +129,91 @@ impl UiHost {
         if let Some(ui) = &self.ui {
             ui.smoke_processes();
         }
+    }
+
+    pub fn smoke_apps(&self) {
+        let Some(ui) = &self.ui else { return };
+        let now = std::time::SystemTime::now();
+        let day = std::time::Duration::from_secs(86_400);
+        use zeta_cleaner::{Installed, Remove, Source};
+        let app = |source,
+                   name: &str,
+                   version: &str,
+                   publisher: &str,
+                   mb: Option<u64>,
+                   days: u32,
+                   remove| Installed {
+            source,
+            id: name.to_lowercase(),
+            name: name.into(),
+            version: version.into(),
+            publisher: publisher.into(),
+            bytes: mb.map(|m| m << 20),
+            installed: Some(now - day * days),
+            location: Some(std::env::temp_dir()),
+            remove,
+        };
+        let own = || Remove::Uninstaller {
+            program: "uninstall.exe".into(),
+            args: String::new(),
+        };
+        ui.smoke_apps(vec![
+            app(
+                Source::Windows,
+                "Blender",
+                "4.2",
+                "Blender Foundation",
+                Some(1200),
+                300,
+                own(),
+            ),
+            app(
+                Source::Windows,
+                "Zoom Workplace",
+                "6.2",
+                "Zoom",
+                Some(420),
+                520,
+                own(),
+            ),
+            app(
+                Source::Chocolatey,
+                "Git",
+                "2.47.0",
+                "",
+                Some(310),
+                400,
+                Remove::Admin("choco uninstall git -y".into()),
+            ),
+            app(
+                Source::Scoop,
+                "ripgrep",
+                "14.1.0",
+                "",
+                Some(6),
+                90,
+                Remove::Command {
+                    program: "cmd".into(),
+                    args: ["/C", "scoop", "uninstall", "ripgrep"]
+                        .map(String::from)
+                        .to_vec(),
+                },
+            ),
+            app(
+                Source::Npm,
+                "typescript",
+                "5.6.2",
+                "",
+                None,
+                30,
+                Remove::Command {
+                    program: "cmd".into(),
+                    args: ["/C", "npm", "uninstall", "-g", "typescript"]
+                        .map(String::from)
+                        .to_vec(),
+                },
+            ),
+        ]);
     }
 
     pub fn smoke_cleaner(&self) {
@@ -851,6 +936,31 @@ impl UiHost {
         });
 
         let weak = Rc::downgrade(&ui);
+        ui.on_apps(move |action| {
+            let Some(ui) = weak.upgrade() else { return };
+            match action {
+                AppsAction::List => {
+                    let send = ui.apps_sink();
+                    std::thread::spawn(move || crate::uninstaller::list(send));
+                }
+                AppsAction::Uninstall(item) => {
+                    let send = ui.apps_sink();
+                    std::thread::spawn(move || crate::uninstaller::uninstall(item, send));
+                }
+                AppsAction::Copy(text) => {
+                    if let Err(err) = zeta_win::clipboard::write_text(&text) {
+                        elog!("copy: {err}");
+                    }
+                }
+                AppsAction::Open(path) => {
+                    if let Err(err) = zeta_win::fluent::open_path(&path) {
+                        elog!("open {}: {err}", path.display());
+                    }
+                }
+            }
+        });
+
+        let weak = Rc::downgrade(&ui);
         ui.on_processes(move |action| {
             let Some(ui) = weak.upgrade() else { return };
             match action {
@@ -1145,6 +1255,13 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_ports_can_stop(runtime.settings().is_installed(Feature::KillProcess));
     if ui.showing(PageId::Ports) && runtime.settings().is_installed(Feature::PortManager) {
         ui.set_ports(read_ports());
+    }
+    if ui.showing(PageId::Uninstaller)
+        && runtime.settings().is_installed(Feature::Uninstaller)
+        && ui.apps_wants_list()
+    {
+        let send = ui.apps_sink();
+        std::thread::spawn(move || crate::uninstaller::list(send));
     }
     if ui.showing(PageId::Cleaner) {
         let (roots, defaults) = crate::cleaner::roots(runtime.settings());
@@ -1531,6 +1648,7 @@ impl StatusSource for Runtime {
             PageId::Ports => "See which apps listen on which ports".into(),
             PageId::Processes => "Search running processes and end them".into(),
             PageId::Cleaner => "Find and delete what your tools can make again".into(),
+            PageId::Uninstaller => "Everything installed, and a way to remove each".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),

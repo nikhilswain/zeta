@@ -193,7 +193,9 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         Feature::CleaningMode => "Lock the keyboard while you wipe it down.",
         Feature::MediaTools => "Compress videos, images and GIFs.",
         Feature::Cleaner => "Find and delete build folders, tool caches and installer leftovers.",
-        Feature::Uninstaller => "Remove apps along with their leftover files.",
+        Feature::Uninstaller => {
+            "See every installed app and package, and uninstall it its own way."
+        }
         Feature::Homebrew => "Keep your command-line packages up to date.",
         Feature::AppUpdates => "See every app with an update in one list.",
         Feature::Screenshot => "Capture and mark up part of the screen.",

@@ -9,6 +9,7 @@ pub mod monitor;
 pub mod ports;
 pub mod processes;
 pub mod scrolling;
+pub mod uninstaller;
 pub mod window_layout;
 
 /// Labels and selected index for a dropdown over presets. A value set elsewhere

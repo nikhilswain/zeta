@@ -3,6 +3,7 @@
 //! (project build folders, download caches, installer leftovers), measures
 //! it, and deletes it permanently without ever following a link out.
 
+mod installed;
 mod places;
 mod rules;
 mod walk;
@@ -10,6 +11,7 @@ mod walk;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+pub use installed::{Installed, Remove, Source, WinEntry, packages, split_uninstall, windows_app};
 pub use places::{Env, Place, default_roots, places};
 pub use rules::{Here, project_junk};
 pub use walk::{Deleted, Size, deletable, delete, measure, scan};
