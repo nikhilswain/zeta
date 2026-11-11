@@ -229,15 +229,18 @@ impl History {
         }
     }
 
-    /// Indices of the entries whose text contains `query`, newest first.
+    /// Indices of the entries whose text contains `query`: pinned ones first, each part newest first.
     pub fn matching(&self, query: &str) -> Vec<usize> {
         let needle = query.trim().to_lowercase();
-        self.entries
+        let mut found: Vec<usize> = self
+            .entries
             .iter()
             .enumerate()
             .filter(|(_, entry)| needle.is_empty() || entry.text.to_lowercase().contains(&needle))
             .map(|(index, _)| index)
-            .collect()
+            .collect();
+        found.sort_by_key(|&index| !self.entries[index].pinned);
+        found
     }
 
     /// Evict the oldest unpinned entries beyond capacity.
@@ -423,7 +426,7 @@ mod tests {
 
         assert_eq!(history.matching("apple"), vec![0, 2]);
         assert_eq!(history.matching("BAN"), vec![1]);
-        assert_eq!(history.matching("  "), vec![0, 1, 2]);
+        assert_eq!(history.matching("  "), vec![1, 0, 2], "pinned first, then newest first");
 
         assert!(history.remove(2));
         assert!(!history.remove(9));

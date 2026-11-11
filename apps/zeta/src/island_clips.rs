@@ -56,7 +56,7 @@ pub fn describe(entry: &Entry, now: u64) -> (ClipKind, String, String) {
     (ClipKind::Text, first, detail)
 }
 
-/// The rows for the search and the pinned switch, newest first.
+/// The rows for the search and the pinned switch: pinned first, then newest first.
 pub fn rows(
     history: &History,
     query: &str,
