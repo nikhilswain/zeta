@@ -97,6 +97,13 @@ pub struct SettingsUi {
 impl SettingsUi {
     pub fn new() -> Result<Self, slint::PlatformError> {
         let window = SettingsWindow::new()?;
+        window
+            .global::<crate::Shortcuts>()
+            .on_chord(|text, ctrl, alt, shift, win| {
+                crate::shortcut::chord(&text, ctrl, alt, shift, win)
+                    .unwrap_or_default()
+                    .into()
+            });
         let state = Rc::new(RefCell::new(State {
             index: search::default_index(),
             ..State::default()
@@ -799,6 +806,11 @@ impl SettingsUi {
         self.window
             .global::<crate::Commands>()
             .on_set_key(move |key| f(key.to_string()));
+    }
+
+    /// A shortcut box started (true) or stopped (false) listening for keys.
+    pub fn on_shortcut_recording(&self, f: impl Fn(bool) + 'static) {
+        self.window.global::<crate::Shortcuts>().on_recording(f);
     }
 
     pub fn set_screenshot_key(&self, key: &str, error: &str) {

@@ -159,6 +159,135 @@ export component SettingCard inherits Rectangle {
     }
 }
 
+/// Shortcut boxes ask the app to turn a key into a chord, and to pause its
+/// own shortcuts while one listens (so pressing them does not run them).
+export global Shortcuts {
+    callback recording(bool);
+    /// The chord for a key and the modifiers held, or "" when it cannot be one.
+    pure callback chord(string, bool, bool, bool, bool) -> string;
+}
+
+/// Click, then press the keys: shows what is held as it goes. Esc cancels.
+export component ShortcutField inherits Rectangle {
+    in property <string> keys;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback picked(string);
+
+    property <bool> listening;
+    property <string> held;
+    property <bool> refused;
+    /// Modifiers held a while with no key: another app may own the shortcut,
+    /// and Windows gives it the key before Zeta sees it.
+    property <bool> waited;
+    width: 220px;
+    height: 32px;
+    border-radius: 4px;
+    background: root.listening ? Tone.subtle-selected : touch.has-hover ? Tone.subtle-hover : Tone.card;
+    border-width: root.listening ? 2px : 1px;
+    border-color: root.listening ? Palette.accent-background : Tone.card-border;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-value: root.keys;
+    accessible-action-default => { root.listen(); }
+
+    function listen() {
+        if !root.enabled || root.listening {
+            return;
+        }
+        root.listening = true;
+        root.refused = false;
+        root.waited = false;
+        root.held = "";
+        scope.focus();
+        Shortcuts.recording(true);
+    }
+    function stop() {
+        root.listening = false;
+        root.held = "";
+        Shortcuts.recording(false);
+    }
+    function mods(m: KeyboardModifiers) -> string {
+        return (m.control ? "Ctrl+" : "") + (m.alt ? "Alt+" : "") + (m.shift ? "Shift+" : "") + (m.meta ? "Win+" : "");
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Icon {
+            width: 16px;
+            text: "\u{E765}";
+            font-size: 14px;
+            color: root.listening ? Palette.accent-background : Tone.secondary-text;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: !root.listening ? root.keys
+                : root.refused ? "Hold Ctrl, Alt or Win too"
+                : root.waited ? "Another app may own it"
+                : root.held != "" ? root.held + "\u{2026}"
+                : "Press the keys \u{B7} Esc cancels";
+            font-size: 13px;
+            color: root.listening && root.held == "" ? Tone.secondary-text : Palette.foreground;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if !root.listening {
+                return reject;
+            }
+            if event.text == Key.Escape {
+                root.stop();
+                return accept;
+            }
+            if event.text == Key.Control || event.text == Key.ControlR || event.text == Key.Shift
+                || event.text == Key.ShiftR || event.text == Key.Alt || event.text == Key.AltGr
+                || event.text == Key.Meta || event.text == Key.MetaR {
+                root.held = root.mods(event.modifiers);
+                root.refused = false;
+                root.waited = false;
+                return accept;
+            }
+            let chord = Shortcuts.chord(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
+            if chord == "" {
+                root.refused = true;
+                return accept;
+            }
+            root.stop();
+            root.picked(chord);
+            accept
+        }
+        key-released(event) => {
+            if !root.listening {
+                return reject;
+            }
+            root.held = root.mods(event.modifiers);
+            root.waited = false;
+            accept
+        }
+        changed has-focus => {
+            if !self.has-focus && root.listening {
+                root.stop();
+            }
+        }
+    }
+    Timer {
+        interval: 2s;
+        running: root.listening && root.held != "" && !root.waited;
+        triggered => { root.waited = true; }
+    }
+    // Above the focus scope, which would otherwise take the click.
+    touch := TouchArea {
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.listen(); }
+    }
+}
+
 export component KeyCap inherits Rectangle {
     in property <string> text;
     height: 24px;

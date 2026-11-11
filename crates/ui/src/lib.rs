@@ -16,5 +16,6 @@ pub mod notes;
 pub mod pages;
 pub mod scratchpad;
 pub mod search;
+pub mod shortcut;
 pub mod status;
 pub mod window;

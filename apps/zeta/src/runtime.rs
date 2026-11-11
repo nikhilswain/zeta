@@ -25,6 +25,8 @@ pub trait Services {
     fn scroll_update(&mut self, preferences: zeta_scroll::Preferences);
     /// Registers the shortcuts; returns the ids another app already owns.
     fn configure_hotkeys(&mut self, settings: &Settings) -> Vec<u32>;
+    /// Unregister every shortcut until the next `configure_hotkeys`.
+    fn release_hotkeys(&mut self);
     fn hotkey_count(&self) -> usize;
     fn keep_awake_acquire(&mut self, mode: AwakeMode) -> Result<(), String>;
     fn keep_awake_release(&mut self) -> Result<(), String>;
@@ -76,6 +78,9 @@ impl Services for RealServices {
     }
     fn configure_hotkeys(&mut self, settings: &Settings) -> Vec<u32> {
         configure_hotkeys(&mut self.hotkeys, settings)
+    }
+    fn release_hotkeys(&mut self) {
+        self.hotkeys.unregister_all();
     }
     fn hotkey_count(&self) -> usize {
         self.hotkeys.len()
@@ -359,6 +364,16 @@ impl<S: Services> Runtime<S> {
                 }
             );
             self.set_enabled(Feature::KeepAwake, false);
+        }
+    }
+
+    /// Let go of every shortcut while a new one is being recorded, so
+    /// pressing one Zeta already uses does not run it; `false` takes them back.
+    pub fn pause_hotkeys(&mut self, paused: bool) {
+        if paused {
+            self.services.release_hotkeys();
+        } else {
+            self.unavailable_hotkeys = self.services.configure_hotkeys(&self.settings);
         }
     }
 
@@ -868,6 +883,7 @@ mod tests {
         fn configure_hotkeys(&mut self, _: &Settings) -> Vec<u32> {
             self.0.borrow().hotkey_failures.clone()
         }
+        fn release_hotkeys(&mut self) {}
         fn hotkey_count(&self) -> usize {
             0
         }

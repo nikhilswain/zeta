@@ -2,7 +2,7 @@
 // they do by themselves, and the calendar feeds.
 
 import { Button, ComboBox, LineEdit, Palette } from "std-widgets.slint";
-import { SettingCard, CardGroup, KeyCap, OnOffSwitch } from "../controls.slint";
+import { SettingCard, CardGroup, KeyCap, OnOffSwitch, ShortcutField } from "../controls.slint";
 
 component Heading inherits Text {
     font-size: 14px;
@@ -152,19 +152,14 @@ export component ScratchpadPage inherits VerticalLayout {
                         vertical-alignment: center;
                         color: Palette.foreground;
                     }
-                    key-edit := LineEdit {
-                        width: 200px;
-                        text: Pad.capture-key;
+                    ShortcutField {
+                        keys: Pad.capture-key;
                         enabled: Pad.capture;
-                        placeholder-text: "Ctrl+Alt+Space";
-                        accessible-label: "Capture shortcut";
-                        edited => { Pad.capture-error = ""; }
-                        accepted => { Pad.set-capture-key(self.text); }
-                    }
-                    Button {
-                        text: "Set";
-                        enabled: Pad.capture && key-edit.text != Pad.capture-key;
-                        clicked => { Pad.set-capture-key(key-edit.text); }
+                        label: "Capture shortcut";
+                        picked(chord) => {
+                            Pad.capture-error = "";
+                            Pad.set-capture-key(chord);
+                        }
                     }
                     Text {
                         horizontal-stretch: 1;

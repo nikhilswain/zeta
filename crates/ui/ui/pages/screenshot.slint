@@ -1,7 +1,6 @@
 // Screenshots: the shortcut, and what the editor does.
 
-import { LineEdit, Button } from "std-widgets.slint";
-import { SettingCard, CardGroup, OnOffSwitch } from "../controls.slint";
+import { SettingCard, CardGroup, OnOffSwitch, ShortcutField } from "../controls.slint";
 
 export global Snaps {
     in property <string> key;
@@ -19,20 +18,12 @@ export component ScreenshotPage inherits VerticalLayout {
             icon: "\u{E722}";
             title: "Take a screenshot";
             description: Snaps.key-error != "" ? Snaps.key-error : "Drag around an area, or click for the whole screen. Esc cancels";
-            HorizontalLayout {
-                spacing: 8px;
-                key-edit := LineEdit {
-                    width: 160px;
-                    text: Snaps.key;
-                    placeholder-text: "Ctrl+Alt+S";
-                    accessible-label: "Screenshot shortcut";
-                    edited => { Snaps.key-error = ""; }
-                    accepted => { Snaps.set-key(self.text); }
-                }
-                Button {
-                    text: "Set";
-                    enabled: key-edit.text != Snaps.key;
-                    clicked => { Snaps.set-key(key-edit.text); }
+            ShortcutField {
+                keys: Snaps.key;
+                label: "Screenshot shortcut";
+                picked(chord) => {
+                    Snaps.key-error = "";
+                    Snaps.set-key(chord);
                 }
             }
         }

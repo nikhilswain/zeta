@@ -1,7 +1,7 @@
 // Screen recorder: the shortcut, the pointer, copying and where videos go.
 
-import { LineEdit, Button } from "std-widgets.slint";
-import { SettingCard, CardGroup, OnOffSwitch } from "../controls.slint";
+import { Button } from "std-widgets.slint";
+import { SettingCard, CardGroup, OnOffSwitch, ShortcutField } from "../controls.slint";
 
 export global Recorder {
     in property <string> key;
@@ -23,20 +23,12 @@ export component RecorderPage inherits VerticalLayout {
             icon: "\u{E714}";
             title: "Record the screen";
             description: Recorder.key-error != "" ? Recorder.key-error : "Drag around an area, or click for the whole screen. The same shortcut or Stop ends it";
-            HorizontalLayout {
-                spacing: 8px;
-                key-edit := LineEdit {
-                    width: 160px;
-                    text: Recorder.key;
-                    placeholder-text: "Ctrl+Alt+Shift+R";
-                    accessible-label: "Recording shortcut";
-                    edited => { Recorder.key-error = ""; }
-                    accepted => { Recorder.set-key(self.text); }
-                }
-                Button {
-                    text: "Set";
-                    enabled: key-edit.text != Recorder.key;
-                    clicked => { Recorder.set-key(key-edit.text); }
+            ShortcutField {
+                keys: Recorder.key;
+                label: "Recording shortcut";
+                picked(chord) => {
+                    Recorder.key-error = "";
+                    Recorder.set-key(chord);
                 }
             }
         }

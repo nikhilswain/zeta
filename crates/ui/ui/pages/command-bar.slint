@@ -1,7 +1,6 @@
 // Command bar: its shortcut, and what can be typed into it.
 
-import { LineEdit, Button } from "std-widgets.slint";
-import { SettingCard, CardGroup } from "../controls.slint";
+import { SettingCard, CardGroup, ShortcutField } from "../controls.slint";
 
 export global Commands {
     in property <string> key;
@@ -20,21 +19,13 @@ export component CommandBarPage inherits VerticalLayout {
         SettingCard {
             icon: "\u{E721}";
             title: "Open the command bar";
-            description: Commands.key-error != "" ? Commands.key-error : "Press the shortcut anywhere; Esc closes the bar";
-            HorizontalLayout {
-                spacing: 8px;
-                key-edit := LineEdit {
-                    width: 160px;
-                    text: Commands.key;
-                    placeholder-text: "Alt+Space";
-                    accessible-label: "Command bar shortcut";
-                    edited => { Commands.key-error = ""; }
-                    accepted => { Commands.set-key(self.text); }
-                }
-                Button {
-                    text: "Set";
-                    enabled: key-edit.text != Commands.key;
-                    clicked => { Commands.set-key(key-edit.text); }
+            description: Commands.key-error != "" ? Commands.key-error : "Press it anywhere; Esc closes the bar. Click the shortcut to change it";
+            ShortcutField {
+                keys: Commands.key;
+                label: "Command bar shortcut";
+                picked(chord) => {
+                    Commands.key-error = "";
+                    Commands.set-key(chord);
                 }
             }
         }

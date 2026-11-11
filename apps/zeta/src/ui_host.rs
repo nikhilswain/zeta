@@ -983,6 +983,22 @@ impl UiHost {
             ui.set_screenshot_key(&key, error);
         });
 
+        // Zeta's shortcuts pause while a shortcut box listens; they come back
+        // when it stops, or after half a minute if it never says so.
+        let (runtime, turn) = (self.runtime.clone(), Rc::new(Cell::new(0u32)));
+        ui.on_shortcut_recording(move |on| {
+            runtime.borrow_mut().pause_hotkeys(on);
+            turn.set(turn.get().wrapping_add(1));
+            if on {
+                let (runtime, turn, mine) = (runtime.clone(), turn.clone(), turn.get());
+                slint::Timer::single_shot(Duration::from_secs(30), move || {
+                    if turn.get() == mine {
+                        runtime.borrow_mut().pause_hotkeys(false);
+                    }
+                });
+            }
+        });
+
         let runtime = self.runtime.clone();
         ui.on_screenshot_copy(move |on| {
             runtime.borrow_mut().update(|s| s.screenshot.copy = on);
