@@ -80,17 +80,32 @@ component PortCard inherits SettingCard {
             label: "Copy port " + root.item.port;
             clicked => { root.copy(); }
         }
-        if Ports.can-stop: Button {
-            y: (parent.height - self.height) / 2;
-            text: root.asking ? "Stop " + root.item.process + "?" : "Stop";
-            primary: root.asking;
-            accessible-label: "Stop " + root.item.process + ", which listens on port " + root.item.port;
-            clicked => {
-                if root.asking {
-                    root.asking = false;
-                    root.stop();
-                } else {
-                    root.asking = true;
+        if Ports.can-stop: Rectangle {
+            width: stop.preferred-width;
+            if root.asking: FocusScope {
+                width: 0px;
+                height: 0px;
+                init => { self.focus(); }
+                key-pressed(event) => {
+                    if event.text == Key.Escape {
+                        root.asking = false;
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            stop := Button {
+                y: (parent.height - self.height) / 2;
+                text: root.asking ? "Stop " + root.item.process + "?" : "Stop";
+                primary: root.asking;
+                accessible-label: "Stop " + root.item.process + ", which listens on port " + root.item.port;
+                clicked => {
+                    if root.asking {
+                        root.asking = false;
+                        root.stop();
+                    } else {
+                        root.asking = true;
+                    }
                 }
             }
         }

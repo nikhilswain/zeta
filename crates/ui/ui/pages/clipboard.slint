@@ -160,6 +160,8 @@ component ClipHistory inherits VerticalLayout {
 
     if Clips.confirming: InfoBar {
         warning: true;
+        asks: true;
+        cancelled => { Clips.confirming = false; }
         message: "Clear " + (Clips.total - Clips.pinned-count) + " unpinned items? Pinned items stay. This can't be undone.";
         HorizontalLayout {
             spacing: 8px;

@@ -81,6 +81,9 @@ export component NoteEditor inherits Rectangle {
     /// Shrunk back into its tile.
     callback back();
     callback wants-keys();
+    /// The note's menu is open over the editor; Esc closes it first.
+    in property <bool> menu-open;
+    callback close-menu();
     property <bool> grown: root.still;
     property <bool> closing;
     property <bool> renaming;
@@ -266,7 +269,11 @@ export component NoteEditor inherits Rectangle {
                                     return accept;
                                 }
                                 if event.text == Key.Escape {
-                                    root.close();
+                                    if root.menu-open {
+                                        root.close-menu();
+                                    } else {
+                                        root.close();
+                                    }
                                     return accept;
                                 }
                                 reject

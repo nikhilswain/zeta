@@ -2,7 +2,7 @@
 // they do by themselves, and the calendar feeds.
 
 import { Button, ComboBox, LineEdit, Palette } from "std-widgets.slint";
-import { SettingCard, CardGroup, KeyCap, OnOffSwitch, ShortcutField } from "../controls.slint";
+import { SettingCard, CardGroup, KeyCap, OnOffSwitch, ShortcutField, EscCloses } from "../controls.slint";
 
 component Heading inherits Text {
     font-size: 14px;
@@ -269,58 +269,65 @@ export component ScratchpadPage inherits VerticalLayout {
                 clicked => { root.adding = true; }
             }
         }
-        if root.adding: VerticalLayout {
-            padding: 16px;
-            spacing: 8px;
-            Text {
-                text: "Paste the calendar's private iCal address. Google Calendar: Settings, your calendar, Secret address in iCal format. Outlook: Settings, Calendar, Shared calendars, Publish a calendar, ICS link. iCloud: share it as a public calendar and copy its link.";
-                font-size: 12px;
-                color: #808080;
-                wrap: word-wrap;
+        if root.adding: EscCloses {
+            cancelled => {
+                Pad.feed-error = "";
+                root.adding = false;
             }
-            HorizontalLayout {
+            VerticalLayout {
+                padding: 16px;
                 spacing: 8px;
-                feed-name := LineEdit {
-                    width: 150px;
-                    placeholder-text: "Name (optional)";
-                    accessible-label: "Calendar name";
+                Text {
+                    text: "Paste the calendar's private iCal address. Google Calendar: Settings, your calendar, Secret address in iCal format. Outlook: Settings, Calendar, Shared calendars, Publish a calendar, ICS link. iCloud: share it as a public calendar and copy its link.";
+                    font-size: 12px;
+                    color: #808080;
+                    wrap: word-wrap;
                 }
-                feed-url := LineEdit {
-                    horizontal-stretch: 1;
-                    placeholder-text: "https://… or webcal://… address ending in .ics";
-                    accessible-label: "Calendar address";
-                    edited => { Pad.feed-error = ""; }
-                    accepted => {
-                        Pad.add-feed(feed-name.text, self.text);
-                        if Pad.feed-error == "" {
+                HorizontalLayout {
+                    spacing: 8px;
+                    feed-name := LineEdit {
+                        width: 150px;
+                        placeholder-text: "Name (optional)";
+                        accessible-label: "Calendar name";
+                    }
+                    feed-url := LineEdit {
+                        horizontal-stretch: 1;
+                        placeholder-text: "https://… or webcal://… address ending in .ics";
+                        accessible-label: "Calendar address";
+                        init => { self.focus(); }
+                        edited => { Pad.feed-error = ""; }
+                        accepted => {
+                            Pad.add-feed(feed-name.text, self.text);
+                            if Pad.feed-error == "" {
+                                root.adding = false;
+                            }
+                        }
+                    }
+                    Button {
+                        text: "Add";
+                        primary: true;
+                        enabled: feed-url.text != "";
+                        clicked => {
+                            Pad.add-feed(feed-name.text, feed-url.text);
+                            if Pad.feed-error == "" {
+                                root.adding = false;
+                            }
+                        }
+                    }
+                    Button {
+                        text: "Cancel";
+                        clicked => {
+                            Pad.feed-error = "";
                             root.adding = false;
                         }
                     }
                 }
-                Button {
-                    text: "Add";
-                    primary: true;
-                    enabled: feed-url.text != "";
-                    clicked => {
-                        Pad.add-feed(feed-name.text, feed-url.text);
-                        if Pad.feed-error == "" {
-                            root.adding = false;
-                        }
-                    }
+                if Pad.feed-error != "": Text {
+                    text: Pad.feed-error;
+                    color: #c42b1c;
+                    font-size: 12px;
+                    wrap: word-wrap;
                 }
-                Button {
-                    text: "Cancel";
-                    clicked => {
-                        Pad.feed-error = "";
-                        root.adding = false;
-                    }
-                }
-            }
-            if Pad.feed-error != "": Text {
-                text: Pad.feed-error;
-                color: #c42b1c;
-                font-size: 12px;
-                wrap: word-wrap;
             }
         }
     }

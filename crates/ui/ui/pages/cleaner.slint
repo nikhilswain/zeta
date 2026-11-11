@@ -197,6 +197,8 @@ export component CleanerPage inherits VerticalLayout {
 
     if Sweep.confirm != "": InfoBar {
         warning: true;
+        asks: true;
+        cancelled => { Sweep.answer(false); }
         message: Sweep.confirm;
         HorizontalLayout {
             alignment: end;

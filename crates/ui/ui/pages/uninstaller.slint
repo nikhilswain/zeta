@@ -99,6 +99,8 @@ export component UninstallerPage inherits VerticalLayout {
 
     if Apps.confirm != "": InfoBar {
         warning: true;
+        asks: true;
+        cancelled => { Apps.answer(false); }
         message: Apps.confirm;
         HorizontalLayout {
             alignment: end;

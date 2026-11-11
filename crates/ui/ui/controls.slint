@@ -331,6 +331,10 @@ export component CardGroup inherits Rectangle {
 export component InfoBar inherits Rectangle {
     in property <string> message;
     in property <bool> warning;
+    /// A question with a Cancel: the bar takes the keyboard when it appears,
+    /// and Esc calls `cancelled`.
+    in property <bool> asks;
+    callback cancelled();
 
     min-height: 48px;
     border-radius: 6px;
@@ -357,6 +361,31 @@ export component InfoBar inherits Rectangle {
             color: Palette.foreground;
         }
         @children
+    }
+    if root.asks: FocusScope {
+        width: 0px;
+        height: 0px;
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.cancelled();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+/// Wraps an inline form: Esc anywhere in it calls `cancelled`.
+export component EscCloses inherits FocusScope {
+    callback cancelled();
+    focus-on-click: false;
+    capture-key-pressed(event) => {
+        if event.text == Key.Escape {
+            root.cancelled();
+            return accept;
+        }
+        reject
     }
 }
 

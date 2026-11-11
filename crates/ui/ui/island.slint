@@ -2045,6 +2045,8 @@ export component Island inherits Window {
             from-h: root.ed-from-h;
             focus-row <=> root.ed-focus;
             cursor <=> root.ed-cursor;
+            menu-open: root.ws-menu > 0;
+            close-menu => { root.ws-menu = 0; }
             edit-row(row, text) => { root.ed-edit(row, text); }
             enter(row, text, at) => { root.ed-enter(row, text, at); }
             backspace-start(row) => { root.ed-backspace(row); }

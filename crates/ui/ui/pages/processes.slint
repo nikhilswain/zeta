@@ -136,6 +136,8 @@ export component ProcessesPage inherits VerticalLayout {
 
     if Procs.confirm != "": InfoBar {
         warning: true;
+        asks: true;
+        cancelled => { Procs.answer(false); }
         message: Procs.confirm;
         HorizontalLayout {
             alignment: end;

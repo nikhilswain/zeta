@@ -1,7 +1,7 @@
 // Text snippets: type a trigger anywhere and it turns into its text.
 
 import { Button, LineEdit, TextEdit, Palette } from "std-widgets.slint";
-import { SettingCard, CardGroup, Tone } from "../controls.slint";
+import { SettingCard, CardGroup, Tone, EscCloses } from "../controls.slint";
 
 export struct SnippetRowData {
     trigger: string,
@@ -98,46 +98,53 @@ export component SnippetsPage inherits VerticalLayout {
                 clicked => { root.open(-1); }
             }
         }
-        if root.editing != -2: VerticalLayout {
-            padding: 16px;
-            spacing: 8px;
-            Text {
-                text: root.editing == -1 ? "New snippet" : "Edit snippet";
-                font-weight: 600;
-                color: Palette.foreground;
+        if root.editing != -2: EscCloses {
+            cancelled => {
+                Snips.error = "";
+                root.editing = -2;
             }
-            LineEdit {
-                width: 220px;
-                text <=> root.draft-trigger;
-                placeholder-text: "Trigger, like ;sig";
-                accessible-label: "Trigger";
-                edited => { Snips.error = ""; }
-            }
-            TextEdit {
-                height: 110px;
-                text <=> root.draft-text;
-                wrap: word-wrap;
-                accessible-label: "Text";
-            }
-            if Snips.error != "": Text {
-                text: Snips.error;
-                color: #c42b1c;
-                font-size: 12px;
-            }
-            HorizontalLayout {
+            VerticalLayout {
+                padding: 16px;
                 spacing: 8px;
-                alignment: end;
-                Button {
-                    text: "Save";
-                    primary: true;
-                    enabled: root.draft-trigger != "" && root.draft-text != "";
-                    clicked => { root.save(); }
+                Text {
+                    text: root.editing == -1 ? "New snippet" : "Edit snippet";
+                    font-weight: 600;
+                    color: Palette.foreground;
                 }
-                Button {
-                    text: "Cancel";
-                    clicked => {
-                        Snips.error = "";
-                        root.editing = -2;
+                LineEdit {
+                    width: 220px;
+                    text <=> root.draft-trigger;
+                    placeholder-text: "Trigger, like ;sig";
+                    accessible-label: "Trigger";
+                    init => { self.focus(); }
+                    edited => { Snips.error = ""; }
+                }
+                TextEdit {
+                    height: 110px;
+                    text <=> root.draft-text;
+                    wrap: word-wrap;
+                    accessible-label: "Text";
+                }
+                if Snips.error != "": Text {
+                    text: Snips.error;
+                    color: #c42b1c;
+                    font-size: 12px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    Button {
+                        text: "Save";
+                        primary: true;
+                        enabled: root.draft-trigger != "" && root.draft-text != "";
+                        clicked => { root.save(); }
+                    }
+                    Button {
+                        text: "Cancel";
+                        clicked => {
+                            Snips.error = "";
+                            root.editing = -2;
+                        }
                     }
                 }
             }
