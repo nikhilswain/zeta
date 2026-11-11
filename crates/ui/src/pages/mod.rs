@@ -1,6 +1,7 @@
 //! View models for the feature pages.
 
 pub mod clean_url;
+pub mod cleaner;
 pub mod clipboard;
 pub mod island;
 pub mod keep_awake;

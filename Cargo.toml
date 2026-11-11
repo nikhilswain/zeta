@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "apps/zeta",
     "crates/agents",
+    "crates/cleaner",
     "crates/clipboard",
     "crates/core",
     "crates/downloads",
@@ -28,6 +29,7 @@ rust-version = "1.88"
 
 [workspace.dependencies]
 zeta-agents = { path = "crates/agents" }
+zeta-cleaner = { path = "crates/cleaner" }
 zeta-clipboard = { path = "crates/clipboard" }
 zeta-core = { path = "crates/core" }
 zeta-downloads = { path = "crates/downloads" }

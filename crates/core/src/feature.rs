@@ -11,7 +11,9 @@ impl Feature {
     /// Developer section.
     pub const fn group(self) -> FeatureGroup {
         match self {
-            Feature::PortManager | Feature::KillProcess => FeatureGroup::Developer,
+            Feature::PortManager | Feature::KillProcess | Feature::Cleaner => {
+                FeatureGroup::Developer
+            }
             _ => self.upstream_group(),
         }
     }
@@ -58,8 +60,8 @@ mod tests {
             (FeatureGroup::ClipboardFiles, 7),
             (FeatureGroup::Sound, 5),
             (FeatureGroup::EnergyDisplay, 4),
-            (FeatureGroup::Tools, 18),
-            (FeatureGroup::Developer, 2),
+            (FeatureGroup::Tools, 17),
+            (FeatureGroup::Developer, 3),
             (FeatureGroup::DynamicIsland, 13),
             (FeatureGroup::Monitor, 8),
         ];

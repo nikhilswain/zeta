@@ -13,6 +13,7 @@ import { IslandPage, Notch } from "pages/island.slint";
 import { MonitorPage, Gauges, MeasureData } from "pages/monitor.slint";
 import { PortsPage, Ports, PortRowData } from "pages/ports.slint";
 import { ProcessesPage, Procs, ProcRowData } from "pages/processes.slint";
+import { CleanerPage, Sweep, CleanRowData } from "pages/cleaner.slint";
 import { ScratchpadPage, Pad, FeedRowData } from "pages/scratchpad.slint";
 import { LauncherPage, Pins, PinRowData } from "pages/launcher.slint";
 import { SnippetsPage, Snips, SnippetRowData } from "pages/snippets.slint";
@@ -23,7 +24,7 @@ export { Flyout, TileData } from "flyout.slint";
 export { PickTip, PickCard } from "picker.slint";
 export { Launcher, LaunchItemData } from "launcher.slint";
 export { Island, ShelfTileData, ClipEntryData, MusicData, OutputData, LyricsData, TimerData, ChannelData, CardData, RowData } from "island.slint";
-export { Pins, PinRowData, Snips, SnippetRowData, Swatches, SwatchData, Pad, FeedRowData, Ports, PortRowData, Procs, ProcRowData, Wheel, Notch, CleanUrl, PickerParamData, RuleRowData, RuleGroupData, Nav, NavEntry, Crumb, SearchRow, Motion, Home, HomeCardData, ReleaseData, Features, FeatureRowData, FeatureGroupData, Gauges, MeasureData, General, Awake, WindowLayout, ShortcutData, Clips, ClipRowData }
+export { Pins, PinRowData, Snips, SnippetRowData, Swatches, SwatchData, Pad, FeedRowData, Ports, PortRowData, Procs, ProcRowData, Sweep, CleanRowData, Wheel, Notch, CleanUrl, PickerParamData, RuleRowData, RuleGroupData, Nav, NavEntry, Crumb, SearchRow, Motion, Home, HomeCardData, ReleaseData, Features, FeatureRowData, FeatureGroupData, Gauges, MeasureData, General, Awake, WindowLayout, ShortcutData, Clips, ClipRowData }
 
 export component SettingsWindow inherits Window {
     /// False when Windows gives us no Mica (transparency off, high contrast, Windows 10).
@@ -57,6 +58,7 @@ export component SettingsWindow inherits Window {
         if Nav.current == "island": IslandPage { }
         if Nav.current == "ports": PortsPage { }
         if Nav.current == "processes": ProcessesPage { }
+        if Nav.current == "cleaner": CleanerPage { }
         if Nav.current == "scratchpad": ScratchpadPage { }
         if Nav.current == "color-picker": ColorPickerPage { }
         if Nav.current == "snippets": SnippetsPage { }
@@ -67,7 +69,7 @@ export component SettingsWindow inherits Window {
         if Nav.current != "home" && Nav.current != "features" && Nav.current != "general"
             && Nav.current != "keep-awake" && Nav.current != "window-layout"
             && Nav.current != "clipboard" && Nav.current != "clean-url"
-            && Nav.current != "scrolling" && Nav.current != "island" && Nav.current != "ports" && Nav.current != "processes" && Nav.current != "scratchpad"
+            && Nav.current != "scrolling" && Nav.current != "island" && Nav.current != "ports" && Nav.current != "processes" && Nav.current != "cleaner" && Nav.current != "scratchpad"
             && Nav.current != "color-picker" && Nav.current != "snippets" && Nav.current != "launcher"
             && Nav.current != "monitor": GroupPage { group: Nav.current; }
     }

@@ -11,6 +11,7 @@ pub mod clipboard;
 pub mod drop;
 mod execution_state;
 pub mod fluent;
+pub mod folders;
 pub mod hotkeys;
 pub mod icons;
 pub mod island;

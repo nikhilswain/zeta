@@ -54,6 +54,7 @@ pub enum PageId {
     Island,
     Ports,
     Processes,
+    Cleaner,
     Scratchpad,
     ColorPicker,
     Snippets,
@@ -61,7 +62,7 @@ pub enum PageId {
 }
 
 impl PageId {
-    pub const ALL: [PageId; 12] = [
+    pub const ALL: [PageId; 13] = [
         PageId::KeepAwake,
         PageId::WindowLayout,
         PageId::Clipboard,
@@ -70,6 +71,7 @@ impl PageId {
         PageId::Island,
         PageId::Ports,
         PageId::Processes,
+        PageId::Cleaner,
         PageId::Scratchpad,
         PageId::ColorPicker,
         PageId::Snippets,
@@ -86,6 +88,7 @@ impl PageId {
             PageId::Island => "island",
             PageId::Ports => "ports",
             PageId::Processes => "processes",
+            PageId::Cleaner => "cleaner",
             PageId::Scratchpad => "scratchpad",
             PageId::ColorPicker => "color-picker",
             PageId::Snippets => "snippets",
@@ -103,6 +106,7 @@ impl PageId {
             PageId::Island => "Island",
             PageId::Ports => "Port manager",
             PageId::Processes => "Kill process",
+            PageId::Cleaner => "Cleaner",
             PageId::Scratchpad => "Workspace",
             PageId::ColorPicker => "Color picker",
             PageId::Snippets => "Text snippets",
@@ -121,6 +125,7 @@ impl PageId {
             PageId::Island => Feature::Notch,
             PageId::Ports => Feature::PortManager,
             PageId::Processes => Feature::KillProcess,
+            PageId::Cleaner => Feature::Cleaner,
             PageId::Scratchpad => Feature::Scratchpad,
             PageId::ColorPicker => Feature::ColorPicker,
             PageId::Snippets => Feature::TextSnippets,
@@ -138,6 +143,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         Feature::UrlCleaner => Some(PageId::CleanUrl),
         Feature::PortManager => Some(PageId::Ports),
         Feature::KillProcess => Some(PageId::Processes),
+        Feature::Cleaner => Some(PageId::Cleaner),
         Feature::Scratchpad => Some(PageId::Scratchpad),
         Feature::ColorPicker => Some(PageId::ColorPicker),
         Feature::TextSnippets => Some(PageId::Snippets),

@@ -5818,6 +5818,7 @@ dependencies = [
  "serde",
  "serde_json",
  "zeta-agents",
+ "zeta-cleaner",
  "zeta-clipboard",
  "zeta-core",
  "zeta-downloads",
@@ -5841,6 +5842,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "zeta-cleaner"
+version = "0.1.0"
 
 [[package]]
 name = "zeta-clipboard"
@@ -5912,6 +5917,7 @@ dependencies = [
  "slint",
  "slint-build",
  "zeta-agents",
+ "zeta-cleaner",
  "zeta-clipboard",
  "zeta-core",
  "zeta-shelf",

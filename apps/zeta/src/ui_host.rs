@@ -5,6 +5,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use zeta_core::{Feature, IMPLEMENTED};
@@ -30,7 +32,8 @@ use zeta_ui::pages::window_layout::{WindowLayoutChange, WindowLayoutView, shortc
 use zeta_ui::slint;
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::window::{
-    FeedRow, PortsAction, ProcsAction, ScratchpadChange, SettingsUi, WorkspaceSwitch, WorkspaceView,
+    CleanerAction, FeedRow, PortsAction, ProcsAction, ScratchpadChange, SettingsUi,
+    WorkspaceSwitch, WorkspaceView,
 };
 
 /// Calendar feeds cycle through this many event colours.
@@ -126,6 +129,67 @@ impl UiHost {
         if let Some(ui) = &self.ui {
             ui.smoke_processes();
         }
+    }
+
+    pub fn smoke_cleaner(&self) {
+        let Some(ui) = &self.ui else { return };
+        let now = std::time::SystemTime::now();
+        let day = std::time::Duration::from_secs(86_400);
+        let found =
+            |group, label: &str, owner: &str, path: &str, mb: u64, days: u32| zeta_cleaner::Found {
+                group,
+                label: label.into(),
+                owner: owner.into(),
+                path: path.into(),
+                bytes: mb << 20,
+                files: 100,
+                changed: Some(now - day * days),
+                shared: false,
+            };
+        use zeta_cleaner::Group::{Cache, Installer, Project};
+        ui.set_cleaner_roots(&[r"C:\Users\me".into(), r"E:\".into()], true);
+        ui.smoke_cleaner(vec![
+            found(
+                Project,
+                "node_modules",
+                "dmap",
+                "E:\\Projects\\dmap\\node_modules",
+                566,
+                70,
+            ),
+            found(
+                Project,
+                "Next.js build",
+                "json-graph",
+                "E:\\Projects\\json-graph\\.next",
+                465,
+                120,
+            ),
+            found(
+                Project,
+                "node_modules",
+                "zeta-web",
+                "E:\\Projects\\zeta-web\\node_modules",
+                300,
+                3,
+            ),
+            found(
+                Cache,
+                "npm cache",
+                "",
+                "C:\\Users\\me\\AppData\\Local\\npm-cache",
+                1500,
+                1,
+            ),
+            found(
+                Installer,
+                "winget downloads",
+                "",
+                "C:\\Users\\me\\AppData\\Local\\Temp\\WinGet",
+                320,
+                40,
+            ),
+        ]);
     }
 
     pub fn smoke_calendars(&self) {
@@ -407,7 +471,7 @@ impl UiHost {
                 PinChange::Browse => {
                     let owner = hwnd_of(ui.window()).map_or(0, |hwnd| hwnd.0 as isize);
                     let send = ui.pin_sender();
-                    let filter = "Apps and files' + BS + '0*.*' + BS + '0' + BS + '0";
+                    let filter = "Apps and files\0*.*\0\0";
                     // The dialog runs its own modal loop; keep it off the UI thread.
                     std::thread::spawn(move || {
                         if let Some(path) =
@@ -727,6 +791,65 @@ impl UiHost {
             }
         });
 
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        let cancel = Rc::new(RefCell::new(Arc::new(AtomicBool::new(false))));
+        ui.on_cleaner(move |action| {
+            let Some(ui) = weak.upgrade() else { return };
+            let fresh = || {
+                let flag = Arc::new(AtomicBool::new(false));
+                *cancel.borrow_mut() = flag.clone();
+                flag
+            };
+            match action {
+                CleanerAction::Scan => {
+                    let (roots, _) = crate::cleaner::roots(runtime.borrow().settings());
+                    let (flag, send) = (fresh(), ui.cleaner_sink());
+                    std::thread::spawn(move || crate::cleaner::scan(roots, flag, send));
+                }
+                CleanerAction::Stop => cancel.borrow().store(true, Ordering::Relaxed),
+                CleanerAction::Delete(paths) => {
+                    let (flag, send) = (fresh(), ui.cleaner_sink());
+                    std::thread::spawn(move || crate::cleaner::delete(paths, flag, send));
+                }
+                CleanerAction::AddRoot => {
+                    let owner = hwnd_of(ui.window()).map_or(0, |hwnd| hwnd.0 as isize);
+                    let send = ui.cleaner_root_sender();
+                    // The dialog runs its own modal loop; keep it off the UI thread.
+                    std::thread::spawn(move || {
+                        if let Some(path) =
+                            zeta_win::folders::pick_folder(owner, "Choose a folder to look in")
+                        {
+                            send(path.display().to_string());
+                        }
+                    });
+                }
+                CleanerAction::RootPicked(path) => {
+                    let (mut roots, defaults) = crate::cleaner::roots(runtime.borrow().settings());
+                    if defaults {
+                        roots.clear();
+                    }
+                    if !roots.iter().any(|r| r.eq_ignore_ascii_case(&path)) {
+                        roots.push(path);
+                    }
+                    runtime.borrow_mut().update(|s| s.cleaner.roots = roots);
+                    refresh(&ui, &runtime.borrow());
+                }
+                CleanerAction::RemoveRoot(index) => {
+                    let mut roots = runtime.borrow().settings().cleaner.roots.clone();
+                    if index < roots.len() {
+                        roots.remove(index);
+                        runtime.borrow_mut().update(|s| s.cleaner.roots = roots);
+                        refresh(&ui, &runtime.borrow());
+                    }
+                }
+                CleanerAction::Reveal(path) => {
+                    if let Err(err) = zeta_win::fluent::reveal(&path) {
+                        elog!("show {}: {err}", path.display());
+                    }
+                }
+            }
+        });
+
         let weak = Rc::downgrade(&ui);
         ui.on_processes(move |action| {
             let Some(ui) = weak.upgrade() else { return };
@@ -1022,6 +1145,10 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_ports_can_stop(runtime.settings().is_installed(Feature::KillProcess));
     if ui.showing(PageId::Ports) && runtime.settings().is_installed(Feature::PortManager) {
         ui.set_ports(read_ports());
+    }
+    if ui.showing(PageId::Cleaner) {
+        let (roots, defaults) = crate::cleaner::roots(runtime.settings());
+        ui.set_cleaner_roots(&roots, defaults);
     }
     if ui.showing(PageId::Processes) && runtime.settings().is_installed(Feature::KillProcess) {
         ui.set_processes(read_processes());
@@ -1403,6 +1530,7 @@ impl StatusSource for Runtime {
             PageId::CleanUrl => "Cleans the copied link when you press the shortcut".into(),
             PageId::Ports => "See which apps listen on which ports".into(),
             PageId::Processes => "Search running processes and end them".into(),
+            PageId::Cleaner => "Find and delete what your tools can make again".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),

@@ -1,0 +1,298 @@
+// Cleaner: find build folders, tool caches and installer leftovers, and delete them.
+
+import { Button, CheckBox, Palette } from "std-widgets.slint";
+import { CardGroup, Icon, InfoBar, OnOffSwitch, SettingCard, Tone, Motion, TipTouch } from "../controls.slint";
+
+export struct CleanRowData {
+    title: string,
+    detail: string,
+    size: string,
+    checked: bool,
+}
+
+export global Sweep {
+    in property <[string]> roots;
+    /// The user folder and other drives, until the person picks folders.
+    in property <bool> default-roots;
+    in property <[CleanRowData]> projects;
+    in property <[CleanRowData]> caches;
+    in property <[CleanRowData]> installers;
+    /// "41.2 GB in 23 folders", per list; "" when empty.
+    in property <string> projects-total;
+    in property <string> caches-total;
+    in property <string> installers-total;
+    in-out property <bool> old-only: true;
+    in property <bool> scanning;
+    in property <bool> deleting;
+    /// A scan has run or is running: the lists are worth showing.
+    in property <bool> scanned;
+    in property <string> status;
+    /// "9 folders · 14.2 GB"; "" when nothing is ticked.
+    in property <string> selected;
+    /// The question waiting for an answer; "" for none.
+    in property <string> confirm;
+    callback scan();
+    callback stop();
+    callback add-root();
+    callback remove-root(int);
+    /// A folder came back from the picker.
+    callback root-picked(string);
+    /// List (0 projects, 1 caches, 2 installers), row, ticked.
+    callback toggle(int, int, bool);
+    callback select-all(int, bool);
+    callback filter(bool);
+    callback delete();
+    callback answer(bool);
+    callback reveal(int, int);
+}
+
+component FolderButton inherits Rectangle {
+    in property <string> label;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background: touch.pressed ? Tone.subtle-selected : touch.has-hover ? Tone.subtle-hover : transparent;
+    animate background { duration: Motion.fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    touch := TipTouch {
+        tip: root.label;
+        clicked => { root.clicked(); }
+    }
+    Icon {
+        text: "\u{E838}";
+        font-size: 14px;
+        color: Palette.foreground;
+    }
+}
+
+component CleanCard inherits SettingCard {
+    in property <CleanRowData> item;
+    in property <bool> busy;
+    callback toggle(bool);
+    callback reveal;
+    title: root.item.title;
+    description: root.item.detail;
+    clickable: !root.busy;
+    clicked => { root.toggle(!root.item.checked); }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.item.size;
+                font-size: 13px;
+                color: Palette.foreground;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            FolderButton {
+                label: "Open this folder";
+                clicked => { root.reveal(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            CheckBox {
+                checked: root.item.checked;
+                enabled: !root.busy;
+                accessible-label: "Delete " + root.item.title;
+                toggled => { root.toggle(self.checked); }
+            }
+        }
+    }
+}
+
+component CleanList inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <string> total;
+    in property <[CleanRowData]> rows;
+    in property <int> list;
+    in property <bool> busy;
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Text {
+                text: root.title + (root.total == "" ? "" : "  ·  " + root.total);
+                font-size: 14px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+            Text {
+                text: root.note;
+                font-size: 12px;
+                color: Tone.secondary-text;
+                wrap: word-wrap;
+            }
+        }
+        if root.rows.length > 0: VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Select all";
+                enabled: !root.busy;
+                clicked => { Sweep.select-all(root.list, true); }
+            }
+        }
+        if root.rows.length > 0: VerticalLayout {
+            alignment: center;
+            Button {
+                text: "Clear";
+                enabled: !root.busy;
+                clicked => { Sweep.select-all(root.list, false); }
+            }
+        }
+    }
+    if root.rows.length == 0: Text {
+        text: Sweep.scanning ? "Looking…" : "Nothing found";
+        font-size: 12px;
+        color: Tone.secondary-text;
+    }
+    if root.rows.length > 0: CardGroup {
+        for item[index] in root.rows: CleanCard {
+            item: item;
+            busy: root.busy;
+            toggle(on) => { Sweep.toggle(root.list, index, on); }
+            reveal => { Sweep.reveal(root.list, index); }
+        }
+    }
+}
+
+component ActionBar inherits HorizontalLayout {
+    spacing: 12px;
+    if !Sweep.scanning && !Sweep.deleting: Button {
+        text: Sweep.scanned ? "Scan again" : "Scan";
+        primary: !Sweep.scanned;
+        clicked => { Sweep.scan(); }
+    }
+    if Sweep.scanning || Sweep.deleting: Button {
+        text: "Stop";
+        clicked => { Sweep.stop(); }
+    }
+    Text {
+        text: Sweep.status;
+        vertical-alignment: center;
+        font-size: 12px;
+        color: Tone.secondary-text;
+        wrap: word-wrap;
+        horizontal-stretch: 1;
+    }
+    if Sweep.scanned: Button {
+        text: Sweep.selected == "" ? "Delete selected" : "Delete " + Sweep.selected;
+        primary: true;
+        enabled: Sweep.selected != "" && !Sweep.deleting && !Sweep.scanning;
+        clicked => { Sweep.delete(); }
+    }
+}
+
+export component CleanerPage inherits VerticalLayout {
+    spacing: 12px;
+    property <bool> busy: Sweep.scanning || Sweep.deleting;
+
+    if Sweep.confirm != "": InfoBar {
+        warning: true;
+        message: Sweep.confirm;
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            padding-right: 12px;
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Delete";
+                    primary: true;
+                    clicked => { Sweep.answer(true); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Cancel";
+                    clicked => { Sweep.answer(false); }
+                }
+            }
+        }
+    }
+    InfoBar {
+        message: "Deletes permanently, not to the Recycle Bin. Everything listed can be made again: npm install, cargo build or the next download brings it back.";
+    }
+    Text {
+        text: "Folders to look in";
+        font-size: 14px;
+        font-weight: 600;
+        color: Palette.foreground;
+    }
+    CardGroup {
+        for path[index] in Sweep.roots: SettingCard {
+            icon: "\u{E8B7}";
+            title: path;
+            description: Sweep.default-roots ? "Chosen for you: your user folder and your other drives" : "Projects inside are found at any depth";
+            if !Sweep.default-roots: VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Remove";
+                    enabled: !root.busy;
+                    accessible-label: "Stop looking in " + path;
+                    clicked => { Sweep.remove-root(index); }
+                }
+            }
+        }
+        SettingCard {
+            icon: "\u{E710}";
+            title: "Add a folder";
+            description: Sweep.default-roots ? "Look only in the folders you choose instead" : "Projects inside it are found at any depth";
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Add folder";
+                    enabled: !root.busy;
+                    clicked => { Sweep.add-root(); }
+                }
+            }
+        }
+    }
+    ActionBar { }
+    if Sweep.scanned: CardGroup {
+        SettingCard {
+            icon: "\u{E823}";
+            title: "Only projects untouched for 30 days";
+            description: "Hides the build folders of projects you changed recently";
+            OnOffSwitch {
+                checked <=> Sweep.old-only;
+                label: "Only projects untouched for 30 days";
+                toggled(on) => { Sweep.filter(on); }
+            }
+        }
+    }
+    if Sweep.scanned: CleanList {
+        title: "Project build folders";
+        note: "Made again by npm install, cargo build, pip install and the like.";
+        total: Sweep.projects-total;
+        rows: Sweep.projects;
+        list: 0;
+        busy: root.busy;
+    }
+    if Sweep.scanned: CleanList {
+        title: "Tool caches";
+        note: "What your tools downloaded; they fetch it again when needed.";
+        total: Sweep.caches-total;
+        rows: Sweep.caches;
+        list: 1;
+        busy: root.busy;
+    }
+    if Sweep.scanned: CleanList {
+        title: "Installer leftovers";
+        note: "Installers winget, Chocolatey and Scoop downloaded, and failed installs.";
+        total: Sweep.installers-total;
+        rows: Sweep.installers;
+        list: 2;
+        busy: root.busy;
+    }
+    if Sweep.scanned && (Sweep.projects.length + Sweep.caches.length + Sweep.installers.length) > 6: ActionBar { }
+}

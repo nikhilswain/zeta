@@ -1,0 +1,9 @@
+[package]
+name = "zeta-cleaner"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Finds build folders, tool caches and installer leftovers, and deletes them without following links"
+
+[dependencies]

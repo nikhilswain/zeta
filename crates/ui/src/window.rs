@@ -21,6 +21,9 @@ use crate::pages::keep_awake::{
 };
 use crate::pages::monitor::MonitorView;
 use crate::pages::ports::{PortInput, PortRow, port_rows, summary};
+mod cleaner;
+pub use cleaner::{CleanerAction, CleanerNews};
+
 use crate::pages::processes::{Line as ProcLine, ProcInput, ProcRow};
 use crate::pages::scrolling::{
     ScrollChange, ScrollSection, ScrollView, frames_value, modifier_at, modifier_options,
@@ -1696,6 +1699,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Island => "\u{E8BD}",
         PageId::Ports => "\u{E968}",
         PageId::Processes => "\u{E71A}",
+        PageId::Cleaner => "\u{E74D}",
         PageId::Scratchpad => "\u{E70B}",
         PageId::ColorPicker => "\u{E790}",
         PageId::Snippets => "\u{E8C8}",

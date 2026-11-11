@@ -30,6 +30,7 @@ macro_rules! elog {
 mod agents;
 mod calendar;
 mod capture;
+mod cleaner;
 mod downloads;
 mod island_clips;
 mod island_host;
@@ -1469,7 +1470,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 25] = [
+const SMOKE_PAGES: [&str; 26] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1490,6 +1491,7 @@ const SMOKE_PAGES: [&str; 25] = [
     "ports",
     "developer",
     "processes",
+    "cleaner",
     "scratchpad",
     "scratchpad-calendars",
     "color-picker",
@@ -1530,6 +1532,9 @@ fn smoke_step(
         host.borrow_mut().show_quietly(page);
         if *page == "processes" {
             host.borrow().smoke_processes();
+        }
+        if *page == "cleaner" {
+            host.borrow().smoke_cleaner();
         }
     }
     slint::Timer::single_shot(Duration::from_millis(400), move || {

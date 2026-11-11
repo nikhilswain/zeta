@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 31] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 32] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -51,6 +51,7 @@ pub const IMPLEMENTED_FEATURES: [Feature; 31] = [
     Feature::NotchDownloads,
     Feature::PortManager,
     Feature::KillProcess,
+    Feature::Cleaner,
     Feature::Scratchpad,
     Feature::ColorPicker,
     Feature::TextSnippets,
@@ -79,10 +80,19 @@ pub struct Settings {
     pub snippets: SnippetSettings,
     pub launcher: LauncherSettings,
     pub mouse: MouseSettings,
+    pub cleaner: CleanerSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
     pub appearance: Appearance,
+}
+
+/// Cleaner: where it looks for projects.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CleanerSettings {
+    /// Folders to look in; empty means the user folder and the other fixed drives.
+    pub roots: Vec<String>,
 }
 
 /// Mouse side buttons.
@@ -389,6 +399,7 @@ impl Default for Settings {
             snippets: SnippetSettings::default(),
             launcher: LauncherSettings::default(),
             mouse: MouseSettings::default(),
+            cleaner: CleanerSettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
         }
