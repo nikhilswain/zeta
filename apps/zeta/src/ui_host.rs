@@ -567,6 +567,18 @@ impl UiHost {
                     });
                     None
                 }
+                PinChange::BrowseFolder => {
+                    let owner = hwnd_of(ui.window()).map_or(0, |hwnd| hwnd.0 as isize);
+                    let send = ui.pin_sender();
+                    std::thread::spawn(move || {
+                        if let Some(path) =
+                            zeta_win::folders::pick_folder(owner, "Choose a folder to pin")
+                        {
+                            send(path.display().to_string());
+                        }
+                    });
+                    None
+                }
                 PinChange::Add { name, address } => {
                     match zeta_ui::launcher::parse_entry(&address) {
                         Err(problem) => Some(problem.to_string()),
@@ -1801,14 +1813,13 @@ impl StatusSource for Runtime {
             PageId::Processes => "Search running processes and end them".into(),
             PageId::Cleaner => "Find and delete what your tools can make again".into(),
             PageId::Uninstaller => "Everything installed, and a way to remove each".into(),
-            PageId::CommandBar => "One box for apps, windows, sums, conversions and emoji".into(),
+            PageId::CommandBar => "One box for apps, pins, windows, sums and emoji".into(),
             PageId::ScreenText => "Copy text or a QR code from anything on screen".into(),
             PageId::Screenshot => "Capture part of the screen, mark it up, copy or save it".into(),
             PageId::Recorder => "Record part of the screen to a video".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),
-            PageId::Launcher => "Your apps, files and sites, one search away".into(),
             PageId::Island => {
                 let shelf = match self.shelf().map(|shelf| shelf.items.len()) {
                     Some(1) => "1 item on the shelf".to_string(),

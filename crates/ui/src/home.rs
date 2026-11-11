@@ -70,7 +70,6 @@ fn shortcut(page: PageId) -> Option<&'static str> {
         PageId::Scratchpad => Some("Ctrl+Alt+N"),
         PageId::ColorPicker => Some("Ctrl+Alt+P"),
         PageId::Snippets => None,
-        PageId::Launcher => Some("Ctrl+Alt+O"),
         _ => None,
     }
 }

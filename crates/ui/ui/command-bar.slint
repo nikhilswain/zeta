@@ -21,7 +21,8 @@ export component CommandBar inherits Window {
     always-on-top: true;
     title: "Zeta command bar";
     width: 640px;
-    height: 456px;
+    // Six rows and a bit of the next, so it is plain there are more.
+    height: 344px;
     in property <bool> backdrop: true;
     in property <bool> dark: true;
     in property <[BarItemData]> items;
@@ -32,7 +33,7 @@ export component CommandBar inherits Window {
     callback activate(int, bool);
     callback dismiss();
 
-    property <length> row-h: 48px;
+    property <length> row-h: 40px;
 
     init => {
         Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
@@ -67,11 +68,11 @@ export component CommandBar inherits Window {
         }
 
         VerticalLayout {
-            padding: 12px;
-            spacing: 8px;
+            padding: 10px;
+            spacing: 6px;
 
             Rectangle {
-                height: 48px;
+                height: 44px;
                 border-radius: 8px;
                 background: Tone.card;
                 border-width: 1px;
@@ -181,7 +182,7 @@ export component CommandBar inherits Window {
                 if root.items.length == 0: Text {
                     width: parent.width;
                     y: 40px;
-                    text: root.query == "" ? "Pin apps in the Quick launcher to see them here." : "Nothing matches \"" + root.query + "\".";
+                    text: root.query == "" ? "Pin apps, folders and sites on the Command bar page in Settings." : "Nothing matches \"" + root.query + "\".";
                     color: Tone.secondary-text;
                     horizontal-alignment: center;
                 }

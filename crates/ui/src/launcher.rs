@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The quick launcher's logic: names for pinned things, checking what is
-//! typed in to pin, and ranking matches as you search.
+//! Pins and search for the command bar: names for pinned things, checking
+//! what is typed in to pin, and ranking matches as you search.
 
 /// A pin is a web address when it starts like one; anything else is a path.
 pub fn is_link(target: &str) -> bool {

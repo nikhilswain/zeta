@@ -491,7 +491,7 @@ pub fn toggle(settings: &Settings, dark: bool, launch: Rc<dyn Fn(Target)>) {
         if let Some(monitor) = zeta_win::island::monitor_at(cx, cy) {
             let work = monitor.work;
             let scale = window.window().scale_factor();
-            let (w, h) = ((640.0 * scale) as i32, (456.0 * scale) as i32);
+            let (w, h) = ((640.0 * scale) as i32, (344.0 * scale) as i32);
             let x = work.left + (work.right - work.left - w) / 2;
             let y = work.top + (work.bottom - work.top - h) / 4;
             window
@@ -535,8 +535,9 @@ pub fn toggle(settings: &Settings, dark: bool, launch: Rc<dyn Fn(Target)>) {
 }
 
 /// `zeta --command-bar-smoke`: the bar with sample apps, off-screen and
-/// without focus; saves PNGs of a sum, emoji and an app search, and checks
-/// typing, arrows and Enter. Opens and copies nothing.
+/// without focus; saves PNGs of a sum, emoji and an app search, checks
+/// typing, arrows and Enter, then photographs its settings page with sample
+/// pins. Opens and copies nothing.
 pub fn smoke(data_root: &Path) -> i32 {
     use slint::platform::{Key, WindowEvent};
     let selected = slint::BackendSelector::new()
@@ -594,6 +595,7 @@ pub fn smoke(data_root: &Path) -> i32 {
         return 1;
     }
     let dir = data_root.join("ui-smoke");
+    let root = data_root.to_path_buf();
     let failed = Rc::new(Cell::new(false));
     let weak = window.as_weak();
     let steps: Vec<(&str, &str)> = vec![
@@ -655,6 +657,7 @@ pub fn smoke(data_root: &Path) -> i32 {
                 format!("{:?}", Act::Window(2)),
             ];
             let (f, log) = (f.clone(), log.clone());
+            let (dir, root) = (dir.clone(), root.clone());
             slint::Timer::single_shot(Duration::from_millis(100), move || {
                 let seen = log.borrow().clone();
                 if seen == want {
@@ -663,7 +666,7 @@ pub fn smoke(data_root: &Path) -> i32 {
                     elog!("command-bar-check type-enter: wanted {want:?}, saw {seen:?}");
                     f.set(true);
                 }
-                let _ = slint::quit_event_loop();
+                smoke_page(&dir, &root, f);
             });
         },
     );
@@ -674,4 +677,83 @@ pub fn smoke(data_root: &Path) -> i32 {
     }
     drop(timer);
     i32::from(failed.get())
+}
+
+/// The Command bar's settings page with sample pins (one missing), as a PNG;
+/// then Website opens the form and Esc closes it.
+fn smoke_page(dir: &Path, data_root: &Path, failed: Rc<Cell<bool>>) {
+    use zeta_ui::nav::{Page, PageId};
+    let ui = match zeta_ui::window::SettingsUi::new() {
+        Ok(ui) => ui,
+        Err(err) => {
+            elog!("command-bar-smoke: settings: {err}");
+            failed.set(true);
+            let _ = slint::quit_event_loop();
+            return;
+        }
+    };
+    ui.set_dark(false);
+    ui.set_backdrop(false);
+    ui.set_command_bar_key("Alt+Space", "");
+    ui.set_pins(&[
+        ("Data folder".into(), data_root.display().to_string(), false),
+        ("Example".into(), "https://example.com".into(), false),
+        ("Old report".into(), r"C:\nowhere\report.pdf".into(), true),
+    ]);
+    ui.window()
+        .set_position(slint::PhysicalPosition::new(-4000, -4000));
+    ui.show(Page::Feature(PageId::CommandBar));
+    let dir = dir.to_path_buf();
+    let snap = move |ui: &zeta_ui::window::SettingsUi, name: &str, failed: &Cell<bool>| {
+        let path = dir.join(name);
+        let saved = ui
+            .window()
+            .take_snapshot()
+            .map_err(|err| err.to_string())
+            .and_then(|shot| crate::save_png(&path, &shot));
+        match saved {
+            Ok(()) => out!("command-bar-smoke: {}", path.display()),
+            Err(err) => {
+                elog!("command-bar-smoke: {err}");
+                failed.set(true);
+            }
+        }
+    };
+    slint::Timer::single_shot(Duration::from_millis(500), move || {
+        use slint::platform::{Key, PointerEventButton, WindowEvent};
+        snap(&ui, "bar-settings.png", &failed);
+        // The Website button, at the pins card's right end.
+        let w = ui.window();
+        let at = slint::LogicalPosition::new(911.0, 210.0);
+        let button = PointerEventButton::Left;
+        w.dispatch_event(WindowEvent::PointerPressed {
+            position: at,
+            button,
+        });
+        w.dispatch_event(WindowEvent::PointerReleased {
+            position: at,
+            button,
+        });
+        slint::Timer::single_shot(Duration::from_millis(300), move || {
+            let opened = ui.pin_form_open();
+            snap(&ui, "bar-settings-site.png", &failed);
+            let w = ui.window();
+            for text in ["e", "x"] {
+                w.dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+                w.dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+            }
+            let esc: slint::SharedString = Key::Escape.into();
+            w.dispatch_event(WindowEvent::KeyPressed { text: esc.clone() });
+            w.dispatch_event(WindowEvent::KeyReleased { text: esc });
+            let closed = !ui.pin_form_open();
+            if opened && closed {
+                out!("command-bar-check site-form-esc: ok");
+            } else {
+                elog!("command-bar-check site-form-esc: opened {opened}, closed {closed}");
+                failed.set(true);
+            }
+            ui.hide();
+            let _ = slint::quit_event_loop();
+        });
+    });
 }

@@ -369,7 +369,7 @@ impl SettingsUi {
         }
     }
 
-    /// The launcher page's pins: (name, target, missing).
+    /// The pins on the command bar page: (name, target, missing).
     pub fn set_pins(&self, pins: &[(String, String, bool)]) {
         let global = self.window.global::<crate::Pins>();
         let shown: Vec<(String, String, bool)> = global
@@ -414,6 +414,10 @@ impl SettingsUi {
             g(PinChange::Browse);
         });
         let g = f.clone();
+        global.on_browse_folder(move || {
+            g(PinChange::BrowseFolder);
+        });
+        let g = f.clone();
         let weak = self.window.as_weak();
         global.on_add(move |name, address| {
             let error = g(PinChange::Add {
@@ -437,6 +441,11 @@ impl SettingsUi {
                 f(PinChange::Up(i));
             }
         });
+    }
+
+    /// The website form under the pins is open.
+    pub fn pin_form_open(&self) -> bool {
+        self.window.global::<crate::Pins>().get_adding()
     }
 
     /// For the Open dialog's thread: pins the file it picked.
@@ -1469,11 +1478,13 @@ pub enum SideChange {
     Browse,
 }
 
-/// What the launcher page asks for.
+/// What the pins on the command bar page ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PinChange {
     /// Show the Open dialog for an app or file.
     Browse,
+    /// Show the folder picker.
+    BrowseFolder,
     /// Pin a path or web address; an empty name is made from it.
     Add {
         name: String,
@@ -1794,7 +1805,6 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Screenshot => "\u{E722}",
         PageId::Recorder => "\u{E714}",
         PageId::Snippets => "\u{E8C8}",
-        PageId::Launcher => "\u{E8FC}",
     }
 }
 

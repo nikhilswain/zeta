@@ -29,6 +29,8 @@ impl Page {
             "home" => Some(Page::Home),
             "features" => Some(Page::Features),
             "general" => Some(Page::General),
+            // The Quick launcher's page joined the Command bar's.
+            "launcher" => Some(Page::Feature(PageId::CommandBar)),
             _ => PageId::ALL
                 .into_iter()
                 .find(|id| id.key() == key)
@@ -59,7 +61,6 @@ pub enum PageId {
     Scratchpad,
     ColorPicker,
     Snippets,
-    Launcher,
     CommandBar,
     ScreenText,
     Screenshot,
@@ -67,7 +68,7 @@ pub enum PageId {
 }
 
 impl PageId {
-    pub const ALL: [PageId; 18] = [
+    pub const ALL: [PageId; 17] = [
         PageId::KeepAwake,
         PageId::WindowLayout,
         PageId::Clipboard,
@@ -81,7 +82,6 @@ impl PageId {
         PageId::Scratchpad,
         PageId::ColorPicker,
         PageId::Snippets,
-        PageId::Launcher,
         PageId::CommandBar,
         PageId::ScreenText,
         PageId::Screenshot,
@@ -103,7 +103,6 @@ impl PageId {
             PageId::Scratchpad => "scratchpad",
             PageId::ColorPicker => "color-picker",
             PageId::Snippets => "snippets",
-            PageId::Launcher => "launcher",
             PageId::CommandBar => "command-bar",
             PageId::ScreenText => "screen-text",
             PageId::Screenshot => "screenshot",
@@ -126,7 +125,6 @@ impl PageId {
             PageId::Scratchpad => "Workspace",
             PageId::ColorPicker => "Color picker",
             PageId::Snippets => "Text snippets",
-            PageId::Launcher => "Quick launcher",
             PageId::CommandBar => "Command bar",
             PageId::ScreenText => "Screen text capture",
             PageId::Screenshot => "Screenshots",
@@ -150,7 +148,6 @@ impl PageId {
             PageId::Scratchpad => Feature::Scratchpad,
             PageId::ColorPicker => Feature::ColorPicker,
             PageId::Snippets => Feature::TextSnippets,
-            PageId::Launcher => Feature::QuickLauncher,
             PageId::CommandBar => Feature::CommandBar,
             PageId::ScreenText => Feature::ScreenOCR,
             PageId::Screenshot => Feature::Screenshot,
@@ -173,7 +170,6 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         Feature::Scratchpad => Some(PageId::Scratchpad),
         Feature::ColorPicker => Some(PageId::ColorPicker),
         Feature::TextSnippets => Some(PageId::Snippets),
-        Feature::QuickLauncher => Some(PageId::Launcher),
         Feature::CommandBar => Some(PageId::CommandBar),
         Feature::ScreenOCR => Some(PageId::ScreenText),
         Feature::Screenshot => Some(PageId::Screenshot),

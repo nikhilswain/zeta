@@ -21,7 +21,7 @@ pub use permission::Permission;
 pub use windows_generated::{WindowsSupport, windows_support};
 
 /// The features that have a working Windows implementation today.
-pub const IMPLEMENTED: [Feature; 37] = [
+pub const IMPLEMENTED: [Feature; 36] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -56,13 +56,21 @@ pub const IMPLEMENTED: [Feature; 37] = [
     Feature::Scratchpad,
     Feature::ColorPicker,
     Feature::TextSnippets,
-    Feature::QuickLauncher,
     Feature::MouseNavigation,
     Feature::NotchAgents,
 ];
 
 pub fn is_implemented(feature: Feature) -> bool {
     IMPLEMENTED.contains(&feature)
+}
+
+/// Features folded into another one here: never listed or installed on
+/// their own, and an old install of one becomes the feature it joined.
+pub fn merged_into(feature: Feature) -> Option<Feature> {
+    match feature {
+        Feature::QuickLauncher => Some(Feature::CommandBar),
+        _ => None,
+    }
 }
 
 /// Everything the catalog knows about one feature, joined for display code.
@@ -111,6 +119,20 @@ mod windows_support_tests {
             assert_ne!(windows_support(f), WindowsSupport::Drop, "{f:?}");
             assert!(is_implemented(f));
         }
+    }
+
+    #[test]
+    fn merged_features_join_implemented_ones() {
+        for f in Feature::ALL {
+            if let Some(into) = merged_into(f) {
+                assert!(!is_implemented(f), "{f:?}");
+                assert!(is_implemented(into), "{f:?} joins {into:?}");
+            }
+        }
+        assert_eq!(
+            merged_into(Feature::QuickLauncher),
+            Some(Feature::CommandBar)
+        );
     }
 
     #[test]

@@ -53,7 +53,8 @@ fn row_for(
     ever_configured: &[Feature],
     tab: FeaturesTab,
 ) -> Option<FeatureRow> {
-    if windows_support(feature) == WindowsSupport::Drop {
+    if windows_support(feature) == WindowsSupport::Drop || zeta_core::merged_into(feature).is_some()
+    {
         return None;
     }
     let is_installed = installed.contains(&feature);
@@ -203,7 +204,7 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         Feature::RadialMenu => "Open a pie menu of actions at the pointer.",
         Feature::Scratchpad => "Jot notes in a window that Ctrl+Alt+N shows and hides.",
         Feature::CommandBar => {
-            "Alt+Space opens one box for apps, windows, sums, conversions and emoji."
+            "Alt+Space or Ctrl+Alt+O: one box for apps, pins, windows, sums and emoji."
         }
         Feature::ScreenRecorder => "Ctrl+Alt+Shift+R records part of the screen to an MP4 video.",
         Feature::Wallpaper => "Change and schedule your desktop wallpaper.",
@@ -292,6 +293,19 @@ mod tests {
             assert_eq!(r.state, RowState::ComingLater);
         }
         assert!(rows.iter().any(|r| r.feature == Feature::Switcher));
+    }
+
+    #[test]
+    fn the_quick_launcher_is_not_listed_as_its_own_feature() {
+        for tab in [
+            FeaturesTab::All,
+            FeaturesTab::Installed,
+            FeaturesTab::Available,
+            FeaturesTab::ComingLater,
+        ] {
+            let rows = all_rows(tab, &[Feature::QuickLauncher]);
+            assert!(rows.iter().all(|r| r.feature != Feature::QuickLauncher));
+        }
     }
 
     #[test]

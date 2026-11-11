@@ -16,7 +16,7 @@ import { ProcessesPage, Procs, ProcRowData } from "pages/processes.slint";
 import { CleanerPage, Sweep, CleanRowData } from "pages/cleaner.slint";
 import { UninstallerPage, Apps, AppRowData } from "pages/uninstaller.slint";
 import { ScratchpadPage, Pad, FeedRowData } from "pages/scratchpad.slint";
-import { LauncherPage, Pins, PinRowData } from "pages/launcher.slint";
+import { Pins, PinRowData } from "pages/pins.slint";
 import { CommandBarPage, Commands } from "pages/command-bar.slint";
 import { ScreenTextPage, ScreenText } from "pages/screen-text.slint";
 import { ScreenshotPage, Snaps } from "pages/screenshot.slint";
@@ -27,7 +27,6 @@ import { CleanUrlPage, CleanUrl, PickerParamData, RuleRowData, RuleGroupData } f
 
 export { Flyout, TileData } from "flyout.slint";
 export { PickTip, PickCard } from "picker.slint";
-export { Launcher, LaunchItemData } from "launcher.slint";
 export { CommandBar, BarItemData } from "command-bar.slint";
 export { TextGrab, GrabToast } from "text-grab.slint";
 export { ShotEditor, ToolData } from "snap.slint";
@@ -72,7 +71,6 @@ export component SettingsWindow inherits Window {
         if Nav.current == "scratchpad": ScratchpadPage { }
         if Nav.current == "color-picker": ColorPickerPage { }
         if Nav.current == "snippets": SnippetsPage { }
-        if Nav.current == "launcher": LauncherPage { }
         if Nav.current == "command-bar": CommandBarPage { }
         if Nav.current == "screen-text": ScreenTextPage { }
         if Nav.current == "screenshot": ScreenshotPage { }
@@ -84,7 +82,7 @@ export component SettingsWindow inherits Window {
             && Nav.current != "keep-awake" && Nav.current != "window-layout"
             && Nav.current != "clipboard" && Nav.current != "clean-url"
             && Nav.current != "scrolling" && Nav.current != "island" && Nav.current != "ports" && Nav.current != "processes" && Nav.current != "cleaner" && Nav.current != "uninstaller" && Nav.current != "scratchpad"
-            && Nav.current != "color-picker" && Nav.current != "snippets" && Nav.current != "launcher" && Nav.current != "command-bar" && Nav.current != "screen-text" && Nav.current != "screenshot" && Nav.current != "recorder"
+            && Nav.current != "color-picker" && Nav.current != "snippets" && Nav.current != "command-bar" && Nav.current != "screen-text" && Nav.current != "screenshot" && Nav.current != "recorder"
             && Nav.current != "monitor": GroupPage { group: Nav.current; }
     }
     TipLayer {

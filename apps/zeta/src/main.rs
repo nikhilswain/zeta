@@ -128,7 +128,6 @@ fn run() -> i32 {
         Some("--ui-smoke") => ui_smoke(),
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
         Some("--picker-smoke") => picker::smoke(Store::resolve().root()),
-        Some("--launcher-smoke") => launcher::smoke(Store::resolve().root()),
         Some("--command-bar-smoke") => command_bar::smoke(Store::resolve().root()),
         Some("--text-grab-smoke") => text_grab::smoke(Store::resolve().root()),
         Some("--snap-smoke") => snap::smoke(Store::resolve().root()),
@@ -458,7 +457,8 @@ const PASTE_PLAIN_HOTKEY: u32 = 17;
 pub(crate) const SCRATCHPAD_HOTKEY: u32 = 18;
 pub(crate) const CAPTURE_HOTKEY: u32 = 19;
 const COLOR_PICKER_HOTKEY: u32 = 20;
-const LAUNCHER_HOTKEY: u32 = 21;
+/// Ctrl+Alt+O, the old Quick launcher's key, also opens the command bar.
+const COMMAND_BAR_O_HOTKEY: u32 = 21;
 pub(crate) const COMMAND_BAR_HOTKEY: u32 = 22;
 const TEXT_GRAB_HOTKEY: u32 = 23;
 pub(crate) const SNAP_HOTKEY: u32 = 24;
@@ -1220,8 +1220,8 @@ fn hotkey_list() -> i32 {
         "Ctrl+Alt+P"
     );
     out!(
-        "{:<4} {:<24} open the quick launcher",
-        LAUNCHER_HOTKEY,
+        "{:<4} {:<24} open the command bar too",
+        COMMAND_BAR_O_HOTKEY,
         "Ctrl+Alt+O"
     );
     out!(
@@ -1473,16 +1473,6 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
         elog!("hotkey Ctrl+Alt+P unavailable: {err}");
         unavailable.push(COLOR_PICKER_HOTKEY);
     }
-    if settings.is_installed(Feature::QuickLauncher)
-        && let Err(err) = hotkeys.register(
-            LAUNCHER_HOTKEY,
-            zeta_win::hotkeys::CTRL | zeta_win::hotkeys::ALT,
-            zeta_win::hotkeys::KEY_O,
-        )
-    {
-        elog!("hotkey Ctrl+Alt+O unavailable: {err}");
-        unavailable.push(LAUNCHER_HOTKEY);
-    }
     if settings.is_installed(Feature::ScreenOCR)
         && let Err(err) = hotkeys.register(
             TEXT_GRAB_HOTKEY,
@@ -1502,6 +1492,16 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
             "command bar",
             &mut unavailable,
         );
+        let o = (
+            zeta_win::hotkeys::CTRL | zeta_win::hotkeys::ALT,
+            zeta_win::hotkeys::KEY_O,
+        );
+        if zeta_win::hotkeys::parse_chord(key) != Some(o)
+            && let Err(err) = hotkeys.register(COMMAND_BAR_O_HOTKEY, o.0, o.1)
+        {
+            elog!("hotkey Ctrl+Alt+O unavailable: {err}");
+            unavailable.push(COMMAND_BAR_O_HOTKEY);
+        }
     }
     if settings.is_installed(Feature::Screenshot) {
         let key = &settings.screenshot.key;
@@ -1554,7 +1554,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 31] = [
+const SMOKE_PAGES: [&str; 30] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1585,7 +1585,6 @@ const SMOKE_PAGES: [&str; 31] = [
     "scratchpad-calendars",
     "color-picker",
     "snippets",
-    "launcher",
 ];
 
 /// `zeta --ui-smoke`: every settings page, shown without focus, saved as PNG.
@@ -1774,13 +1773,6 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                         }
                     }
                     TrayEvent::Hotkey(id) if id == COLOR_PICKER_HOTKEY => pick_color(&runtime),
-                    TrayEvent::Hotkey(id) if id == LAUNCHER_HOTKEY => {
-                        let settings = runtime.borrow().settings().clone();
-                        if settings.is_installed(Feature::QuickLauncher) {
-                            let dark = ui_host::is_dark(settings.appearance);
-                            launcher::toggle(&settings, dark, launch.clone());
-                        }
-                    }
                     TrayEvent::Hotkey(id) if id == TEXT_GRAB_HOTKEY => {
                         let settings = runtime.borrow().settings().clone();
                         if settings.is_installed(Feature::ScreenOCR) {
@@ -1802,7 +1794,9 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                             );
                         }
                     }
-                    TrayEvent::Hotkey(id) if id == COMMAND_BAR_HOTKEY => {
+                    TrayEvent::Hotkey(id)
+                        if id == COMMAND_BAR_HOTKEY || id == COMMAND_BAR_O_HOTKEY =>
+                    {
                         let settings = runtime.borrow().settings().clone();
                         if settings.is_installed(Feature::CommandBar) {
                             let dark = ui_host::is_dark(settings.appearance);

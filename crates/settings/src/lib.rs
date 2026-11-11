@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 37] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 36] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -60,7 +60,6 @@ pub const IMPLEMENTED_FEATURES: [Feature; 37] = [
     Feature::Scratchpad,
     Feature::ColorPicker,
     Feature::TextSnippets,
-    Feature::QuickLauncher,
     Feature::MouseNavigation,
     Feature::NotchAgents,
 ];
@@ -164,7 +163,7 @@ pub struct MouseSettings {
     pub back_forward_apps: String,
 }
 
-/// The quick launcher's pins, in order.
+/// Pins, shown first in the command bar, in order.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherSettings {
@@ -560,6 +559,18 @@ impl Settings {
             }
         }
         self.schema_version = SCHEMA_VERSION;
+        // A feature folded into another one carries its install over.
+        for feature in Feature::ALL {
+            let Some(into) = zeta_core::merged_into(feature) else {
+                continue;
+            };
+            if self.is_installed(feature) {
+                self.availability.retain(|id| id != feature.id());
+                if !self.is_installed(into) {
+                    self.availability.push(into.id().to_string());
+                }
+            }
+        }
         // Clearing old notes moved from the scratchpad to the Workspace,
         // where it offers 30 or 90 days.
         let days = std::mem::take(&mut self.scratchpad.retention_days);
@@ -730,6 +741,22 @@ mod tests {
         }
         assert_eq!(settings.schema_version, SCHEMA_VERSION);
         assert!(settings.keep_awake.include_display);
+    }
+
+    #[test]
+    fn the_quick_launcher_becomes_the_command_bar() {
+        let mut settings = Settings {
+            availability: vec![Feature::QuickLauncher.id().into()],
+            ..Settings::default()
+        };
+        settings.sanitize();
+        assert_eq!(settings.availability, vec![Feature::CommandBar.id()]);
+
+        let mut both = Settings::default();
+        both.availability.push(Feature::QuickLauncher.id().into());
+        both.sanitize();
+        assert!(!both.is_installed(Feature::QuickLauncher));
+        assert!(both.is_installed(Feature::CommandBar));
     }
 
     #[test]
