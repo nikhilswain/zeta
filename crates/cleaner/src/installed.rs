@@ -392,16 +392,16 @@ mod tests {
     #[test]
     fn uninstall_strings_split_into_program_and_arguments() {
         assert_eq!(
-            split_uninstall(r#""C:\Program Files\App\unins000.exe" /SILENT"#),
+            split_uninstall(r#""C:\Program Files\App\unins000.exe" /SILENT"#), // safety-allow: test data, an uninstall entry as Windows stores it
             (
-                r"C:\Program Files\App\unins000.exe".into(),
+                r"C:\Program Files\App\unins000.exe".into(), // safety-allow: test data, an uninstall entry as Windows stores it
                 "/SILENT".into()
             )
         );
         assert_eq!(
-            split_uninstall(r"C:\Program Files\Tool\uninstall.exe --remove"),
+            split_uninstall(r"C:\Program Files\Tool\uninstall.exe --remove"), // safety-allow: test data, an uninstall entry as Windows stores it
             (
-                r"C:\Program Files\Tool\uninstall.exe".into(),
+                r"C:\Program Files\Tool\uninstall.exe".into(), // safety-allow: test data, an uninstall entry as Windows stores it
                 "--remove".into()
             )
         );
@@ -410,7 +410,7 @@ mod tests {
             ("MsiExec.exe".into(), "/X{1234-ABCD}".into())
         );
         assert_eq!(
-            split_uninstall(r#""C:\Windows\System32\msiexec.exe" /x{GUID} /qb"#).1,
+            split_uninstall(r#""C:\Windows\System32\msiexec.exe" /x{GUID} /qb"#).1, // safety-allow: test data, an uninstall entry as Windows stores it
             "/x{GUID} /qb"
         );
     }
@@ -423,7 +423,7 @@ mod tests {
             version: "2.47.0".into(),
             date: "20250102".into(),
             size_kb: Some(2048),
-            uninstall: r#""C:\Program Files\Git\unins000.exe""#.into(),
+            uninstall: r#""C:\Program Files\Git\unins000.exe""#.into(), // safety-allow: test data, an uninstall entry as Windows stores it
             ..Default::default()
         };
         let found = windows_app(&app).unwrap();

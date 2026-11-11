@@ -15,7 +15,7 @@ pub struct Env {
     /// %APPDATA%
     pub roaming: PathBuf,
     pub temp: PathBuf,
-    /// %ProgramData%
+    /// %ProgramData% (safety-allow: only Chocolatey's lib-bad leftovers here, as approved for the Cleaner)
     pub program_data: PathBuf,
     pub cargo_home: PathBuf,
     pub scoop: PathBuf,
@@ -34,7 +34,7 @@ impl Env {
             local: var("LOCALAPPDATA").unwrap_or_else(|| home.join("AppData\\Local")),
             roaming: roaming.clone(),
             temp: var("TEMP").unwrap_or_else(|| home.join("AppData\\Local\\Temp")),
-            program_data: var("ProgramData").unwrap_or_else(|| PathBuf::from("C:\\ProgramData")),
+            program_data: var("ProgramData").unwrap_or_else(|| PathBuf::from("C:\\ProgramData")), // safety-allow: where Chocolatey keeps lib-bad; nothing else here is touched
             cargo_home: var("CARGO_HOME").unwrap_or_else(|| home.join(".cargo")),
             scoop: var("SCOOP").unwrap_or_else(|| home.join("scoop")),
             gopath: var("GOPATH").unwrap_or_else(|| home.join("go")),
@@ -169,7 +169,7 @@ mod tests {
             local: home.join("AppData\\Local"),
             roaming: home.join("AppData\\Roaming"),
             temp: home.join("AppData\\Local\\Temp"),
-            program_data: PathBuf::from("C:\\ProgramData"),
+            program_data: PathBuf::from("C:\\ProgramData"), // safety-allow: test data
             cargo_home: home.join(".cargo"),
             scoop: home.join("scoop"),
             gopath: home.join("go"),
@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(at("winget downloads").len(), 1);
         assert_eq!(
             at("Chocolatey failed installs"),
-            ["C:\\ProgramData\\chocolatey\\lib-bad"]
+            ["C:\\ProgramData\\chocolatey\\lib-bad"] // safety-allow: test data
         );
         assert!(all.iter().any(|p| p.group == Group::Installer));
     }

@@ -56,7 +56,7 @@ fn measure_missing(items: &[Installed], send: &impl Fn(AppsNews)) {
         let Some(location) = &item.location else {
             continue;
         };
-        // Never a drive or a top-level folder like Program Files itself.
+        // Never a drive or a top-level folder like Program Files itself. (safety-allow: a guard, never a target)
         let deep = location
             .components()
             .filter(|c| matches!(c, Component::Normal(_)))

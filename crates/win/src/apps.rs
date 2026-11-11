@@ -3,10 +3,11 @@
 //! in the registry, read only), and starting an app's own uninstaller.
 
 use windows::Win32::Foundation::{CloseHandle, ERROR_NO_MORE_ITEMS, WAIT_OBJECT_0};
+use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE; // safety-allow: read, never written
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
-    REG_SAM_FLAGS, RRF_RT_REG_DWORD, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegCloseKey,
-    RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
+    HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY, REG_SAM_FLAGS,
+    RRF_RT_REG_DWORD, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
+    RegGetValueW, RegOpenKeyExW,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
@@ -15,7 +16,7 @@ use crate::{Error, Result};
 /// One Uninstall key's values; empty strings for values it lacks.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RegApp {
-    /// Where it came from: "HKLM", "HKLM32" or "HKCU", and the key's name.
+    /// Where it came from: "HKLM", "HKLM32" or "HKCU", and the key's name. (safety-allow: read only)
     pub hive: &'static str,
     pub key: String,
     pub name: String,
@@ -35,8 +36,8 @@ pub struct RegApp {
 /// Every app in the Uninstall keys, 64-bit, 32-bit and per-user.
 pub fn installed() -> Vec<RegApp> {
     let views: [(HKEY, REG_SAM_FLAGS, &'static str); 3] = [
-        (HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY, "HKLM"),
-        (HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY, "HKLM32"),
+        (HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY, "HKLM"), // safety-allow: the Uninstall keys are read, never written
+        (HKEY_LOCAL_MACHINE, KEY_WOW64_32KEY, "HKLM32"), // safety-allow: the Uninstall keys are read, never written
         (HKEY_CURRENT_USER, REG_SAM_FLAGS(0), "HKCU"),
     ];
     let mut out = Vec::new();

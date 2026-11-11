@@ -93,9 +93,9 @@ const SKIP: [&str; 22] = [
 /// Folders a scan never walks into when they sit at a drive's top.
 const SKIP_AT_TOP: [&str; 7] = [
     "windows",
-    "program files",
-    "program files (x86)",
-    "programdata",
+    "program files",       // safety-allow: a folder the scan refuses to enter
+    "program files (x86)", // safety-allow: a folder the scan refuses to enter
+    "programdata",         // safety-allow: a folder the scan refuses to enter
     "recovery",
     "perflogs",
     "$winreagent",
