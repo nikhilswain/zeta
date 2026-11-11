@@ -1811,7 +1811,7 @@ type Titles = std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>;
 const TITLE_MAX: u32 = 2 << 20;
 const TITLE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Text and links dropped on the island go to the Drops note, one line
+/// Text dropped on the island goes to the Drops note, one line
 /// each; a lone https address has its page title looked up.
 fn drop_to_note(dir: &std::path::Path, drops: Vec<Dropped>, titles: &Titles) {
     use zeta_workspace::drops;
@@ -1909,10 +1909,7 @@ fn store(dir: &std::path::Path, what: Dropped, fetched: &Fetched) -> Vec<PathBuf
                 return Vec::new();
             }
         },
-        Dropped::Link(url) if keep::is_web_link(&url) => {
-            fetch_link(url.trim().to_string(), fetched.clone());
-            return Vec::new();
-        }
+        Dropped::Link(url) if keep::is_web_link(&url) => vec![keep::link_file(&url, None)],
         Dropped::Link(text) => vec![keep::text_file(&text)],
         Dropped::Text(text) => vec![keep::text_file(&text)],
     };
@@ -1956,55 +1953,6 @@ fn fetch_picture(src: String, link: Option<String>, fetched: Fetched) {
         .spawn(work)
     {
         elog!("shelf: cannot fetch the picture: {err}");
-    }
-}
-
-/// Browsers hand pictures under a link (Pinterest pins, galleries) over as
-/// the link alone. Load it: a picture is kept as it is, a page's own
-/// picture (`og:image`) is fetched, anything else becomes a titled link.
-fn fetch_link(url: String, fetched: Fetched) {
-    use zeta_shelf::{keep, picture};
-    let work = move || {
-        zeta_win::web::init_thread();
-        let get = |address: &str| match zeta_win::web::get_bytes(
-            address,
-            PICTURE_MAX,
-            PICTURE_TIMEOUT,
-        ) {
-            Ok(bytes) => bytes,
-            Err(err) => {
-                elog!(
-                    "shelf: link fetch from {} failed: {err}",
-                    crate::calendar::host(address)
-                );
-                None
-            }
-        };
-        let as_picture = |address: &str, bytes: &[u8]| {
-            picture::sniff(bytes).map(|ext| (picture::file_name(address, ext), bytes.to_vec()))
-        };
-        let page = get(&url);
-        let file = page.as_deref().and_then(|bytes| {
-            as_picture(&url, bytes).or_else(|| {
-                let src = picture::page_picture(&String::from_utf8_lossy(bytes))?;
-                as_picture(&src, &get(&src)?)
-            })
-        });
-        let file = file.unwrap_or_else(|| {
-            let title = page
-                .as_deref()
-                .and_then(|bytes| zeta_workspace::drops::page_title(&String::from_utf8_lossy(bytes)));
-            keep::link_file(&url, title.as_deref())
-        });
-        if let Ok(mut ready) = fetched.lock() {
-            ready.push(file);
-        }
-    };
-    if let Err(err) = std::thread::Builder::new()
-        .name("zeta-link".into())
-        .spawn(work)
-    {
-        elog!("shelf: cannot load the link: {err}");
     }
 }
 

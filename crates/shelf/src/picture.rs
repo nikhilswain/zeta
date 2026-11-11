@@ -24,40 +24,6 @@ pub fn image_src(html: &str) -> Option<String> {
         .then_some(src)
 }
 
-/// The picture a page names as its own (`og:image`, then `twitter:image`),
-/// for a link dragged off a gallery or pin page.
-pub fn page_picture(html: &str) -> Option<String> {
-    let lower = html.to_ascii_lowercase();
-    let mut found: Vec<(usize, String)> = Vec::new();
-    let mut from = 0;
-    while let Some(at) = lower[from..].find("<meta") {
-        let start = from + at;
-        let end = lower[start..].find('>').map_or(lower.len(), |e| start + e);
-        from = end;
-        let tag = &html[start..end];
-        let key = attribute(tag, "property")
-            .or_else(|| attribute(tag, "name"))
-            .map(str::to_ascii_lowercase);
-        let rank = match key.as_deref() {
-            Some("og:image:secure_url") => 0,
-            Some("og:image" | "og:image:url") => 1,
-            Some("twitter:image" | "twitter:image:src") => 2,
-            _ => continue,
-        };
-        let Some(content) = attribute(tag, "content") else {
-            continue;
-        };
-        let mut src = unescape(content.trim());
-        if src.starts_with("//") {
-            src.insert_str(0, "https:");
-        }
-        if src.starts_with("https://") || src.starts_with("http://") {
-            found.push((rank, src));
-        }
-    }
-    found.into_iter().min_by_key(|(rank, _)| *rank).map(|(_, src)| src)
-}
-
 /// The text a fragment shows, tags and spaces left out.
 fn visible_text(html: &str) -> String {
     let mut text = String::new();
@@ -220,21 +186,6 @@ mod tests {
         );
         assert_eq!(image_src(r#"<img src="file:///C:/x.png">"#), None);
         assert_eq!(image_src("<b>no picture</b>"), None);
-    }
-
-    #[test]
-    fn a_pin_page_names_its_picture() {
-        let html = r#"<head><meta name="description" content="x"><meta content="https://i.pinimg.com/736x/5c/a.jpg" data-app="true" name="og:image" property="og:image"/><meta name="twitter:image" content="https://e.com/t.png"></head>"#;
-        assert_eq!(
-            page_picture(html).as_deref(),
-            Some("https://i.pinimg.com/736x/5c/a.jpg")
-        );
-        assert_eq!(
-            page_picture(r#"<meta name="twitter:image" content="//cdn.e.com/w.jpg?a=1&amp;b=2">"#)
-                .as_deref(),
-            Some("https://cdn.e.com/w.jpg?a=1&b=2")
-        );
-        assert_eq!(page_picture(r#"<meta property="og:title" content="Hi">"#), None);
     }
 
     #[test]
