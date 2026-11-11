@@ -1055,22 +1055,27 @@ fn read_processes() -> Option<Vec<ProcInput>> {
 fn end_processes(pids: &[u32], force: bool, name: &str) -> String {
     let own = std::process::id();
     let mut refused = 0;
-    let mut windowless = 0;
+    let mut asked = 0;
     for &pid in pids {
         if zeta_ui::pages::processes::protected(pid, name, own) {
             refused += 1;
         } else if !force {
-            if zeta_win::processes::close(pid) == 0 {
-                windowless += 1;
-            }
+            asked += zeta_win::processes::close(pid);
         } else if let Err(err) = zeta_win::processes::terminate(pid) {
             out!("kill process: {name} ({pid}) refused: {err}");
             refused += 1;
         }
     }
-    if windowless > 0 {
-        format!("{name} has no window to close. Use Force end instead.")
-    } else if refused == pids.len() {
+    if !force {
+        return if asked == 0 {
+            format!(
+                "{name} has no open window to close (it may be in the tray). Use Force end instead."
+            )
+        } else {
+            format!("Asked {name} to close. If it only went to the tray, use Force end.")
+        };
+    }
+    if refused == pids.len() {
         format!(
             "Windows would not let Zeta end {name}. It may need administrator rights, which Zeta never asks for."
         )
@@ -1078,10 +1083,8 @@ fn end_processes(pids: &[u32], force: bool, name: &str) -> String {
         format!(
             "Ended {name}, but Windows kept {refused} of its processes running. They may need administrator rights."
         )
-    } else if force {
-        format!("Ended {name}.")
     } else {
-        format!("Asked {name} to close.")
+        format!("Ended {name}.")
     }
 }
 

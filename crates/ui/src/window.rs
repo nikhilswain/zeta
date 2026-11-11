@@ -2001,7 +2001,7 @@ impl SettingsUi {
                     row.pids.clone(),
                     false,
                     format!(
-                        "Ask {} to close? It closes the way its window's close button does, so it can ask to save first.",
+                        "Ask {} to close? It closes the way its window's close button does, so it can ask to save first. Apps that live in the tray may only hide.",
                         row.name
                     ),
                 ),
