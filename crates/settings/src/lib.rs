@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 36] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 37] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -56,6 +56,7 @@ pub const IMPLEMENTED_FEATURES: [Feature; 36] = [
     Feature::CommandBar,
     Feature::ScreenOCR,
     Feature::Screenshot,
+    Feature::ScreenRecorder,
     Feature::Scratchpad,
     Feature::ColorPicker,
     Feature::TextSnippets,
@@ -87,6 +88,7 @@ pub struct Settings {
     pub cleaner: CleanerSettings,
     pub command_bar: CommandBarSettings,
     pub screenshot: ScreenshotSettings,
+    pub recorder: RecorderSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
@@ -108,17 +110,39 @@ impl Default for CommandBarSettings {
     }
 }
 
-/// Screenshots: the shortcut that starts one.
+/// Screenshots: the shortcut that starts one, and copying it straight away.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ScreenshotSettings {
     pub key: String,
+    pub copy: bool,
 }
 
 impl Default for ScreenshotSettings {
     fn default() -> Self {
         ScreenshotSettings {
             key: "Ctrl+Alt+S".into(),
+            copy: true,
+        }
+    }
+}
+
+/// Screen recorder: the shortcut, the pointer in the video, and copying the
+/// file when it stops.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RecorderSettings {
+    pub key: String,
+    pub pointer: bool,
+    pub copy: bool,
+}
+
+impl Default for RecorderSettings {
+    fn default() -> Self {
+        RecorderSettings {
+            key: "Ctrl+Alt+Shift+R".into(),
+            pointer: true,
+            copy: true,
         }
     }
 }
@@ -438,6 +462,7 @@ impl Default for Settings {
             cleaner: CleanerSettings::default(),
             command_bar: CommandBarSettings::default(),
             screenshot: ScreenshotSettings::default(),
+            recorder: RecorderSettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
         }
@@ -697,7 +722,12 @@ mod tests {
             assert!(availability.is_installed(feature));
             assert!(settings.is_installed(feature));
         }
-        assert!(!availability.is_installed(Feature::Screenshot));
+        for feature in Feature::ALL
+            .into_iter()
+            .filter(|f| !IMPLEMENTED_FEATURES.contains(f))
+        {
+            assert!(!availability.is_installed(feature), "{feature:?}");
+        }
         assert_eq!(settings.schema_version, SCHEMA_VERSION);
         assert!(settings.keep_awake.include_display);
     }

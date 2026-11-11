@@ -205,7 +205,7 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         Feature::CommandBar => {
             "Alt+Space opens one box for apps, windows, sums, conversions and emoji."
         }
-        Feature::ScreenRecorder => "Record your screen to a video file.",
+        Feature::ScreenRecorder => "Ctrl+Alt+Shift+R records part of the screen to an MP4 video.",
         Feature::Wallpaper => "Change and schedule your desktop wallpaper.",
         Feature::KillProcess => {
             "Search running processes and end them, one, a whole app or a process tree."

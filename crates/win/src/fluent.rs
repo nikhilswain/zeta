@@ -407,6 +407,16 @@ pub fn work_area() -> RECT {
 
 const OVERLAY_EX: u32 = WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0;
 
+/// Leave the window out of screen copies and recordings (Windows 10 2004
+/// and later); false when Windows refused.
+pub fn exclude_from_capture(hwnd: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
+    };
+    // SAFETY: a display flag on our own window.
+    unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE).is_ok() }
+}
+
 /// No taskbar or Alt+Tab entry, never takes focus, always on top. Styles are
 /// set directly: winit's own style calls would rewrite GWL_EXSTYLE.
 pub fn make_overlay(hwnd: HWND) {

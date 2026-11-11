@@ -29,6 +29,7 @@ struct Picking {
     shot: Shot,
     came_from: Option<isize>,
     dark: bool,
+    copy: bool,
 }
 
 struct Editing {
@@ -50,6 +51,8 @@ struct Job {
     monitor: (i32, i32, i32, i32),
     came_from: Option<isize>,
     dark: bool,
+    /// Copy the picture as soon as the area is picked.
+    copy: bool,
 }
 
 thread_local! {
@@ -100,7 +103,7 @@ fn go_back(came_from: Option<isize>) {
 
 /// Freeze the monitor under the pointer and wait for a box. Pressing the
 /// shortcut again cancels; with the editor open it comes forward instead.
-pub fn start(dark: bool) {
+pub fn start(dark: bool, copy: bool) {
     if PICK.with(|p| p.borrow().is_some()) {
         close_pick(true);
         return;
@@ -129,6 +132,7 @@ pub fn start(dark: bool) {
             shot,
             came_from,
             dark,
+            copy,
         })
     });
 }
@@ -171,6 +175,7 @@ fn picked(x: f32, y: f32, w: f32, h: f32) {
             monitor: (shot.left, shot.top, shot.width as i32, shot.height as i32),
             came_from: p.came_from,
             dark: p.dark,
+            copy: p.copy,
         })
     });
     let Some(job) = job else { return };
@@ -258,6 +263,21 @@ fn open_editor(job: Job) {
             return;
         }
     };
+    if job.copy {
+        let canvas = &editing.canvas;
+        match zeta_win::clipboard::write_image(&canvas.dib(), canvas.png().as_deref()) {
+            Ok(()) => {
+                out!(
+                    "screenshot: copied {} × {}",
+                    canvas.width(),
+                    canvas.height()
+                );
+                let shown = format!("Copied  ·  {}", status(canvas));
+                editing.window.set_status(shown.into());
+            }
+            Err(err) => elog!("screenshot: cannot copy: {err}"),
+        }
+    }
     let (left, top, screen_w, screen_h) = job.monitor;
     let (w, h) = editor_size(job.width, job.height, job.scale, screen_w, screen_h);
     let window = editing.window.window();
@@ -401,6 +421,7 @@ pub fn smoke(data_root: &Path) -> i32 {
         monitor: (-4000, -4000, 1920, 1080),
         came_from: None,
         dark: false,
+        copy: false,
     };
     let editing = match make_editor(&job) {
         Ok(editing) => editing,

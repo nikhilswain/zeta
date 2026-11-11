@@ -1,0 +1,73 @@
+// Screen recorder: the shortcut, the pointer, copying and where videos go.
+
+import { LineEdit, Button } from "std-widgets.slint";
+import { SettingCard, CardGroup, OnOffSwitch } from "../controls.slint";
+
+export global Recorder {
+    in property <string> key;
+    in-out property <string> key-error;
+    in-out property <bool> pointer: true;
+    in-out property <bool> copy: true;
+    in property <string> folder;
+    callback set-key(string);
+    callback set-pointer(bool);
+    callback set-copy(bool);
+    callback open-folder();
+}
+
+export component RecorderPage inherits VerticalLayout {
+    spacing: 4px;
+
+    CardGroup {
+        SettingCard {
+            icon: "\u{E714}";
+            title: "Record the screen";
+            description: Recorder.key-error != "" ? Recorder.key-error : "Drag around an area, or click for the whole screen. The same shortcut or Stop ends it";
+            HorizontalLayout {
+                spacing: 8px;
+                key-edit := LineEdit {
+                    width: 160px;
+                    text: Recorder.key;
+                    placeholder-text: "Ctrl+Alt+Shift+R";
+                    accessible-label: "Recording shortcut";
+                    edited => { Recorder.key-error = ""; }
+                    accepted => { Recorder.set-key(self.text); }
+                }
+                Button {
+                    text: "Set";
+                    enabled: key-edit.text != Recorder.key;
+                    clicked => { Recorder.set-key(key-edit.text); }
+                }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Show the pointer";
+            description: "Draw the mouse pointer into the video";
+            OnOffSwitch {
+                checked: Recorder.pointer;
+                label: "Show the pointer";
+                toggled(on) => { Recorder.set-pointer(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Copy each recording when it stops";
+            description: "Then paste the video straight into a chat or a folder";
+            OnOffSwitch {
+                checked: Recorder.copy;
+                label: "Copy each recording when it stops";
+                toggled(on) => { Recorder.set-copy(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Saved in";
+            description: Recorder.folder != "" ? Recorder.folder + "  ·  MP4, 30 frames a second, no sound" : "Videos\\Captures";
+            Button {
+                text: "Open folder";
+                clicked => { Recorder.open-folder(); }
+            }
+        }
+    }
+}

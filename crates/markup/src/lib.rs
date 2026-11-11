@@ -346,6 +346,11 @@ pub fn to_picture(x: f32, y: f32, view_w: f32, view_h: f32, width: u32, height: 
 
 /// "Screenshot 2026-11-11 153012.png" for a local time in Unix seconds.
 pub fn file_name(local: i64) -> String {
+    format!("Screenshot {}.png", stamp(local))
+}
+
+/// "2026-11-11 153012" for a local time in Unix seconds.
+pub fn stamp(local: i64) -> String {
     let days = local.div_euclid(86_400);
     let secs = local.rem_euclid(86_400);
     // Days to a civil date (Howard Hinnant's algorithm).
@@ -359,7 +364,7 @@ pub fn file_name(local: i64) -> String {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
     format!(
-        "Screenshot {year:04}-{month:02}-{day:02} {:02}{:02}{:02}.png",
+        "{year:04}-{month:02}-{day:02} {:02}{:02}{:02}",
         secs / 3600,
         secs % 3600 / 60,
         secs % 60

@@ -29,6 +29,7 @@ pub mod paste;
 pub mod pick;
 pub mod ports;
 pub mod processes;
+pub mod recorder;
 pub mod screen;
 pub mod scroll;
 pub mod sidebuttons;
@@ -329,6 +330,11 @@ fn known_folder(id: &windows::core::GUID) -> Option<std::path::PathBuf> {
 /// The user's Downloads folder, wherever they moved it.
 pub fn downloads_folder() -> Option<std::path::PathBuf> {
     known_folder(&windows::Win32::UI::Shell::FOLDERID_Downloads)
+}
+
+/// Videos\Captures, where Windows' own recordings go (it may not exist yet).
+pub fn captures_folder() -> Option<std::path::PathBuf> {
+    Some(known_folder(&windows::Win32::UI::Shell::FOLDERID_Videos)?.join("Captures"))
 }
 
 /// Pictures\Screenshots (where Win+Print Screen saves), or Pictures until

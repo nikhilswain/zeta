@@ -983,6 +983,57 @@ impl UiHost {
             ui.set_screenshot_key(&key, error);
         });
 
+        let runtime = self.runtime.clone();
+        ui.on_screenshot_copy(move |on| {
+            runtime.borrow_mut().update(|s| s.screenshot.copy = on);
+        });
+
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_recorder(move |change| {
+            use zeta_ui::window::RecorderChange;
+            let Some(ui) = weak.upgrade() else { return };
+            match change {
+                RecorderChange::Key(key) => {
+                    let key = key.trim().to_string();
+                    if zeta_win::hotkeys::parse_chord(&key).is_none() {
+                        let shown = runtime.borrow().settings().recorder.key.clone();
+                        ui.set_recorder_key(
+                            &shown,
+                            "Use modifiers and one key, like Ctrl+Alt+Shift+R.",
+                        );
+                        return;
+                    }
+                    runtime
+                        .borrow_mut()
+                        .update(|s| s.recorder.key = key.clone());
+                    let taken = runtime
+                        .borrow()
+                        .unavailable_hotkeys()
+                        .contains(&crate::RECORD_HOTKEY);
+                    let error = if taken {
+                        "Another app already uses that shortcut."
+                    } else {
+                        ""
+                    };
+                    ui.set_recorder_key(&key, error);
+                }
+                RecorderChange::Pointer(on) => {
+                    runtime.borrow_mut().update(|s| s.recorder.pointer = on);
+                }
+                RecorderChange::Copy(on) => {
+                    runtime.borrow_mut().update(|s| s.recorder.copy = on);
+                }
+                RecorderChange::OpenFolder => {
+                    let opened = zeta_win::captures_folder()
+                        .filter(|folder| std::fs::create_dir_all(folder).is_ok())
+                        .map(|folder| zeta_win::open_settings(&folder.display().to_string()));
+                    if let Some(Err(err)) = opened {
+                        elog!("open Videos\\Captures: {err}");
+                    }
+                }
+            }
+        });
+
         let weak = Rc::downgrade(&ui);
         ui.on_apps(move |action| {
             let Some(ui) = weak.upgrade() else { return };
@@ -1333,6 +1384,20 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
             ""
         };
         ui.set_screenshot_key(&runtime.settings().screenshot.key, error);
+        ui.set_screenshot_copy(runtime.settings().screenshot.copy);
+    }
+    if runtime.settings().is_installed(Feature::ScreenRecorder) {
+        let taken = runtime
+            .unavailable_hotkeys()
+            .contains(&crate::RECORD_HOTKEY);
+        let error = if taken {
+            "That shortcut is taken or not understood; set another."
+        } else {
+            ""
+        };
+        let recorder = &runtime.settings().recorder;
+        ui.set_recorder_key(&recorder.key, error);
+        ui.set_recorder(recorder.pointer, recorder.copy, &crate::recorder::folder());
     }
     if ui.showing(PageId::Cleaner) {
         let (roots, defaults) = crate::cleaner::roots(runtime.settings());
@@ -1723,6 +1788,7 @@ impl StatusSource for Runtime {
             PageId::CommandBar => "One box for apps, windows, sums, conversions and emoji".into(),
             PageId::ScreenText => "Copy text or a QR code from anything on screen".into(),
             PageId::Screenshot => "Capture part of the screen, mark it up, copy or save it".into(),
+            PageId::Recorder => "Record part of the screen to a video".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),

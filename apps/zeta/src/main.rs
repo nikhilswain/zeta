@@ -41,6 +41,7 @@ mod mic;
 mod mixer;
 mod monitor;
 mod picker;
+mod recorder;
 mod runtime;
 mod snap;
 mod snippets;
@@ -131,6 +132,7 @@ fn run() -> i32 {
         Some("--command-bar-smoke") => command_bar::smoke(Store::resolve().root()),
         Some("--text-grab-smoke") => text_grab::smoke(Store::resolve().root()),
         Some("--snap-smoke") => snap::smoke(Store::resolve().root()),
+        Some("--recorder-smoke") => recorder::smoke(Store::resolve().root()),
         Some("--snippets-probe") => match snippets::Snippets::start(Vec::new()) {
             Ok(running) => {
                 std::thread::sleep(std::time::Duration::from_millis(500));
@@ -460,6 +462,7 @@ const LAUNCHER_HOTKEY: u32 = 21;
 pub(crate) const COMMAND_BAR_HOTKEY: u32 = 22;
 const TEXT_GRAB_HOTKEY: u32 = 23;
 pub(crate) const SNAP_HOTKEY: u32 = 24;
+pub(crate) const RECORD_HOTKEY: u32 = 25;
 
 /// Install the hook for a few seconds and print every wheel event it sees.
 /// This is the diagnostic for "does my input reach the hook at all".
@@ -1236,7 +1239,12 @@ fn hotkey_list() -> i32 {
         SNAP_HOTKEY,
         "Ctrl+Alt+S (settable)"
     );
-    out!("{} shortcut(s)", bindings::BINDINGS.len() + 10);
+    out!(
+        "{:<4} {:<24} start or stop a screen recording",
+        RECORD_HOTKEY,
+        "Ctrl+Alt+Shift+R (settable)"
+    );
+    out!("{} shortcut(s)", bindings::BINDINGS.len() + 11);
     0
 }
 
@@ -1487,35 +1495,46 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
     }
     if settings.is_installed(Feature::CommandBar) {
         let key = &settings.command_bar.key;
-        match zeta_win::hotkeys::parse_chord(key) {
-            Some((modifiers, code)) => {
-                if let Err(err) = hotkeys.register(COMMAND_BAR_HOTKEY, modifiers, code) {
-                    elog!("hotkey {key} unavailable: {err}");
-                    unavailable.push(COMMAND_BAR_HOTKEY);
-                }
-            }
-            None => {
-                elog!("command bar key {key:?} not understood");
-                unavailable.push(COMMAND_BAR_HOTKEY);
-            }
-        }
+        register_chord(
+            hotkeys,
+            COMMAND_BAR_HOTKEY,
+            key,
+            "command bar",
+            &mut unavailable,
+        );
     }
     if settings.is_installed(Feature::Screenshot) {
         let key = &settings.screenshot.key;
-        match zeta_win::hotkeys::parse_chord(key) {
-            Some((modifiers, code)) => {
-                if let Err(err) = hotkeys.register(SNAP_HOTKEY, modifiers, code) {
-                    elog!("hotkey {key} unavailable: {err}");
-                    unavailable.push(SNAP_HOTKEY);
-                }
-            }
-            None => {
-                elog!("screenshot key {key:?} not understood");
-                unavailable.push(SNAP_HOTKEY);
-            }
-        }
+        register_chord(hotkeys, SNAP_HOTKEY, key, "screenshot", &mut unavailable);
+    }
+    if settings.is_installed(Feature::ScreenRecorder) {
+        let key = &settings.recorder.key;
+        register_chord(hotkeys, RECORD_HOTKEY, key, "recorder", &mut unavailable);
     }
     unavailable
+}
+
+/// Register a shortcut the person typed; one that is taken or not
+/// understood goes on `unavailable`.
+fn register_chord(
+    hotkeys: &mut zeta_win::hotkeys::Hotkeys,
+    id: u32,
+    key: &str,
+    what: &str,
+    unavailable: &mut Vec<u32>,
+) {
+    match zeta_win::hotkeys::parse_chord(key) {
+        Some((modifiers, code)) => {
+            if let Err(err) = hotkeys.register(id, modifiers, code) {
+                elog!("hotkey {key} unavailable: {err}");
+                unavailable.push(id);
+            }
+        }
+        None => {
+            elog!("{what} key {key:?} not understood");
+            unavailable.push(id);
+        }
+    }
 }
 
 /// `zeta --ui [page]`: hand the request to the running tray, or start it.
@@ -1535,7 +1554,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 30] = [
+const SMOKE_PAGES: [&str; 31] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1561,6 +1580,7 @@ const SMOKE_PAGES: [&str; 30] = [
     "command-bar",
     "screen-text",
     "screenshot",
+    "recorder",
     "scratchpad",
     "scratchpad-calendars",
     "color-picker",
@@ -1767,10 +1787,19 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                             text_grab::start(ui_host::is_dark(settings.appearance));
                         }
                     }
+                    TrayEvent::Hotkey(id) if id == RECORD_HOTKEY => {
+                        let settings = runtime.borrow().settings().clone();
+                        if settings.is_installed(Feature::ScreenRecorder) {
+                            recorder::toggle(&settings, ui_host::is_dark(settings.appearance));
+                        }
+                    }
                     TrayEvent::Hotkey(id) if id == SNAP_HOTKEY => {
                         let settings = runtime.borrow().settings().clone();
                         if settings.is_installed(Feature::Screenshot) {
-                            snap::start(ui_host::is_dark(settings.appearance));
+                            snap::start(
+                                ui_host::is_dark(settings.appearance),
+                                settings.screenshot.copy,
+                            );
                         }
                     }
                     TrayEvent::Hotkey(id) if id == COMMAND_BAR_HOTKEY => {

@@ -1,12 +1,14 @@
 // Screenshots: the shortcut, and what the editor does.
 
 import { LineEdit, Button } from "std-widgets.slint";
-import { SettingCard, CardGroup } from "../controls.slint";
+import { SettingCard, CardGroup, OnOffSwitch } from "../controls.slint";
 
 export global Snaps {
     in property <string> key;
     in-out property <string> key-error;
+    in-out property <bool> copy: true;
     callback set-key(string);
+    callback set-copy(bool);
 }
 
 export component ScreenshotPage inherits VerticalLayout {
@@ -32,6 +34,16 @@ export component ScreenshotPage inherits VerticalLayout {
                     enabled: key-edit.text != Snaps.key;
                     clicked => { Snaps.set-key(key-edit.text); }
                 }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Copy each screenshot right away";
+            description: "It goes to the clipboard as soon as you pick the area; Enter copies your marked-up version over it";
+            OnOffSwitch {
+                checked: Snaps.copy;
+                label: "Copy each screenshot right away";
+                toggled(on) => { Snaps.set-copy(on); }
             }
         }
         SettingCard {

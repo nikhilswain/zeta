@@ -116,6 +116,27 @@ pub fn write_image(dib: &[u8], png: Option<&[u8]>) -> Result<()> {
     }
 }
 
+/// Put files on the clipboard (`CF_HDROP`), so pasting into a folder or a
+/// chat hands over the files themselves.
+pub fn write_files(paths: &[std::path::PathBuf]) -> Result<()> {
+    use windows::Win32::System::Ole::CF_HDROP;
+    let bytes = crate::island::hdrop_bytes(paths);
+    if open().is_none() {
+        return Err(Error::Unavailable("clipboard"));
+    }
+    // SAFETY: the block is handed to the clipboard on success, or freed.
+    unsafe {
+        let replaced = (|| {
+            EmptyClipboard().map_err(Error::Win)?;
+            let block = copy_block(&bytes)?;
+            SetClipboardData(u32::from(CF_HDROP.0), HANDLE(block.0)).map_err(Error::Win)?;
+            Ok::<_, Error>(())
+        })();
+        let _ = CloseClipboard();
+        replaced
+    }
+}
+
 /// A `GMEM_MOVEABLE` copy of `bytes`, ready for `SetClipboardData`.
 unsafe fn copy_block(bytes: &[u8]) -> Result<HGLOBAL> {
     // SAFETY: as documented by the caller.

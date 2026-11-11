@@ -813,6 +813,39 @@ impl SettingsUi {
             .on_set_key(move |key| f(key.to_string()));
     }
 
+    pub fn set_screenshot_copy(&self, on: bool) {
+        self.window.global::<crate::Snaps>().set_copy(on);
+    }
+
+    pub fn on_screenshot_copy(&self, f: impl Fn(bool) + 'static) {
+        self.window.global::<crate::Snaps>().on_set_copy(f);
+    }
+
+    pub fn set_recorder_key(&self, key: &str, error: &str) {
+        let recorder = self.window.global::<crate::Recorder>();
+        recorder.set_key(key.into());
+        recorder.set_key_error(error.into());
+    }
+
+    pub fn set_recorder(&self, pointer: bool, copy: bool, folder: &str) {
+        let recorder = self.window.global::<crate::Recorder>();
+        recorder.set_pointer(pointer);
+        recorder.set_copy(copy);
+        recorder.set_folder(folder.into());
+    }
+
+    pub fn on_recorder(&self, f: impl Fn(RecorderChange) + 'static) {
+        let f = Rc::new(f);
+        let recorder = self.window.global::<crate::Recorder>();
+        let g = f.clone();
+        recorder.on_set_key(move |key| g(RecorderChange::Key(key.to_string())));
+        let g = f.clone();
+        recorder.on_set_pointer(move |on| g(RecorderChange::Pointer(on)));
+        let g = f.clone();
+        recorder.on_set_copy(move |on| g(RecorderChange::Copy(on)));
+        recorder.on_open_folder(move || f(RecorderChange::OpenFolder));
+    }
+
     pub fn set_capture_error(&self, error: &str) {
         self.window.global::<Pad>().set_capture_error(error.into());
     }
@@ -1407,6 +1440,15 @@ fn clip_row_data(row: &ClipRow) -> ClipRowData {
     }
 }
 
+/// What the Screen recorder page asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecorderChange {
+    Key(String),
+    Pointer(bool),
+    Copy(bool),
+    OpenFolder,
+}
+
 /// What the side-buttons list asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SideChange {
@@ -1738,6 +1780,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::CommandBar => "\u{E721}",
         PageId::ScreenText => "\u{E8C8}",
         PageId::Screenshot => "\u{E722}",
+        PageId::Recorder => "\u{E714}",
         PageId::Snippets => "\u{E8C8}",
         PageId::Launcher => "\u{E8FC}",
     }
