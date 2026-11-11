@@ -15,6 +15,7 @@
 - 21:47 — Command bar, in Everyday tools: Alt+Space (settable) opens one box for every app in Start (Store apps too, with their icons), pins, Zeta's tools and pages, sums (12 * (3 + 4), 200 + 15%, 5!), unit conversions (10 km to mi, 72 f to c, 3 gb in mb) and emoji (:fire pastes where you were typing), with a web search for anything else
 - 22:07 — Command bar switches to open windows: type part of a window's title (a file, a page, a project) and Enter brings it forward, restoring it if minimised; with nothing typed it lists your open windows under the pins
 - 22:27 — Screen text capture, in Everyday tools: Ctrl+Alt+T freezes the monitor under the pointer, drag a box around text or a QR code and it is copied (QR codes decoded in Zeta, text read offline by Windows' own recognition in your installed languages), with a pill saying what was copied
+- 22:56 — Screenshots, in Everyday tools: Ctrl+Alt+S (settable) freezes the screen, drag an area or click for all of it, then mark it up with arrow, box, pen, marker and pixelate in five colours with undo, and copy it or save it as PNG
 
 ## Changed
 

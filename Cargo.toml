@@ -9,6 +9,7 @@ members = [
     "crates/core",
     "crates/downloads",
     "crates/layout",
+    "crates/markup",
     "crates/lyrics",
     "crates/scroll",
     "crates/settings",
@@ -36,6 +37,7 @@ zeta-clipboard = { path = "crates/clipboard" }
 zeta-core = { path = "crates/core" }
 zeta-downloads = { path = "crates/downloads" }
 zeta-layout = { path = "crates/layout" }
+zeta-markup = { path = "crates/markup" }
 zeta-lyrics = { path = "crates/lyrics" }
 zeta-scroll = { path = "crates/scroll" }
 zeta-settings = { path = "crates/settings" }

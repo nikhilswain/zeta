@@ -198,7 +198,7 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         }
         Feature::Homebrew => "Keep your command-line packages up to date.",
         Feature::AppUpdates => "See every app with an update in one list.",
-        Feature::Screenshot => "Capture and mark up part of the screen.",
+        Feature::Screenshot => "Ctrl+Alt+S captures part of the screen to mark up, copy or save.",
         Feature::CameraPreview => "Check your camera in a small floating window.",
         Feature::RadialMenu => "Open a pie menu of actions at the pointer.",
         Feature::Scratchpad => "Jot notes in a window that Ctrl+Alt+N shows and hides.",

@@ -782,7 +782,7 @@ impl SettingsUi {
         ]);
     }
 
-    /// Why the capture key typed cannot be used; "" clears it.
+    /// The OCR languages Windows has, for the Screen text capture page.
     pub fn set_screen_text_languages(&self, languages: &str) {
         self.window
             .global::<crate::ScreenText>()
@@ -798,6 +798,18 @@ impl SettingsUi {
     pub fn on_command_bar_key(&self, f: impl Fn(String) + 'static) {
         self.window
             .global::<crate::Commands>()
+            .on_set_key(move |key| f(key.to_string()));
+    }
+
+    pub fn set_screenshot_key(&self, key: &str, error: &str) {
+        let snaps = self.window.global::<crate::Snaps>();
+        snaps.set_key(key.into());
+        snaps.set_key_error(error.into());
+    }
+
+    pub fn on_screenshot_key(&self, f: impl Fn(String) + 'static) {
+        self.window
+            .global::<crate::Snaps>()
             .on_set_key(move |key| f(key.to_string()));
     }
 
@@ -1725,6 +1737,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::ColorPicker => "\u{E790}",
         PageId::CommandBar => "\u{E721}",
         PageId::ScreenText => "\u{E8C8}",
+        PageId::Screenshot => "\u{E722}",
         PageId::Snippets => "\u{E8C8}",
         PageId::Launcher => "\u{E8FC}",
     }

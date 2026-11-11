@@ -19,16 +19,24 @@ const PREVIEW_CHARS: usize = 60;
 
 /// Part of the shot, in its pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Area {
-    x: usize,
-    y: usize,
-    w: usize,
-    h: usize,
+pub(crate) struct Area {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
 }
 
 /// A box in logical pixels as the shot's pixels, kept inside it; `None` for
 /// a stray click.
-fn area(x: f32, y: f32, w: f32, h: f32, scale: f32, width: usize, height: usize) -> Option<Area> {
+pub(crate) fn area(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    scale: f32,
+    width: usize,
+    height: usize,
+) -> Option<Area> {
     let px = |v: f32| (v * scale).round().max(0.0) as usize;
     let (x0, y0) = (px(x).min(width), px(y).min(height));
     let (x1, y1) = (px(x + w).min(width), px(y + h).min(height));
@@ -42,7 +50,7 @@ fn area(x: f32, y: f32, w: f32, h: f32, scale: f32, width: usize, height: usize)
 }
 
 /// That part of top-down BGRA rows `width` pixels wide.
-fn crop(bgra: &[u8], width: usize, area: Area) -> Vec<u8> {
+pub(crate) fn crop(bgra: &[u8], width: usize, area: Area) -> Vec<u8> {
     let mut out = Vec::with_capacity(area.w * area.h * 4);
     for row in area.y..area.y + area.h {
         let start = (row * width + area.x) * 4;
@@ -141,12 +149,16 @@ fn close(go_back: bool) {
     });
 }
 
-fn build(
+pub(crate) fn build(
     shot: &Shot,
+    hint: Option<&str>,
     picked: impl Fn(f32, f32, f32, f32) + 'static,
     cancel: impl Fn() + 'static,
 ) -> Result<TextGrab, slint::PlatformError> {
     let window = TextGrab::new()?;
+    if let Some(hint) = hint {
+        window.set_hint(hint.into());
+    }
     let mut rgba = shot.bgra.clone();
     for pixel in rgba.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
@@ -171,6 +183,39 @@ fn place(window: &slint::Window, shot: &Shot) {
     ));
 }
 
+/// The monitor under the pointer, copied once into memory.
+pub(crate) fn capture(what: &str) -> Option<Shot> {
+    let (cx, cy) = zeta_win::island::cursor();
+    let Some(monitor) = zeta_win::island::monitor_at(cx, cy) else {
+        elog!("{what}: no monitor under the pointer");
+        return None;
+    };
+    let r = monitor.full;
+    match zeta_win::screen::capture_rect(r.left, r.top, r.right - r.left, r.bottom - r.top, true) {
+        Ok(shot) => Some(shot),
+        Err(err) => {
+            elog!("{what}: cannot copy the screen: {err}");
+            None
+        }
+    }
+}
+
+/// Cover the shot's monitor with the picker and give it the keyboard.
+pub(crate) fn show_picker(window: &TextGrab, shot: &Shot, what: &str) -> bool {
+    place(window.window(), shot);
+    if let Err(err) = window.show() {
+        elog!("{what}: cannot show: {err}");
+        return false;
+    }
+    if let Some(hwnd) = crate::launcher::hwnd_of(window.window()) {
+        zeta_win::fluent::make_popup(hwnd);
+        zeta_win::fluent::bring_forward(hwnd);
+    }
+    // Again once shown: the monitor's own scale is known now.
+    place(window.window(), shot);
+    true
+}
+
 /// Freeze the monitor under the pointer and wait for a box; pressing the
 /// shortcut again cancels.
 pub fn start(dark: bool) {
@@ -179,43 +224,19 @@ pub fn start(dark: bool) {
         return;
     }
     let came_from = zeta_win::fluent::foreground_window();
-    let (cx, cy) = zeta_win::island::cursor();
-    let Some(monitor) = zeta_win::island::monitor_at(cx, cy) else {
-        elog!("text capture: no monitor under the pointer");
+    let Some(shot) = capture("text capture") else {
         return;
     };
-    let r = monitor.full;
-    let shot = match zeta_win::screen::capture_rect(
-        r.left,
-        r.top,
-        r.right - r.left,
-        r.bottom - r.top,
-        true,
-    ) {
-        Ok(shot) => shot,
-        Err(err) => {
-            elog!("text capture: cannot copy the screen: {err}");
-            return;
-        }
-    };
-    let window = match build(&shot, picked, || close(true)) {
+    let window = match build(&shot, None, picked, || close(true)) {
         Ok(window) => window,
         Err(err) => {
             elog!("text capture: {err}");
             return;
         }
     };
-    place(window.window(), &shot);
-    if let Err(err) = window.show() {
-        elog!("text capture: cannot show: {err}");
+    if !show_picker(&window, &shot, "text capture") {
         return;
     }
-    if let Some(hwnd) = crate::launcher::hwnd_of(window.window()) {
-        zeta_win::fluent::make_popup(hwnd);
-        zeta_win::fluent::bring_forward(hwnd);
-    }
-    // Again once shown: the monitor's own scale is known now.
-    place(window.window(), &shot);
     GRAB.with(|g| {
         *g.borrow_mut() = Some(Grab {
             window,
@@ -294,7 +315,13 @@ fn make_toast(
 }
 
 /// The pill at the top of the monitor the text came from, for a moment.
-fn toast(heading: &str, detail: &str, ok: bool, (left, top, width): (i32, i32, i32), dark: bool) {
+pub(crate) fn toast(
+    heading: &str,
+    detail: &str,
+    ok: bool,
+    (left, top, width): (i32, i32, i32),
+    dark: bool,
+) {
     close_toast();
     let window = match make_toast(heading, detail, ok, dark) {
         Ok(window) => window,
@@ -360,6 +387,7 @@ pub fn smoke(data_root: &Path) -> i32 {
     let (l1, l2) = (log.clone(), log.clone());
     let window = match build(
         &shot,
+        None,
         move |x, y, w, h| l1.borrow_mut().push(format!("box {x} {y} {w} {h}")),
         move || l2.borrow_mut().push("cancel".into()),
     ) {

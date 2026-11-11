@@ -313,18 +313,29 @@ pub fn utc_offset() -> i32 {
     ((raw as f64 / 900.0).round() * 900.0) as i32
 }
 
-/// The user's Downloads folder, wherever they moved it.
-pub fn downloads_folder() -> Option<std::path::PathBuf> {
+fn known_folder(id: &windows::core::GUID) -> Option<std::path::PathBuf> {
     use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{FOLDERID_Downloads, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 
     // SAFETY: the shell allocates the string; it is copied, then freed once.
     unsafe {
-        let path = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
+        let path = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
         let folder = path.to_string().ok().map(std::path::PathBuf::from);
         CoTaskMemFree(Some(path.0 as *const _));
         folder.filter(|folder| folder.is_dir())
     }
+}
+
+/// The user's Downloads folder, wherever they moved it.
+pub fn downloads_folder() -> Option<std::path::PathBuf> {
+    known_folder(&windows::Win32::UI::Shell::FOLDERID_Downloads)
+}
+
+/// Pictures\Screenshots (where Win+Print Screen saves), or Pictures until
+/// that exists.
+pub fn screenshots_folder() -> Option<std::path::PathBuf> {
+    use windows::Win32::UI::Shell::{FOLDERID_Pictures, FOLDERID_Screenshots};
+    known_folder(&FOLDERID_Screenshots).or_else(|| known_folder(&FOLDERID_Pictures))
 }
 
 /// Open a Windows settings page (or any URI) with the default handler.

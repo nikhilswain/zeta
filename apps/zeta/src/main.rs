@@ -42,6 +42,7 @@ mod mixer;
 mod monitor;
 mod picker;
 mod runtime;
+mod snap;
 mod snippets;
 #[allow(dead_code)]
 mod status;
@@ -129,6 +130,7 @@ fn run() -> i32 {
         Some("--launcher-smoke") => launcher::smoke(Store::resolve().root()),
         Some("--command-bar-smoke") => command_bar::smoke(Store::resolve().root()),
         Some("--text-grab-smoke") => text_grab::smoke(Store::resolve().root()),
+        Some("--snap-smoke") => snap::smoke(Store::resolve().root()),
         Some("--snippets-probe") => match snippets::Snippets::start(Vec::new()) {
             Ok(running) => {
                 std::thread::sleep(std::time::Duration::from_millis(500));
@@ -457,6 +459,7 @@ const COLOR_PICKER_HOTKEY: u32 = 20;
 const LAUNCHER_HOTKEY: u32 = 21;
 pub(crate) const COMMAND_BAR_HOTKEY: u32 = 22;
 const TEXT_GRAB_HOTKEY: u32 = 23;
+pub(crate) const SNAP_HOTKEY: u32 = 24;
 
 /// Install the hook for a few seconds and print every wheel event it sees.
 /// This is the diagnostic for "does my input reach the hook at all".
@@ -1228,7 +1231,12 @@ fn hotkey_list() -> i32 {
         TEXT_GRAB_HOTKEY,
         "Ctrl+Alt+T"
     );
-    out!("{} shortcut(s)", bindings::BINDINGS.len() + 9);
+    out!(
+        "{:<4} {:<24} take a screenshot to mark up",
+        SNAP_HOTKEY,
+        "Ctrl+Alt+S (settable)"
+    );
+    out!("{} shortcut(s)", bindings::BINDINGS.len() + 10);
     0
 }
 
@@ -1492,6 +1500,21 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
             }
         }
     }
+    if settings.is_installed(Feature::Screenshot) {
+        let key = &settings.screenshot.key;
+        match zeta_win::hotkeys::parse_chord(key) {
+            Some((modifiers, code)) => {
+                if let Err(err) = hotkeys.register(SNAP_HOTKEY, modifiers, code) {
+                    elog!("hotkey {key} unavailable: {err}");
+                    unavailable.push(SNAP_HOTKEY);
+                }
+            }
+            None => {
+                elog!("screenshot key {key:?} not understood");
+                unavailable.push(SNAP_HOTKEY);
+            }
+        }
+    }
     unavailable
 }
 
@@ -1512,7 +1535,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 29] = [
+const SMOKE_PAGES: [&str; 30] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1537,6 +1560,7 @@ const SMOKE_PAGES: [&str; 29] = [
     "uninstaller",
     "command-bar",
     "screen-text",
+    "screenshot",
     "scratchpad",
     "scratchpad-calendars",
     "color-picker",
@@ -1741,6 +1765,12 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                         let settings = runtime.borrow().settings().clone();
                         if settings.is_installed(Feature::ScreenOCR) {
                             text_grab::start(ui_host::is_dark(settings.appearance));
+                        }
+                    }
+                    TrayEvent::Hotkey(id) if id == SNAP_HOTKEY => {
+                        let settings = runtime.borrow().settings().clone();
+                        if settings.is_installed(Feature::Screenshot) {
+                            snap::start(ui_host::is_dark(settings.appearance));
                         }
                     }
                     TrayEvent::Hotkey(id) if id == COMMAND_BAR_HOTKEY => {

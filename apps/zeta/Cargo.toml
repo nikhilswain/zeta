@@ -17,6 +17,7 @@ zeta-command.workspace = true
 zeta-clipboard.workspace = true
 zeta-core.workspace = true
 zeta-layout.workspace = true
+zeta-markup.workspace = true
 zeta-scroll.workspace = true
 zeta-settings.workspace = true
 zeta-shelf.workspace = true

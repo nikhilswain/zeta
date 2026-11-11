@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 35] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 36] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -55,6 +55,7 @@ pub const IMPLEMENTED_FEATURES: [Feature; 35] = [
     Feature::Uninstaller,
     Feature::CommandBar,
     Feature::ScreenOCR,
+    Feature::Screenshot,
     Feature::Scratchpad,
     Feature::ColorPicker,
     Feature::TextSnippets,
@@ -85,6 +86,7 @@ pub struct Settings {
     pub mouse: MouseSettings,
     pub cleaner: CleanerSettings,
     pub command_bar: CommandBarSettings,
+    pub screenshot: ScreenshotSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
@@ -102,6 +104,21 @@ impl Default for CommandBarSettings {
     fn default() -> Self {
         CommandBarSettings {
             key: "Alt+Space".into(),
+        }
+    }
+}
+
+/// Screenshots: the shortcut that starts one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScreenshotSettings {
+    pub key: String,
+}
+
+impl Default for ScreenshotSettings {
+    fn default() -> Self {
+        ScreenshotSettings {
+            key: "Ctrl+Alt+S".into(),
         }
     }
 }
@@ -420,6 +437,7 @@ impl Default for Settings {
             mouse: MouseSettings::default(),
             cleaner: CleanerSettings::default(),
             command_bar: CommandBarSettings::default(),
+            screenshot: ScreenshotSettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
         }

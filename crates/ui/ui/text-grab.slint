@@ -9,6 +9,7 @@ export component TextGrab inherits Window {
     always-on-top: true;
     title: "Zeta text capture";
     in property <image> shot;
+    in property <string> hint: "Drag around text or a QR code to copy it  ·  Esc cancels";
     // The box, in logical pixels.
     callback picked(length, length, length, length);
     callback cancel();
@@ -74,7 +75,7 @@ export component TextGrab inherits Window {
         border-radius: 19px;
         background: #1f1f1fee;
         hint := Text {
-            text: "Drag around text or a QR code to copy it  ·  Esc cancels";
+            text: root.hint;
             color: white;
             font-size: 13px;
         }
@@ -130,6 +131,7 @@ export component GrabToast inherits Window {
     in property <bool> ok: true;
 
     init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
     background: Palette.background;
 
     Rectangle {

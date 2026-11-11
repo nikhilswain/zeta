@@ -959,6 +959,30 @@ impl UiHost {
             ui.set_command_bar_key(&key, error);
         });
 
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_screenshot_key(move |key| {
+            let Some(ui) = weak.upgrade() else { return };
+            let key = key.trim().to_string();
+            if zeta_win::hotkeys::parse_chord(&key).is_none() {
+                let shown = runtime.borrow().settings().screenshot.key.clone();
+                ui.set_screenshot_key(&shown, "Use modifiers and one key, like Ctrl+Alt+S.");
+                return;
+            }
+            runtime
+                .borrow_mut()
+                .update(|s| s.screenshot.key = key.clone());
+            let taken = runtime
+                .borrow()
+                .unavailable_hotkeys()
+                .contains(&crate::SNAP_HOTKEY);
+            let error = if taken {
+                "Another app already uses that shortcut."
+            } else {
+                ""
+            };
+            ui.set_screenshot_key(&key, error);
+        });
+
         let weak = Rc::downgrade(&ui);
         ui.on_apps(move |action| {
             let Some(ui) = weak.upgrade() else { return };
@@ -1300,6 +1324,15 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
             ""
         };
         ui.set_command_bar_key(&runtime.settings().command_bar.key, error);
+    }
+    if runtime.settings().is_installed(Feature::Screenshot) {
+        let taken = runtime.unavailable_hotkeys().contains(&crate::SNAP_HOTKEY);
+        let error = if taken {
+            "That shortcut is taken or not understood; set another."
+        } else {
+            ""
+        };
+        ui.set_screenshot_key(&runtime.settings().screenshot.key, error);
     }
     if ui.showing(PageId::Cleaner) {
         let (roots, defaults) = crate::cleaner::roots(runtime.settings());
@@ -1689,6 +1722,7 @@ impl StatusSource for Runtime {
             PageId::Uninstaller => "Everything installed, and a way to remove each".into(),
             PageId::CommandBar => "One box for apps, windows, sums, conversions and emoji".into(),
             PageId::ScreenText => "Copy text or a QR code from anything on screen".into(),
+            PageId::Screenshot => "Capture part of the screen, mark it up, copy or save it".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),

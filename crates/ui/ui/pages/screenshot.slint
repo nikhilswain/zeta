@@ -1,0 +1,48 @@
+// Screenshots: the shortcut, and what the editor does.
+
+import { LineEdit, Button } from "std-widgets.slint";
+import { SettingCard, CardGroup } from "../controls.slint";
+
+export global Snaps {
+    in property <string> key;
+    in-out property <string> key-error;
+    callback set-key(string);
+}
+
+export component ScreenshotPage inherits VerticalLayout {
+    spacing: 4px;
+
+    CardGroup {
+        SettingCard {
+            icon: "\u{E722}";
+            title: "Take a screenshot";
+            description: Snaps.key-error != "" ? Snaps.key-error : "Drag around an area, or click for the whole screen. Esc cancels";
+            HorizontalLayout {
+                spacing: 8px;
+                key-edit := LineEdit {
+                    width: 160px;
+                    text: Snaps.key;
+                    placeholder-text: "Ctrl+Alt+S";
+                    accessible-label: "Screenshot shortcut";
+                    edited => { Snaps.key-error = ""; }
+                    accepted => { Snaps.set-key(self.text); }
+                }
+                Button {
+                    text: "Set";
+                    enabled: key-edit.text != Snaps.key;
+                    clicked => { Snaps.set-key(key-edit.text); }
+                }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Mark it up";
+            description: "Arrow, box, pen, marker and pixelate (keys 1 to 5), five colours, Ctrl+Z undoes";
+        }
+        SettingCard {
+            nested: true;
+            title: "Copy or save";
+            description: "Enter copies the picture; Save asks where, starting in Pictures\\Screenshots";
+        }
+    }
+}

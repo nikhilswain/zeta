@@ -259,6 +259,66 @@ pub fn pick_program(owner: isize, title: &str) -> Option<std::path::PathBuf> {
     pick_file(owner, title, "Programs (*.exe)\0*.exe\0\0")
 }
 
+/// The standard Save dialog, starting in `folder` with `name` filled in;
+/// `extension` is added when the person types none. `None` when cancelled.
+/// Blocks, so call it off the UI thread.
+pub fn save_file(
+    owner: isize,
+    title: &str,
+    filter: &str,
+    folder: Option<&std::path::Path>,
+    name: &str,
+    extension: &str,
+) -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+    use windows::Win32::UI::Controls::Dialogs::{
+        GetSaveFileNameW, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
+    use windows::core::PWSTR;
+
+    let filter: Vec<u16> = filter.encode_utf16().collect();
+    let title: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
+    let extension: Vec<u16> = extension.encode_utf16().chain(Some(0)).collect();
+    let folder: Option<Vec<u16>> =
+        folder.map(|f| f.as_os_str().encode_wide().chain(Some(0)).collect());
+    let mut path = vec![0u16; 1024];
+    for (slot, unit) in path.iter_mut().zip(name.encode_utf16().take(1000)) {
+        *slot = unit;
+    }
+    let mut dialog = OPENFILENAMEW {
+        lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: HWND(owner as *mut _),
+        lpstrFilter: PCWSTR(filter.as_ptr()),
+        lpstrFile: PWSTR(path.as_mut_ptr()),
+        nMaxFile: path.len() as u32,
+        lpstrInitialDir: folder
+            .as_ref()
+            .map_or(PCWSTR::null(), |f| PCWSTR(f.as_ptr())),
+        lpstrTitle: PCWSTR(title.as_ptr()),
+        lpstrDefExt: PCWSTR(extension.as_ptr()),
+        Flags: OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    // SAFETY: the dialog's shell views need COM on this thread; every buffer
+    // in `dialog` outlives the modal call.
+    let picked = unsafe {
+        let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let picked = GetSaveFileNameW(&mut dialog).as_bool();
+        if com {
+            CoUninitialize();
+        }
+        picked
+    };
+    if !picked {
+        return None;
+    }
+    let len = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+    Some(std::path::PathBuf::from(String::from_utf16_lossy(
+        &path[..len],
+    )))
+}
+
 /// The standard Open dialog for one file of `filter` (pairs of name and
 /// pattern, each ending in NUL, then a final NUL); `None` when cancelled.
 /// Blocks, so call it off the UI thread.
