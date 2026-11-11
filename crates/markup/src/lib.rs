@@ -80,6 +80,8 @@ pub struct Canvas {
     view: Pixmap,
     current: Option<Mark>,
     line: f32,
+    /// The mark being drawn moved since the view was last drawn.
+    stale: bool,
 }
 
 /// The pen's width for a picture this size: thin on small crops, bolder on
@@ -111,6 +113,7 @@ impl Canvas {
             marks: Vec::new(),
             current: None,
             line: line_width(width, height),
+            stale: false,
         })
     }
 
@@ -124,8 +127,15 @@ impl Canvas {
 
     /// The picture with every mark, as RGBA rows (opaque, so premultiplied
     /// and straight alpha agree).
-    pub fn pixels(&self) -> &[u8] {
+    pub fn pixels(&mut self) -> &[u8] {
+        if self.stale {
+            self.redraw_view();
+        }
         self.view.data()
+    }
+
+    pub fn marks(&self) -> usize {
+        self.marks.len()
     }
 
     pub fn can_undo(&self) -> bool {
@@ -141,16 +151,28 @@ impl Canvas {
         self.redraw_view();
     }
 
+    /// Move the mark being drawn; cheap, as the view is drawn again only
+    /// when `pixels` is next asked for.
     pub fn extend(&mut self, x: f32, y: f32) {
         let Some(mark) = self.current.as_mut() else {
             return;
         };
-        if mark.tool.freehand() || mark.points.len() < 2 {
+        if mark.tool.freehand() {
+            // Points closer than a pixel only add jitter.
+            let near = mark
+                .points
+                .last()
+                .is_some_and(|&(lx, ly)| (lx - x).abs() < 1.0 && (ly - y).abs() < 1.0);
+            if near {
+                return;
+            }
+            mark.points.push((x, y));
+        } else if mark.points.len() < 2 {
             mark.points.push((x, y));
         } else if let Some(last) = mark.points.last_mut() {
             *last = (x, y);
         }
-        self.redraw_view();
+        self.stale = true;
     }
 
     pub fn end(&mut self) {
@@ -174,7 +196,8 @@ impl Canvas {
     }
 
     fn redraw_view(&mut self) {
-        self.view = self.committed.clone();
+        self.stale = false;
+        self.view.data_mut().copy_from_slice(self.committed.data());
         if let Some(mark) = &self.current {
             draw(&mut self.view, mark, self.line);
         }
@@ -243,11 +266,15 @@ fn draw(pixmap: &mut Pixmap, mark: &Mark, line: f32) {
     let identity = Transform::identity();
     match mark.tool {
         Tool::Pen | Tool::Marker => {
+            // A curve through the midpoints, with each point as its control:
+            // smooth bends instead of the corners of a polyline.
             let mut path = PathBuilder::new();
             path.move_to(x0, y0);
-            for &(x, y) in &mark.points[1..] {
-                path.line_to(x, y);
+            for pair in mark.points[1..].windows(2) {
+                let ((ax, ay), (bx, by)) = (pair[0], pair[1]);
+                path.quad_to(ax, ay, (ax + bx) / 2.0, (ay + by) / 2.0);
             }
+            path.line_to(x1, y1);
             let (width, alpha) = if mark.tool == Tool::Marker {
                 (line * 4.0, 110)
             } else {
@@ -379,7 +406,7 @@ mod tests {
         Canvas::new(&vec![200u8; (width * height * 4) as usize], width, height).unwrap()
     }
 
-    fn at(canvas: &Canvas, x: u32, y: u32) -> [u8; 4] {
+    fn at(canvas: &mut Canvas, x: u32, y: u32) -> [u8; 4] {
         let p = ((y * canvas.width() + x) * 4) as usize;
         canvas.pixels()[p..p + 4].try_into().unwrap()
     }
@@ -390,14 +417,28 @@ mod tests {
         canvas.begin(Tool::Arrow, COLORS[0], 20.0, 50.0);
         canvas.extend(180.0, 50.0);
         // Shown while dragging, before it is kept.
-        assert_eq!(at(&canvas, 60, 50), [229, 57, 53, 255]);
+        assert_eq!(at(&mut canvas, 60, 50), [229, 57, 53, 255]);
         canvas.end();
         assert!(canvas.can_undo());
-        assert_eq!(at(&canvas, 60, 50), [229, 57, 53, 255]);
-        assert_eq!(at(&canvas, 60, 10), [200, 200, 200, 255]);
+        assert_eq!(at(&mut canvas, 60, 50), [229, 57, 53, 255]);
+        assert_eq!(at(&mut canvas, 60, 10), [200, 200, 200, 255]);
         assert!(canvas.undo());
-        assert_eq!(at(&canvas, 60, 50), [200, 200, 200, 255]);
+        assert_eq!(at(&mut canvas, 60, 50), [200, 200, 200, 255]);
         assert!(!canvas.undo());
+    }
+
+    #[test]
+    fn strokes_bend_smoothly_instead_of_cornering() {
+        let mut canvas = grey(200, 100);
+        canvas.begin(Tool::Pen, COLORS[0], 20.0, 50.0);
+        canvas.extend(60.0, 10.0);
+        canvas.extend(100.0, 50.0);
+        canvas.end();
+        // A polyline would reach the corner at (60, 10); the curve passes
+        // well below it and still meets both ends.
+        assert_eq!(at(&mut canvas, 60, 11), [200, 200, 200, 255]);
+        assert_eq!(at(&mut canvas, 55, 25), [229, 57, 53, 255]);
+        assert_eq!(at(&mut canvas, 99, 49), [229, 57, 53, 255]);
     }
 
     #[test]
@@ -416,12 +457,12 @@ mod tests {
         canvas.begin(Tool::Rect, COLORS[3], 50.0, 50.0);
         canvas.extend(150.0, 150.0);
         canvas.end();
-        assert_eq!(at(&canvas, 100, 50), [30, 136, 229, 255]);
-        assert_eq!(at(&canvas, 100, 100), [200, 200, 200, 255]);
+        assert_eq!(at(&mut canvas, 100, 50), [30, 136, 229, 255]);
+        assert_eq!(at(&mut canvas, 100, 100), [200, 200, 200, 255]);
         canvas.begin(Tool::Marker, COLORS[1], 10.0, 180.0);
         canvas.extend(190.0, 180.0);
         canvas.end();
-        let lit = at(&canvas, 100, 180);
+        let lit = at(&mut canvas, 100, 180);
         assert!(lit[2] < 200 && lit[0] > 200, "{lit:?}");
     }
 
@@ -435,8 +476,8 @@ mod tests {
         canvas.begin(Tool::Pixelate, COLORS[0], 0.0, 0.0);
         canvas.extend(32.0, 32.0);
         canvas.end();
-        assert_eq!(at(&canvas, 0, 0), at(&canvas, 7, 7));
-        assert_ne!(at(&canvas, 40, 40), at(&canvas, 41, 40));
+        assert_eq!(at(&mut canvas, 0, 0), at(&mut canvas, 7, 7));
+        assert_ne!(at(&mut canvas, 40, 40), at(&mut canvas, 41, 40));
     }
 
     #[test]

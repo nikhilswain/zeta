@@ -111,20 +111,39 @@ export component ShotEditor inherits Window {
                     }
                 }
                 Rectangle { width: 12px; }
+                // Stacked filled circles rather than borders: the renderer
+                // smooths fills, while thin rings come out jagged.
                 for c[i] in root.colors: Rectangle {
-                    width: 30px;
+                    width: 32px;
                     accessible-role: button;
                     accessible-label: "Colour " + (i + 1);
                     accessible-action-default => { root.pen-color = i; }
+                    property <bool> picked: i == root.pen-color;
                     Rectangle {
-                        x: 3px;
+                        x: 2px;
+                        y: (parent.height - self.height) / 2;
+                        width: 28px;
+                        height: 28px;
+                        border-radius: 14px;
+                        background: Palette.foreground;
+                        opacity: parent.picked ? 1 : 0;
+                        animate opacity { duration: Motion.fast; }
+                    }
+                    Rectangle {
+                        x: 4px;
                         y: (parent.height - self.height) / 2;
                         width: 24px;
                         height: 24px;
                         border-radius: 12px;
+                        background: parent.picked ? Palette.background : root.dark ? #ffffff40 : #00000026;
+                    }
+                    Rectangle {
+                        x: parent.picked ? 6px : 5px;
+                        y: (parent.height - self.height) / 2;
+                        width: parent.picked ? 20px : 22px;
+                        height: self.width;
+                        border-radius: self.width / 2;
                         background: c;
-                        border-width: i == root.pen-color ? 3px : 1px;
-                        border-color: i == root.pen-color ? Palette.foreground : root.dark ? #ffffff59 : #00000033;
                     }
                     TouchArea {
                         mouse-cursor: pointer;

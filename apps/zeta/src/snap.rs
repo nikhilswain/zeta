@@ -40,6 +40,8 @@ struct Editing {
     spot: (i32, i32, i32),
     dark: bool,
     saving: bool,
+    /// A redraw is waiting for the next frame.
+    redraw: bool,
 }
 
 /// What the picked box hands the editor.
@@ -79,11 +81,12 @@ fn status(canvas: &Canvas) -> String {
     )
 }
 
-fn picture(canvas: &Canvas) -> Image {
+fn picture(canvas: &mut Canvas) -> Image {
+    let (width, height) = (canvas.width(), canvas.height());
     Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
         canvas.pixels(),
-        canvas.width(),
-        canvas.height(),
+        width,
+        height,
     ))
 }
 
@@ -188,7 +191,7 @@ fn picked(x: f32, y: f32, w: f32, h: f32) {
 }
 
 fn make_editor(job: &Job) -> Result<Editing, String> {
-    let canvas = Canvas::new(&job.rgba, job.width, job.height).ok_or("the picture is empty")?;
+    let mut canvas = Canvas::new(&job.rgba, job.width, job.height).ok_or("the picture is empty")?;
     let window = ShotEditor::new().map_err(|err| err.to_string())?;
     window.set_dark(job.dark);
     let tools: Vec<ToolData> = Tool::ALL
@@ -205,7 +208,7 @@ fn make_editor(job: &Job) -> Result<Editing, String> {
         .map(|[r, g, b]| slint::Color::from_rgb_u8(*r, *g, *b))
         .collect();
     window.set_colors(ModelRc::from(Rc::new(VecModel::from(colors))));
-    window.set_picture(picture(&canvas));
+    window.set_picture(picture(&mut canvas));
     window.set_status(status(&canvas).into());
     window.on_press(|x, y, w, h| {
         with_edit(|e| {
@@ -213,27 +216,36 @@ fn make_editor(job: &Job) -> Result<Editing, String> {
             let tool = Tool::ALL[e.window.get_tool().clamp(0, 4) as usize];
             let color = COLORS[e.window.get_pen_color().clamp(0, 4) as usize];
             e.canvas.begin(tool, color, px, py);
-            e.window.set_picture(picture(&e.canvas));
+            e.window.set_picture(picture(&mut e.canvas));
         });
     });
+    // Every move is kept, but the picture is drawn at most once a frame, so
+    // a big screenshot does not slow the pointer down to a few points.
     window.on_drag(|x, y, w, h| {
         with_edit(|e| {
             let (px, py) = zeta_markup::to_picture(x, y, w, h, e.canvas.width(), e.canvas.height());
             e.canvas.extend(px, py);
-            e.window.set_picture(picture(&e.canvas));
+            if !std::mem::replace(&mut e.redraw, true) {
+                slint::Timer::single_shot(Duration::from_millis(16), || {
+                    with_edit(|e| {
+                        e.redraw = false;
+                        e.window.set_picture(picture(&mut e.canvas));
+                    });
+                });
+            }
         });
     });
     window.on_release(|| {
         with_edit(|e| {
             e.canvas.end();
-            e.window.set_picture(picture(&e.canvas));
+            e.window.set_picture(picture(&mut e.canvas));
             e.window.set_can_undo(e.canvas.can_undo());
         });
     });
     window.on_undo(|| {
         with_edit(|e| {
             if e.canvas.undo() {
-                e.window.set_picture(picture(&e.canvas));
+                e.window.set_picture(picture(&mut e.canvas));
                 e.window.set_can_undo(e.canvas.can_undo());
             }
         });
@@ -252,6 +264,7 @@ fn make_editor(job: &Job) -> Result<Editing, String> {
         spot: (job.monitor.0, job.monitor.1, job.monitor.2),
         dark: job.dark,
         saving: false,
+        redraw: false,
     })
 }
 
@@ -391,8 +404,8 @@ fn saved(result: Option<Result<PathBuf, String>>) {
 }
 
 /// `zeta --snap-smoke`: the editor over a sample picture, off-screen and
-/// without focus; picks the box tool with its key, drags one, undoes it with
-/// Ctrl+Z and closes with Esc, saving a PNG of it marked up. Copies and
+/// without focus; draws pen and marker waves and a box (tools picked by
+/// their keys), undoes the box with Ctrl+Z and closes with Esc, saving a PNG of it marked up. Copies and
 /// saves nothing.
 pub fn smoke(data_root: &Path) -> i32 {
     use slint::platform::{Key, PointerEventButton, WindowEvent};
@@ -450,6 +463,22 @@ pub fn smoke(data_root: &Path) -> i32 {
         let Some(window) = weak.upgrade() else { return };
         let w = window.window();
         let at = |x: f32, y: f32| slint::LogicalPosition::new(x, y);
+        // Pen and marker waves from points 60 px apart, the sparse case.
+        for (tool, y) in [("3", 110.0f32), ("4", 470.0)] {
+            key(w, tool.into());
+            let point = |i: i32| at(80.0 + 60.0 * i as f32, y + 30.0 * (i as f32 * 1.3).sin());
+            w.dispatch_event(WindowEvent::PointerPressed {
+                position: point(0),
+                button: PointerEventButton::Left,
+            });
+            for i in 1..13 {
+                w.dispatch_event(WindowEvent::PointerMoved { position: point(i) });
+            }
+            w.dispatch_event(WindowEvent::PointerReleased {
+                position: point(12),
+                button: PointerEventButton::Left,
+            });
+        }
         key(w, "2".into());
         w.dispatch_event(WindowEvent::PointerPressed {
             position: at(300.0, 150.0),
@@ -462,7 +491,7 @@ pub fn smoke(data_root: &Path) -> i32 {
             position: at(640.0, 380.0),
             button: PointerEventButton::Left,
         });
-        let drawn = with_edit(|e| (e.window.get_tool(), e.canvas.can_undo()));
+        let drawn = with_edit(|e| (e.window.get_tool(), e.canvas.marks()));
         slint::Timer::single_shot(Duration::from_millis(250), move || {
             let Some(window) = weak.upgrade() else { return };
             let w = window.window();
@@ -483,16 +512,16 @@ pub fn smoke(data_root: &Path) -> i32 {
             });
             key(w, "z".into());
             w.dispatch_event(WindowEvent::KeyReleased { text: control });
-            let undone = with_edit(|e| e.canvas.can_undo());
+            let undone = with_edit(|e| e.canvas.marks());
             key(w, Key::Escape.into());
             slint::Timer::single_shot(Duration::from_millis(100), move || {
                 let closed = EDIT.with(|e| e.borrow().is_none());
                 let seen = (drawn, undone, closed);
-                if seen == (Some((1, true)), Some(false), true) {
+                if seen == (Some((1, 3)), Some(2), true) {
                     out!("snap-check box-undo-esc: ok");
                 } else {
                     elog!(
-                        "snap-check box-undo-esc: wanted (Some((1, true)), Some(false), true), saw {seen:?}"
+                        "snap-check box-undo-esc: wanted (Some((1, 3)), Some(2), true), saw {seen:?}"
                     );
                     f.set(true);
                 }
