@@ -281,6 +281,16 @@ fn wait_for_release() -> bool {
     true
 }
 
+/// Press Ctrl+V in the window in front once no modifier is held; the
+/// island's Clipboard tab pastes an entry with it. False if keys stayed down.
+pub fn paste_now() -> bool {
+    let free = wait_for_release();
+    if free {
+        press_ctrl_v();
+    }
+    free
+}
+
 fn press_ctrl_v() {
     const V: VIRTUAL_KEY = VIRTUAL_KEY(0x56);
     send(&[

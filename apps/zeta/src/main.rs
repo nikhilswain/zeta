@@ -31,6 +31,7 @@ mod agents;
 mod calendar;
 mod capture;
 mod downloads;
+mod island_clips;
 mod island_host;
 mod launcher;
 mod lyrics;

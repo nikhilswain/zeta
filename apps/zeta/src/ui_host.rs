@@ -1200,7 +1200,7 @@ fn thumbnail(images: &std::path::Path, hash: u64, file: &str) -> Option<Rc<Thumb
 }
 
 /// Put a history entry back on the clipboard (text, or the picture as DIB + PNG).
-fn copy_entry(runtime: &Runtime, index: usize, at: u64) {
+pub(crate) fn copy_entry(runtime: &Runtime, index: usize, at: u64) {
     let Some(entry) = runtime.clipboard_entry(index, at) else {
         return;
     };

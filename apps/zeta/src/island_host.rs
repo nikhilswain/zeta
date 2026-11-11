@@ -24,8 +24,8 @@ use zeta_ui::island::presence::{PopupLife, Presence};
 use zeta_ui::island::workspace::{self as workspace_grid, Item as Tile, NoteTileView};
 use zeta_ui::island::{CalEvent, CalendarShown, EditorEvent, NoteChange, TodayEvent};
 use zeta_ui::island::{
-    ChannelView, IslandUi, LinkView, LyricsState, MediaButton, MusicView, OutputView, TimerAction,
-    TimerMode, TimerState, TimerView, tiles,
+    ChannelView, ClipEvent, ClipKind, ClipView, IslandUi, LyricsState, MediaButton, MusicView,
+    OutputView, TimerAction, TimerMode, TimerState, TimerView, tiles,
 };
 use zeta_ui::slint::winit_030::WinitWindowAccessor;
 use zeta_ui::slint::{self, Image};
@@ -63,8 +63,6 @@ const PROBE: Duration = Duration::from_millis(400);
 const PRUNE: Duration = Duration::from_secs(10);
 /// Image files larger than this get a badge instead of a thumbnail.
 const THUMB_LIMIT: u64 = 20 * 1024 * 1024;
-/// How many copied links the Links tab lists.
-const LINKS: usize = 20;
 /// How often the Music tab's clock moves on.
 const MUSIC_TICK: Duration = Duration::from_millis(500);
 /// After a jump, the timeline trusts where it was sent this long, while the
@@ -91,11 +89,13 @@ const SUN: &str = "\u{E706}";
 const TYPING_GRACE: Duration = Duration::from_millis(400);
 
 /// What the windows' buttons reach besides the shelf: the media watcher and
-/// the links on show.
+/// the clipboard entries on show.
 #[derive(Default)]
 struct Extras {
     media: RefCell<Option<Media>>,
-    links: RefCell<Vec<zeta_clipboard::links::Link>>,
+    clips: RefCell<Vec<crate::island_clips::Shown>>,
+    /// The Clipboard tab's list needs making again now.
+    clips_stale: Cell<bool>,
     /// A jump along the timeline, 0..1, waiting for the next beat.
     seek: Cell<Option<f32>>,
     /// The volume the wheel last asked for, and when.
@@ -202,8 +202,11 @@ struct Inner {
     fetched: Fetched,
     /// Page titles fetched for links dropped into the Drops note.
     titles: Titles,
-    /// Bumped whenever the links change, so each window catches up.
-    links_gen: u64,
+    /// Bumped whenever the Clipboard tab's rows change, so each window catches up.
+    clips_gen: u64,
+    clip_views: Vec<ClipView>,
+    clip_signature: crate::island_clips::Signature,
+    clip_thumbs: crate::island_clips::Thumbs,
     /// What is playing, when it was sampled, its cover, and the watcher's
     /// change counter.
     music: Option<(NowPlaying, Instant)>,
@@ -244,7 +247,7 @@ struct Surface {
     /// Popup only: when it goes away.
     life: PopupLife,
     dirty: bool,
-    links_gen: u64,
+    clips_gen: u64,
     music_gen: u64,
     music_at: Option<Instant>,
     /// What the Timer tab last showed: None until the first push.
@@ -349,7 +352,10 @@ impl IslandHost {
             pruned: None,
             thumbs: HashMap::new(),
             extras: Rc::new(Extras::default()),
-            links_gen: 1,
+            clips_gen: 1,
+            clip_views: Vec::new(),
+            clip_signature: Vec::new(),
+            clip_thumbs: HashMap::new(),
             music: None,
             art: None,
             music_seen: 0,
@@ -460,7 +466,7 @@ impl Surface {
             placed: None,
             created: false,
             life: PopupLife::default(),
-            links_gen: 0,
+            clips_gen: 0,
             music_gen: 0,
             music_at: None,
             timer_shown: None,
@@ -653,24 +659,8 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
             elog!("open Downloads: {err}");
         }
     });
-    let links = extras.clone();
-    ui.on_open_link(move |index| {
-        let url = links.links.borrow().get(index).map(|link| link.url.clone());
-        if let Some(url) = url
-            && let Err(err) = fluent::open_link(&url)
-        {
-            elog!("open link: {err}");
-        }
-    });
-    let links = extras.clone();
-    ui.on_copy_link(move |index| {
-        let url = links.links.borrow().get(index).map(|link| link.url.clone());
-        if let Some(url) = url
-            && let Err(err) = zeta_win::clipboard::write_text(&url)
-        {
-            elog!("copy link: {err}");
-        }
-    });
+    let (rt, keys, weak) = (runtime.clone(), extras.clone(), Rc::downgrade(ui));
+    ui.on_clip(move |event| clip_event(&weak, &rt, &keys, event));
     let mixer = extras.clone();
     ui.on_volume(move |level| {
         if let Some(media) = mixer.media.borrow().as_ref() {
@@ -827,6 +817,132 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
     });
 }
 
+/// A Clipboard tab row's button, click or drag.
+fn clip_event(
+    weak: &Weak<IslandUi>,
+    runtime: &Rc<RefCell<Runtime>>,
+    keys: &Rc<Extras>,
+    event: ClipEvent,
+) {
+    use zeta_ui::pages::clipboard::ClipboardAction;
+    let shown = |row: usize| keys.clips.borrow().get(row).copied();
+    let act = |action: ClipboardAction| {
+        runtime.borrow_mut().clipboard_action(action);
+        keys.clips_stale.set(true);
+    };
+    match event {
+        ClipEvent::Filter => keys.clips_stale.set(true),
+        ClipEvent::Done => give_keys_back(keys),
+        ClipEvent::Clear => act(ClipboardAction::ClearUnpinned),
+        ClipEvent::Copy(row) => {
+            if let Some((index, at)) = shown(row) {
+                crate::ui_host::copy_entry(&runtime.borrow(), index, at);
+            }
+        }
+        ClipEvent::Paste(row) => {
+            if let Some((index, at)) = shown(row) {
+                crate::ui_host::copy_entry(&runtime.borrow(), index, at);
+                paste_into_last(weak, keys);
+            }
+        }
+        ClipEvent::Pin(row) => {
+            if let Some((index, at)) = shown(row) {
+                let pinned = runtime
+                    .borrow()
+                    .clipboard_entry(index, at)
+                    .is_some_and(|entry| entry.pinned);
+                act(ClipboardAction::Pin(index, at, !pinned));
+            }
+        }
+        ClipEvent::Delete(row) => {
+            if let Some((index, at)) = shown(row) {
+                act(ClipboardAction::Delete(index, at));
+            }
+        }
+        ClipEvent::Open(row) => {
+            let entry =
+                shown(row).and_then(|(index, at)| runtime.borrow().clipboard_entry(index, at));
+            if let Some(entry) = entry
+                && let Err(err) = fluent::open_link(entry.text.trim())
+            {
+                elog!("open link: {err}");
+            }
+        }
+        ClipEvent::Drag(row) => {
+            let Some((index, at)) = shown(row) else {
+                return;
+            };
+            let payload = {
+                let runtime = runtime.borrow();
+                let out = runtime.data_root().join("clipboard-drag");
+                crate::island_clips::sweep(&out);
+                runtime.clipboard_entry(index, at).and_then(|entry| {
+                    crate::island_clips::payload(&entry, &runtime.clipboard_images_dir(), &out)
+                })
+            };
+            let Some(payload) = payload else {
+                elog!("clipboard: nothing to drag out");
+                return;
+            };
+            let weak = weak.clone();
+            // The drag runs its own message loop; start it outside Slint's input dispatch.
+            slint::Timer::single_shot(Duration::ZERO, move || drag_clip(&weak, payload));
+        }
+    }
+}
+
+/// Paste what was just put on the clipboard into the window the user was
+/// in: the one the search took the keyboard from, or the one in front.
+fn paste_into_last(weak: &Weak<IslandUi>, keys: &Extras) {
+    let Some(ui) = weak.upgrade() else { return };
+    let own = hwnd_of(ui.window());
+    let typing = keys.typing.get().is_some();
+    let target = if typing {
+        keys.typed_from.get()
+    } else {
+        os::foreground_window().filter(|hwnd| Some(*hwnd) != own)
+    };
+    if typing {
+        give_keys_back(keys);
+    }
+    // Nothing to paste into: the entry is on the clipboard all the same.
+    if target.is_none() {
+        return;
+    }
+    keys.close_island.set(true);
+    let settle = Duration::from_millis(if typing { 150 } else { 60 });
+    let work = move || {
+        std::thread::sleep(settle);
+        if !zeta_win::paste::paste_now() {
+            elog!("clipboard: keys still held, not pasted");
+        }
+    };
+    if let Err(err) = std::thread::Builder::new()
+        .name("zeta-paste".into())
+        .spawn(work)
+    {
+        elog!("clipboard: cannot paste: {err}");
+    }
+}
+
+fn drag_clip(weak: &Weak<IslandUi>, payload: crate::island_clips::Payload) {
+    use crate::island_clips::Payload;
+    let Some(ui) = weak.upgrade() else { return };
+    let Some(hwnd) = hwnd_of(ui.window()) else {
+        return;
+    };
+    let dragged = match payload {
+        Payload::File(path) => os::drag_files(hwnd, &[path]),
+        Payload::Text(text) => {
+            os::text_data_object(&text).and_then(|data| os::drag_data(hwnd, &data))
+        }
+    };
+    if let Err(err) = dragged {
+        elog!("clipboard drag failed: {err}");
+    }
+    os::release_button(hwnd);
+}
+
 fn drag_out(weak: &Weak<IslandUi>, paths: &[PathBuf]) {
     let Some(ui) = weak.upgrade() else { return };
     let Some(hwnd) = hwnd_of(ui.window()) else {
@@ -909,7 +1025,7 @@ impl Inner {
                 }
             }
         }
-        let (items, hide_fullscreen, shake_on, links_ready) = {
+        let (items, hide_fullscreen, shake_on, clips_ready) = {
             let runtime = self.runtime.borrow();
             let settings = runtime.settings();
             (
@@ -951,18 +1067,10 @@ impl Inner {
         let probe = self.probed.is_none_or(|at| now.duration_since(at) >= PROBE);
         if probe {
             self.probed = Some(now);
-            self.collect_links();
+            self.collect_clips();
+        } else if self.extras.clips_stale.get() {
+            self.collect_clips();
         }
-        let links: Vec<LinkView> = self
-            .extras
-            .links
-            .borrow()
-            .iter()
-            .map(|link| LinkView {
-                host: link.host.clone(),
-                rest: link.rest.clone(),
-            })
-            .collect();
         let music = self.music_view(now);
         let playing = music.as_ref().is_some_and(|m| m.playing);
         let (lyrics_on, online, mixer_on, mic_muted, mic_failed) = {
@@ -1016,9 +1124,9 @@ impl Inner {
                 }
             }
             if !top.hidden {
-                if top.links_gen != self.links_gen {
-                    top.links_gen = self.links_gen;
-                    top.ui.set_links(&links, links_ready);
+                if top.clips_gen != self.clips_gen {
+                    top.clips_gen = self.clips_gen;
+                    top.ui.set_clips(&self.clip_views, clips_ready);
                 }
                 if top.timer_shown.as_ref() != Some(&timer) {
                     top.ui.set_timer(timer.as_ref());
@@ -1062,7 +1170,7 @@ impl Inner {
                         goo::OPEN_WIDTH,
                         music::downloads_height(top.ui.file_count()),
                     ),
-                    tab => music::panel_size(tab, items.len(), links.len()),
+                    tab => music::panel_size(tab, items.len(), self.clip_views.len()),
                 };
                 let wide =
                     !items.is_empty() || playing || timing || mic_muted || fetching || reminding;
@@ -1724,17 +1832,34 @@ impl Inner {
         })
     }
 
-    /// The links among what was copied, when they changed.
-    fn collect_links(&mut self) {
-        let fresh = self
-            .runtime
-            .borrow()
-            .history()
-            .map(|history| zeta_clipboard::links::links(history, LINKS))
+    /// The Clipboard tab's rows for its search and pinned switch, when
+    /// they changed.
+    fn collect_clips(&mut self) {
+        self.extras.clips_stale.set(false);
+        let (query, pinned_only) = self
+            .top
+            .as_ref()
+            .map(|top| (top.ui.clip_query(), top.ui.clip_pinned_only()))
             .unwrap_or_default();
-        if *self.extras.links.borrow() != fresh {
-            *self.extras.links.borrow_mut() = fresh;
-            self.links_gen += 1;
+        let runtime = self.runtime.borrow();
+        let images = runtime.clipboard_images_dir();
+        let (shown, views, signature) = match runtime.history() {
+            Some(history) => crate::island_clips::rows(
+                history,
+                &query,
+                pinned_only,
+                unix_now(),
+                &images,
+                &mut self.clip_thumbs,
+            ),
+            None => Default::default(),
+        };
+        drop(runtime);
+        if signature != self.clip_signature {
+            self.clip_signature = signature;
+            self.clip_views = views;
+            *self.extras.clips.borrow_mut() = shown;
+            self.clips_gen += 1;
         }
     }
 
@@ -3105,7 +3230,11 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             false,
         ),
         ("rest-playing", Pose::Rest { wide: true }, false),
-        ("links", Pose::open(panel_height(Tab::Links, 0, 3)), false),
+        (
+            "clipboard",
+            Pose::open(panel_height(Tab::Clipboard, 0, 4)),
+            false,
+        ),
         ("music", Pose::open(panel_height(Tab::Music, 0, 0)), false),
         (
             "music-outputs",
@@ -3210,7 +3339,7 @@ fn smoke_step(
     });
 }
 
-/// Sample links and a sample song for the Links and Music pictures.
+/// Sample clipboard entries and a sample song for the Clipboard and Music pictures.
 fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
     let music = MusicView {
         title: "Golden Hour".into(),
@@ -3246,15 +3375,42 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
             .find(|item| item.path.extension().is_some_and(|ext| ext == "png"))
             .and_then(|item| Image::load_from_path(&item.path).ok()),
     };
-    let link = |host: &str, rest: &str| LinkView {
-        host: host.into(),
-        rest: rest.into(),
+    let clip = |kind, label: &str, detail: &str, pinned| ClipView {
+        kind,
+        label: label.into(),
+        detail: detail.into(),
+        pinned,
+        thumb: None,
     };
-    ui.set_links(
+    ui.set_clips(
         &[
-            link("github.com", "/rust-lang/rust/issues/1234"),
-            link("docs.rs", "/slint/latest/slint"),
-            link("example.com", ""),
+            clip(
+                ClipKind::Link,
+                "github.com",
+                "/rust-lang/rust/issues/1234",
+                false,
+            ),
+            ClipView {
+                thumb: music.art.clone(),
+                ..clip(
+                    ClipKind::Picture,
+                    "Picture 1920 × 1080",
+                    "2 min ago · 2.4 MB",
+                    false,
+                )
+            },
+            clip(
+                ClipKind::Text,
+                "Meet at 6 by the north entrance",
+                "1 h ago · 2 lines",
+                true,
+            ),
+            clip(
+                ClipKind::Text,
+                "cargo run -p zeta -- --ui",
+                "Yesterday",
+                false,
+            ),
         ],
         true,
     );
@@ -3276,7 +3432,7 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
     }
     ui.set_timer((name.contains("timer") || name.starts_with("workspace")).then_some(&timer));
     match name {
-        "links" => ui.set_tab(Tab::Links),
+        "clipboard" => ui.set_tab(Tab::Clipboard),
         "timer" | "timer-running" => ui.set_tab(Tab::Timer),
         "rest-reminder" => {
             ui.set_reminder_icon(BELL);
@@ -3592,7 +3748,18 @@ fn smoke_interact(ui: Rc<IslandUi>, failed: Rc<Cell<bool>>) {
         move |text| l(format!("capture {text}")),
         move || m("capture-cancel".into()),
     );
+    let l = say(&log);
+    ui.on_clip(move |event| l(format!("clip {event:?}")));
     let click = |x: f32, y: f32| vec![Poke::Press(x, y), Poke::Release(x, y)];
+    // A row's buttons show once the pointer is on it.
+    let hover_click = |x: f32, y: f32| {
+        vec![
+            Poke::Move(400.0, y),
+            Poke::Move(x, y),
+            Poke::Press(x, y),
+            Poke::Release(x, y),
+        ]
+    };
     let drag = |from: (f32, f32), to: (f32, f32)| {
         let mut pokes = vec![Poke::Press(from.0, from.1)];
         pokes.extend((1..=8).map(|i| {
@@ -3616,6 +3783,60 @@ fn smoke_interact(ui: Rc<IslandUi>, failed: Rc<Cell<bool>>) {
             "workspace",
             drag((558.0, 299.0), (820.0, 300.0)),
             "note Drop",
+        ),
+        (
+            "clip-paste",
+            "clipboard",
+            click(400.0, 190.0),
+            "clip Paste(1)",
+        ),
+        (
+            "clip-open",
+            "clipboard",
+            hover_click(666.0, 135.0),
+            "clip Open(0)",
+        ),
+        (
+            "clip-copy",
+            "clipboard",
+            hover_click(703.0, 190.0),
+            "clip Copy(1)",
+        ),
+        (
+            "clip-pin",
+            "clipboard",
+            hover_click(741.0, 245.0),
+            "clip Pin(2)",
+        ),
+        (
+            "clip-delete",
+            "clipboard",
+            hover_click(778.0, 300.0),
+            "clip Delete(3)",
+        ),
+        (
+            "clip-drag",
+            "clipboard",
+            drag((400.0, 190.0), (420.0, 280.0)),
+            "clip Drag(1)",
+        ),
+        (
+            "clip-search",
+            "clipboard",
+            then(click(400.0, 81.0), &[Poke::Type("git")]),
+            "clip Filter",
+        ),
+        (
+            "clip-filter",
+            "clipboard",
+            click(731.0, 81.0),
+            "clip Filter",
+        ),
+        (
+            "clip-clear",
+            "clipboard",
+            then(click(778.0, 81.0), &click(737.0, 81.0)),
+            "clip Clear",
         ),
         ("today-tick", "workspace", click(75.0, 163.0), "toggle"),
         (
@@ -3794,7 +4015,12 @@ fn interact_step(
         return;
     };
     smoke_tab(&ui, scene, &[]);
-    let mut shape = Goo::new(workspace_pose());
+    let pose = if scene == "clipboard" {
+        Pose::open(panel_height(Tab::Clipboard, 0, 4))
+    } else {
+        workspace_pose()
+    };
+    let mut shape = Goo::new(pose);
     shape.snap();
     ui.set_frame(&shape);
     slint::Timer::single_shot(Duration::from_millis(400), move || {

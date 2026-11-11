@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The links among what was copied, for the island's Links tab.
-
-use crate::History;
+//! Copied text that is a web address, for the island's Clipboard tab.
 
 /// One copied link, split for a two-part label ("github.com" + "/rust-lang/rust").
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,22 +11,6 @@ pub struct Link {
     pub host: String,
     /// Path and query; empty for a site's front page.
     pub rest: String,
-}
-
-/// Copied links, newest first, each once, at most `max`.
-pub fn links(history: &History, max: usize) -> Vec<Link> {
-    let mut out: Vec<Link> = Vec::new();
-    for entry in history.iter().filter(|entry| entry.image.is_none()) {
-        if out.len() >= max {
-            break;
-        }
-        if let Some(link) = as_link(&entry.text, entry.at)
-            && !out.iter().any(|seen| seen.url == link.url)
-        {
-            out.push(link);
-        }
-    }
-    out
 }
 
 /// `text` as a link, when the whole of it is one web address.
@@ -84,21 +66,5 @@ mod tests {
         assert!(as_link("ftp://example.com", 0).is_none());
         assert!(as_link("https://", 0).is_none());
         assert!(as_link("example.com", 0).is_none());
-    }
-
-    #[test]
-    fn links_are_newest_first_and_each_once() {
-        let mut history = History::default();
-        history.push("https://a.com/one", 1);
-        history.push("hello there", 2);
-        history.push("https://b.com", 3);
-        history.push("https://a.com/one ", 4);
-        history.push("https://c.com/x", 5);
-        let urls: Vec<String> = links(&history, 10).into_iter().map(|l| l.url).collect();
-        assert_eq!(
-            urls,
-            ["https://c.com/x", "https://a.com/one", "https://b.com"]
-        );
-        assert_eq!(links(&history, 2).len(), 2);
     }
 }

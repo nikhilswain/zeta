@@ -303,11 +303,16 @@ pub fn drag_files(hwnd: HWND, paths: &[PathBuf]) -> windows::core::Result<bool> 
     if paths.is_empty() {
         return Ok(false);
     }
-    let data = files_data_object(paths)?;
+    drag_data(hwnd, &files_data_object(paths)?)
+}
+
+/// Start an OLE copy drag of `data` from our window; blocks until it ends.
+/// True when something accepted the drop.
+pub fn drag_data(hwnd: HWND, data: &IDataObject) -> windows::core::Result<bool> {
     // SAFETY: a modal drag from our own window with a live data object.
     unsafe {
         // No drop source of our own: the shell's default handles the buttons.
-        let effect = SHDoDragDrop(hwnd, &data, None::<&IDropSource>, DROPEFFECT_COPY)?;
+        let effect = SHDoDragDrop(hwnd, data, None::<&IDropSource>, DROPEFFECT_COPY)?;
         Ok(effect.0 != 0)
     }
 }

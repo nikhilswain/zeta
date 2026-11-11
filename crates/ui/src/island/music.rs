@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The Music and Links tabs: what they show, worked out from plain data.
+//! The Music and Clipboard tabs: what they show, worked out from plain data.
 
 /// The open panel's tabs, in header order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Shelf,
-    Links,
+    Clipboard,
     Music,
     Timer,
     Mixer,
@@ -19,7 +19,7 @@ impl Tab {
     pub fn index(self) -> i32 {
         match self {
             Tab::Shelf => 0,
-            Tab::Links => 1,
+            Tab::Clipboard => 1,
             Tab::Music => 2,
             Tab::Timer => 3,
             Tab::Mixer => 4,
@@ -32,7 +32,7 @@ impl Tab {
 
     pub fn from_index(index: i32) -> Tab {
         match index {
-            1 => Tab::Links,
+            1 => Tab::Clipboard,
             2 => Tab::Music,
             3 => Tab::Timer,
             4 => Tab::Mixer,
@@ -46,12 +46,12 @@ impl Tab {
 }
 
 /// Logical height of the open panel for a tab.
-pub fn panel_height(tab: Tab, shelf: usize, links: usize) -> f32 {
+pub fn panel_height(tab: Tab, shelf: usize, clips: usize) -> f32 {
     const ROWS_SHOWN: usize = 4;
     match tab {
         Tab::Shelf => super::open_height(shelf),
-        Tab::Links if links == 0 => 104.0,
-        Tab::Links => 46.0 + links.min(ROWS_SHOWN) as f32 * 34.0 + 12.0,
+        Tab::Clipboard if clips == 0 => 140.0,
+        Tab::Clipboard => 80.0 + clips.min(ROWS_SHOWN) as f32 * 44.0 + 8.0,
         Tab::Music => 196.0,
         Tab::Timer => 186.0,
         Tab::Mixer => 218.0,
@@ -143,18 +143,18 @@ mod tests {
     fn each_tab_opens_to_its_own_height() {
         assert_eq!(panel_height(Tab::Shelf, 0, 9), open_height(0));
         assert_eq!(panel_height(Tab::Shelf, 3, 0), open_height(3));
-        assert_eq!(panel_height(Tab::Links, 0, 0), 104.0);
-        assert_eq!(panel_height(Tab::Links, 0, 1), 46.0 + 34.0 + 12.0);
+        assert_eq!(panel_height(Tab::Clipboard, 0, 0), 140.0);
+        assert_eq!(panel_height(Tab::Clipboard, 0, 1), 80.0 + 44.0 + 8.0);
         assert_eq!(
-            panel_height(Tab::Links, 0, 4),
-            panel_height(Tab::Links, 0, 40)
+            panel_height(Tab::Clipboard, 0, 4),
+            panel_height(Tab::Clipboard, 0, 40)
         );
-        assert!(panel_height(Tab::Links, 0, 40) <= 220.0);
+        assert!(panel_height(Tab::Clipboard, 0, 40) <= 270.0);
         assert_eq!(panel_height(Tab::Music, 0, 0), 196.0);
         assert_eq!(panel_height(Tab::Timer, 0, 0), 186.0);
         for tab in [
             Tab::Shelf,
-            Tab::Links,
+            Tab::Clipboard,
             Tab::Music,
             Tab::Timer,
             Tab::Downloads,

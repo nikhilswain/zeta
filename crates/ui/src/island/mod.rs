@@ -66,11 +66,36 @@ pub fn tiles(items: &[Item]) -> Vec<TileView> {
         .collect()
 }
 
-/// One copied link as the Links tab shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinkView {
-    pub host: String,
-    pub rest: String,
+/// One clipboard history entry as the Clipboard tab shows it.
+#[derive(Debug, Clone)]
+pub struct ClipView {
+    pub kind: ClipKind,
+    pub label: String,
+    pub detail: String,
+    pub pinned: bool,
+    pub thumb: Option<Image>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipEvent {
+    Paste(usize),
+    Copy(usize),
+    Pin(usize),
+    Delete(usize),
+    Open(usize),
+    Drag(usize),
+    /// The search or the pinned switch changed.
+    Filter,
+    Clear,
+    /// Escape in the search.
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipKind {
+    Text,
+    Link,
+    Picture,
 }
 
 /// A sound output in the Music tab's picker.
@@ -539,16 +564,32 @@ impl IslandUi {
         self.window.on_open_item(move |id| f(id as u64));
     }
 
-    pub fn set_links(&self, links: &[LinkView], ready: bool) {
-        let rows: Vec<crate::LinkData> = links
+    pub fn set_clips(&self, clips: &[ClipView], ready: bool) {
+        let rows: Vec<crate::ClipEntryData> = clips
             .iter()
-            .map(|link| crate::LinkData {
-                host: link.host.as_str().into(),
-                rest: link.rest.as_str().into(),
+            .map(|clip| crate::ClipEntryData {
+                kind: match clip.kind {
+                    ClipKind::Text => 0,
+                    ClipKind::Link => 1,
+                    ClipKind::Picture => 2,
+                },
+                label: clip.label.as_str().into(),
+                detail: clip.detail.as_str().into(),
+                pinned: clip.pinned,
+                has_thumb: clip.thumb.is_some(),
+                thumb: clip.thumb.clone().unwrap_or_default(),
             })
             .collect();
-        self.window.set_links(Rc::new(VecModel::from(rows)).into());
-        self.window.set_links_ready(ready);
+        self.window.set_clips(Rc::new(VecModel::from(rows)).into());
+        self.window.set_clips_ready(ready);
+    }
+
+    pub fn clip_query(&self) -> String {
+        self.window.get_clip_query().into()
+    }
+
+    pub fn clip_pinned_only(&self) -> bool {
+        self.window.get_clip_pinned()
     }
 
     /// `None` when nothing is playing.
@@ -1381,14 +1422,32 @@ impl IslandUi {
         self.window.set_tab(tab.index());
     }
 
-    pub fn on_open_link(&self, f: impl Fn(usize) + 'static) {
+    /// A row's action: paste, copy, pin, delete, open or drag, by its
+    /// place in the list on show.
+    pub fn on_clip(&self, f: impl Fn(ClipEvent) + 'static) {
+        let f = Rc::new(f);
+        let at = |index: i32| usize::try_from(index).unwrap_or(0);
+        let g = f.clone();
         self.window
-            .on_open_link(move |index| f(usize::try_from(index).unwrap_or(0)));
-    }
-
-    pub fn on_copy_link(&self, f: impl Fn(usize) + 'static) {
+            .on_clip_paste(move |i| g(ClipEvent::Paste(at(i))));
+        let g = f.clone();
+        self.window.on_clip_copy(move |i| g(ClipEvent::Copy(at(i))));
+        let g = f.clone();
+        self.window.on_clip_pin(move |i| g(ClipEvent::Pin(at(i))));
+        let g = f.clone();
         self.window
-            .on_copy_link(move |index| f(usize::try_from(index).unwrap_or(0)));
+            .on_clip_delete(move |i| g(ClipEvent::Delete(at(i))));
+        let g = f.clone();
+        self.window.on_clip_open(move |i| g(ClipEvent::Open(at(i))));
+        let g = f.clone();
+        self.window.on_clip_drag(move |i| g(ClipEvent::Drag(at(i))));
+        let g = f.clone();
+        self.window.on_clip_search(move |_| g(ClipEvent::Filter));
+        let g = f.clone();
+        self.window.on_clip_filter(move |_| g(ClipEvent::Filter));
+        let g = f.clone();
+        self.window.on_clip_clear(move || g(ClipEvent::Clear));
+        self.window.on_clip_done(move || f(ClipEvent::Done));
     }
 
     pub fn on_media(&self, f: impl Fn(MediaButton) + 'static) {
@@ -1754,30 +1813,31 @@ mod tests {
     }
 
     #[test]
-    fn the_links_tab_opens_and_copies_a_link() {
-        let ui = open_panel();
-        ui.set_links(
+    fn the_clipboard_tab_pastes_an_entry() {
+        let ui = open_panel_at(music::panel_height(music::Tab::Clipboard, 0, 2));
+        let clip = |label: &str, kind| ClipView {
+            kind,
+            label: label.into(),
+            detail: "Just now".into(),
+            pinned: false,
+            thumb: None,
+        };
+        ui.set_clips(
             &[
-                LinkView {
-                    host: "github.com".into(),
-                    rest: "/rust-lang".into(),
-                },
-                LinkView {
-                    host: "example.com".into(),
-                    rest: String::new(),
-                },
+                clip("hello", ClipKind::Text),
+                clip("github.com", ClipKind::Link),
             ],
             true,
         );
-        let opened = Rc::new(Cell::new(-1));
-        let seen = opened.clone();
-        ui.on_open_link(move |index| seen.set(index as i32));
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let log = seen.clone();
+        ui.on_clip(move |event| log.borrow_mut().push(event));
         assert_eq!(ui.tab(), music::Tab::Shelf);
-        // Header chips: Shelf, Links, Music from x = 60, 64 wide, 4 apart.
+        // Header chips: Shelf, Clipboard, Music from x = 60, 64 wide, 4 apart.
         click(&ui, 160.0, 33.0);
-        assert_eq!(ui.tab(), music::Tab::Links);
-        click(&ui, 200.0, 69.0);
-        assert_eq!(opened.get(), 0);
+        assert_eq!(ui.tab(), music::Tab::Clipboard);
+        click(&ui, 200.0, 108.0);
+        assert_eq!(*seen.borrow(), vec![ClipEvent::Paste(0)]);
     }
 
     #[test]
