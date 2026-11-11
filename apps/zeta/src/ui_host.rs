@@ -1287,7 +1287,10 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
         let send = ui.apps_sink();
         std::thread::spawn(move || crate::uninstaller::list(send));
     }
-    if ui.showing(PageId::CommandBar) {
+    if runtime.settings().is_installed(Feature::ScreenOCR) {
+        ui.set_screen_text_languages(crate::text_grab::languages());
+    }
+    if runtime.settings().is_installed(Feature::CommandBar) {
         let taken = runtime
             .unavailable_hotkeys()
             .contains(&crate::COMMAND_BAR_HOTKEY);
@@ -1685,6 +1688,7 @@ impl StatusSource for Runtime {
             PageId::Cleaner => "Find and delete what your tools can make again".into(),
             PageId::Uninstaller => "Everything installed, and a way to remove each".into(),
             PageId::CommandBar => "One box for apps, windows, sums, conversions and emoji".into(),
+            PageId::ScreenText => "Copy text or a QR code from anything on screen".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),

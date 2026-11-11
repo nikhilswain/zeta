@@ -45,6 +45,7 @@ mod runtime;
 mod snippets;
 #[allow(dead_code)]
 mod status;
+mod text_grab;
 mod ui_host;
 mod uninstaller;
 mod workspace;
@@ -127,6 +128,7 @@ fn run() -> i32 {
         Some("--picker-smoke") => picker::smoke(Store::resolve().root()),
         Some("--launcher-smoke") => launcher::smoke(Store::resolve().root()),
         Some("--command-bar-smoke") => command_bar::smoke(Store::resolve().root()),
+        Some("--text-grab-smoke") => text_grab::smoke(Store::resolve().root()),
         Some("--snippets-probe") => match snippets::Snippets::start(Vec::new()) {
             Ok(running) => {
                 std::thread::sleep(std::time::Duration::from_millis(500));
@@ -454,6 +456,7 @@ pub(crate) const CAPTURE_HOTKEY: u32 = 19;
 const COLOR_PICKER_HOTKEY: u32 = 20;
 const LAUNCHER_HOTKEY: u32 = 21;
 pub(crate) const COMMAND_BAR_HOTKEY: u32 = 22;
+const TEXT_GRAB_HOTKEY: u32 = 23;
 
 /// Install the hook for a few seconds and print every wheel event it sees.
 /// This is the diagnostic for "does my input reach the hook at all".
@@ -1220,7 +1223,12 @@ fn hotkey_list() -> i32 {
         COMMAND_BAR_HOTKEY,
         "Alt+Space (settable)"
     );
-    out!("{} shortcut(s)", bindings::BINDINGS.len() + 8);
+    out!(
+        "{:<4} {:<24} copy text or a QR code from the screen",
+        TEXT_GRAB_HOTKEY,
+        "Ctrl+Alt+T"
+    );
+    out!("{} shortcut(s)", bindings::BINDINGS.len() + 9);
     0
 }
 
@@ -1459,6 +1467,16 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
         elog!("hotkey Ctrl+Alt+O unavailable: {err}");
         unavailable.push(LAUNCHER_HOTKEY);
     }
+    if settings.is_installed(Feature::ScreenOCR)
+        && let Err(err) = hotkeys.register(
+            TEXT_GRAB_HOTKEY,
+            zeta_win::hotkeys::CTRL | zeta_win::hotkeys::ALT,
+            zeta_win::hotkeys::KEY_T,
+        )
+    {
+        elog!("hotkey Ctrl+Alt+T unavailable: {err}");
+        unavailable.push(TEXT_GRAB_HOTKEY);
+    }
     if settings.is_installed(Feature::CommandBar) {
         let key = &settings.command_bar.key;
         match zeta_win::hotkeys::parse_chord(key) {
@@ -1494,7 +1512,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 28] = [
+const SMOKE_PAGES: [&str; 29] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1518,6 +1536,7 @@ const SMOKE_PAGES: [&str; 28] = [
     "cleaner",
     "uninstaller",
     "command-bar",
+    "screen-text",
     "scratchpad",
     "scratchpad-calendars",
     "color-picker",
@@ -1716,6 +1735,12 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                         if settings.is_installed(Feature::QuickLauncher) {
                             let dark = ui_host::is_dark(settings.appearance);
                             launcher::toggle(&settings, dark, launch.clone());
+                        }
+                    }
+                    TrayEvent::Hotkey(id) if id == TEXT_GRAB_HOTKEY => {
+                        let settings = runtime.borrow().settings().clone();
+                        if settings.is_installed(Feature::ScreenOCR) {
+                            text_grab::start(ui_host::is_dark(settings.appearance));
                         }
                     }
                     TrayEvent::Hotkey(id) if id == COMMAND_BAR_HOTKEY => {

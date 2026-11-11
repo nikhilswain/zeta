@@ -783,6 +783,12 @@ impl SettingsUi {
     }
 
     /// Why the capture key typed cannot be used; "" clears it.
+    pub fn set_screen_text_languages(&self, languages: &str) {
+        self.window
+            .global::<crate::ScreenText>()
+            .set_languages(languages.into());
+    }
+
     pub fn set_command_bar_key(&self, key: &str, error: &str) {
         let bar = self.window.global::<crate::Commands>();
         bar.set_key(key.into());
@@ -1718,6 +1724,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Scratchpad => "\u{E70B}",
         PageId::ColorPicker => "\u{E790}",
         PageId::CommandBar => "\u{E721}",
+        PageId::ScreenText => "\u{E8C8}",
         PageId::Snippets => "\u{E8C8}",
         PageId::Launcher => "\u{E8FC}",
     }

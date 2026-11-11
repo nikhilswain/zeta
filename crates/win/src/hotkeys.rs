@@ -57,6 +57,7 @@ pub const KEY_F13: u32 = VK_F13.0 as u32;
 pub const KEY_SPACE: u32 = 0x20;
 pub const KEY_P: u32 = 0x50;
 pub const KEY_O: u32 = 0x4F;
+pub const KEY_T: u32 = 0x54;
 
 /// "Ctrl+Alt+Space" as (modifiers, virtual key). A letter, digit, Space or
 /// F1..F24 with at least one modifier; anything else is `None`.

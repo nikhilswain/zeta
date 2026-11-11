@@ -61,10 +61,11 @@ pub enum PageId {
     Snippets,
     Launcher,
     CommandBar,
+    ScreenText,
 }
 
 impl PageId {
-    pub const ALL: [PageId; 15] = [
+    pub const ALL: [PageId; 16] = [
         PageId::KeepAwake,
         PageId::WindowLayout,
         PageId::Clipboard,
@@ -80,6 +81,7 @@ impl PageId {
         PageId::Snippets,
         PageId::Launcher,
         PageId::CommandBar,
+        PageId::ScreenText,
     ];
 
     pub fn key(self) -> &'static str {
@@ -99,6 +101,7 @@ impl PageId {
             PageId::Snippets => "snippets",
             PageId::Launcher => "launcher",
             PageId::CommandBar => "command-bar",
+            PageId::ScreenText => "screen-text",
         }
     }
 
@@ -119,6 +122,7 @@ impl PageId {
             PageId::Snippets => "Text snippets",
             PageId::Launcher => "Quick launcher",
             PageId::CommandBar => "Command bar",
+            PageId::ScreenText => "Screen text capture",
         }
     }
 
@@ -140,6 +144,7 @@ impl PageId {
             PageId::Snippets => Feature::TextSnippets,
             PageId::Launcher => Feature::QuickLauncher,
             PageId::CommandBar => Feature::CommandBar,
+            PageId::ScreenText => Feature::ScreenOCR,
         }
     }
 }
@@ -160,6 +165,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         Feature::TextSnippets => Some(PageId::Snippets),
         Feature::QuickLauncher => Some(PageId::Launcher),
         Feature::CommandBar => Some(PageId::CommandBar),
+        Feature::ScreenOCR => Some(PageId::ScreenText),
         Feature::ScrollInverter
         | Feature::MouseNavigation
         | Feature::ScrollHorizontal

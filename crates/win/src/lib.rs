@@ -22,6 +22,7 @@ pub mod media;
 pub mod mic;
 pub mod mixer;
 mod monitors;
+pub mod ocr;
 pub mod open_windows;
 pub mod outputs;
 pub mod paste;

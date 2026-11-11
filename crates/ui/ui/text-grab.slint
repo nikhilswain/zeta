@@ -1,0 +1,167 @@
+// Screen text capture: the monitor frozen under a light shade; drag a box
+// around text or a QR code. And the pill that says what was copied.
+
+import { Palette } from "std-widgets.slint";
+import { Icon, Tone } from "controls.slint";
+
+export component TextGrab inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    title: "Zeta text capture";
+    in property <image> shot;
+    // The box, in logical pixels.
+    callback picked(length, length, length, length);
+    callback cancel();
+
+    property <length> x0;
+    property <length> y0;
+    property <length> x1;
+    property <length> y1;
+    property <bool> dragging;
+    property <length> sel-x: min(root.x0, root.x1);
+    property <length> sel-y: min(root.y0, root.y1);
+    property <length> sel-w: abs(root.x1 - root.x0);
+    property <length> sel-h: abs(root.y1 - root.y0);
+    property <color> shade: #00000059;
+
+    background: black;
+    init => { keys.focus(); }
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.shot;
+        image-fit: fill;
+    }
+    // Everything outside the box is shaded.
+    Rectangle {
+        y: 0;
+        height: root.dragging ? root.sel-y : parent.height;
+        background: root.shade;
+    }
+    if root.dragging: Rectangle {
+        y: root.sel-y + root.sel-h;
+        height: parent.height - root.sel-y - root.sel-h;
+        background: root.shade;
+    }
+    if root.dragging: Rectangle {
+        x: 0;
+        y: root.sel-y;
+        width: root.sel-x;
+        height: root.sel-h;
+        background: root.shade;
+    }
+    if root.dragging: Rectangle {
+        x: root.sel-x + root.sel-w;
+        y: root.sel-y;
+        width: parent.width - root.sel-x - root.sel-w;
+        height: root.sel-h;
+        background: root.shade;
+    }
+    if root.dragging: Rectangle {
+        x: root.sel-x;
+        y: root.sel-y;
+        width: root.sel-w;
+        height: root.sel-h;
+        border-width: 2px;
+        border-color: white;
+    }
+    if !root.dragging: Rectangle {
+        y: 28px;
+        x: (parent.width - self.width) / 2;
+        width: hint.preferred-width + 36px;
+        height: 38px;
+        border-radius: 19px;
+        background: #1f1f1fee;
+        hint := Text {
+            text: "Drag around text or a QR code to copy it  ·  Esc cancels";
+            color: white;
+            font-size: 13px;
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.cancel();
+                return accept;
+            }
+            reject
+        }
+        TouchArea {
+            mouse-cursor: crosshair;
+            pointer-event(event) => {
+                if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                    root.cancel();
+                }
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                    root.x0 = self.mouse-x;
+                    root.y0 = self.mouse-y;
+                    root.x1 = self.mouse-x;
+                    root.y1 = self.mouse-y;
+                    root.dragging = true;
+                }
+                if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && root.dragging {
+                    root.x1 = self.mouse-x;
+                    root.y1 = self.mouse-y;
+                    root.dragging = false;
+                    root.picked(root.sel-x, root.sel-y, root.sel-w, root.sel-h);
+                }
+            }
+            moved => {
+                if root.dragging {
+                    root.x1 = self.mouse-x;
+                    root.y1 = self.mouse-y;
+                }
+            }
+        }
+    }
+}
+
+export component GrabToast inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    title: "Zeta text capture";
+    width: 380px;
+    height: 64px;
+    in property <bool> dark: true;
+    in property <string> heading;
+    in property <string> detail;
+    in property <bool> ok: true;
+
+    init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
+    background: Palette.background;
+
+    Rectangle {
+        border-width: 1px;
+        border-color: Tone.card-border;
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 12px;
+            Icon {
+                width: 20px;
+                text: root.ok ? "\u{E73E}" : "\u{E783}";
+                color: root.ok ? Palette.accent-background : Tone.secondary-text;
+                font-size: 18px;
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: root.heading;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Palette.foreground;
+                    overflow: elide;
+                }
+                if root.detail != "": Text {
+                    text: root.detail;
+                    font-size: 12px;
+                    color: Tone.secondary-text;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}

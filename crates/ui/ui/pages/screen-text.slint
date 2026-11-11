@@ -1,0 +1,37 @@
+// Screen text capture: the shortcut, and the languages Windows can read.
+
+import { SettingCard, CardGroup, KeyCap } from "../controls.slint";
+
+export global ScreenText {
+    in property <string> languages;
+}
+
+export component ScreenTextPage inherits VerticalLayout {
+    spacing: 4px;
+
+    CardGroup {
+        SettingCard {
+            icon: "\u{E8C8}";
+            title: "Copy text from the screen";
+            description: "Press the shortcut, then drag a box around text or a QR code. Esc cancels";
+            HorizontalLayout {
+                spacing: 4px;
+                KeyCap { text: "Ctrl"; }
+                KeyCap { text: "Alt"; }
+                KeyCap { text: "T"; }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Reads";
+            description: ScreenText.languages != ""
+                ? ScreenText.languages
+                : "No text recognition language yet: add a language with its Optical character recognition part in Windows Settings > Time & language > Language & region";
+        }
+        SettingCard {
+            nested: true;
+            title: "Stays on this PC";
+            description: "Windows' own text recognition reads it offline; nothing is saved or sent";
+        }
+    }
+}

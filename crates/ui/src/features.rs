@@ -189,7 +189,7 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         Feature::ColorPicker => {
             "Ctrl+Alt+P picks any color on screen and copies it as HEX, RGB or HSL."
         }
-        Feature::ScreenOCR => "Copy text or QR codes from anything on screen.",
+        Feature::ScreenOCR => "Ctrl+Alt+T copies text or a QR code from anything on screen.",
         Feature::CleaningMode => "Lock the keyboard while you wipe it down.",
         Feature::MediaTools => "Compress videos, images and GIFs.",
         Feature::Cleaner => "Find and delete build folders, tool caches and installer leftovers.",
