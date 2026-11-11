@@ -52,6 +52,8 @@ export component AddLine inherits Rectangle {
     /// The hint has a time to ring at.
     in property <bool> bell;
     in-out property <string> value <=> input.text;
+    /// Shift+Enter starts a new line; Enter still saves.
+    in property <bool> multi-line;
     callback submitted(string);
     callback edited(string);
     callback wants-keys();
@@ -59,7 +61,7 @@ export component AddLine inherits Rectangle {
     public function take-focus() {
         input.focus();
     }
-    height: 28px;
+    height: root.multi-line ? clamp(input.preferred-height + 12px, 28px, 124px) : 28px;
     border-radius: 9px;
     background: root.dark
         ? (input.has-focus ? #ffffff26 : touch.has-hover ? #ffffff1f : #ffffff14)
@@ -91,14 +93,29 @@ export component AddLine inherits Rectangle {
             }
             reject
         }
+        // A multi-line input takes Return as a new line; keep that for
+        // Shift+Return and let a plain Return save.
+        capture-key-pressed(event) => {
+            if root.multi-line && event.text == Key.Return && !event.modifiers.shift {
+                if input.text != "" {
+                    root.submitted(input.text);
+                    input.text = "";
+                    root.edited("");
+                }
+                return accept;
+            }
+            reject
+        }
         input := TextInput {
+            y: root.multi-line ? 6px : 0;
             width: parent.width;
-            height: parent.height;
+            height: root.multi-line ? parent.height - 12px : parent.height;
             font-size: 12px;
             color: root.ink;
             selection-background-color: root.dark ? #ffffff40 : #00000033;
-            vertical-alignment: center;
-            single-line: true;
+            vertical-alignment: root.multi-line ? top : center;
+            single-line: !root.multi-line;
+            wrap: root.multi-line ? word-wrap : no-wrap;
             accessible-role: text-input;
             accessible-label: root.placeholder;
             changed has-focus => {

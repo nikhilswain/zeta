@@ -9,3 +9,4 @@
 ## Changed
 
 - 02:33 — Screenshots are copied as soon as you pick the area, with a switch to turn that off; Enter in the editor still copies the marked-up version
+- 04:06 — Capture from anywhere: Shift+Enter starts a new line and each line becomes its own task (or, with n first, all of them go to your note); Esc from a capture opened over the Workspace goes back to it instead of closing the island

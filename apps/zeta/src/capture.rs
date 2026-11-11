@@ -1,25 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Capture from anywhere: a hotkey opens the island on one add line. Plain
-//! text becomes a task for today; `n ` adds a line to the last-used note.
+//! Capture from anywhere: a hotkey opens the island on one add line. Each
+//! line typed (Shift+Enter starts another) becomes a task for today; with
+//! `n ` first, the lines go to the last-used note.
 
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Capture {
-    Task(String),
+    /// One task for each line.
+    Tasks(Vec<String>),
+    /// Every line, for the last-used note.
     Note(String),
 }
 
 pub fn route(text: &str) -> Option<Capture> {
     let text = text.trim();
+    let lines = |text: &str| -> Vec<String> {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(String::from)
+            .collect()
+    };
     if text == "n" {
         return None;
     }
-    if let Some(line) = text.strip_prefix("n ") {
-        let line = line.trim();
-        return (!line.is_empty()).then(|| Capture::Note(line.to_string()));
+    if let Some(rest) = text.strip_prefix("n ").or_else(|| text.strip_prefix("n\n")) {
+        let kept = lines(rest);
+        return (!kept.is_empty()).then(|| Capture::Note(kept.join("\n")));
     }
-    (!text.is_empty()).then(|| Capture::Task(text.to_string()))
+    let tasks = lines(text);
+    (!tasks.is_empty()).then_some(Capture::Tasks(tasks))
 }
 
 /// Save what was typed. True when something was kept.
@@ -29,8 +40,11 @@ pub fn save(dir: &Path, text: &str) -> bool {
     };
     let now = crate::workspace::now();
     crate::workspace::with(dir, |ws| match capture {
-        Capture::Task(text) => {
-            let added = ws.tasks.add_on(&text, Some(now.today()), now).is_some();
+        Capture::Tasks(lines) => {
+            let mut added = false;
+            for line in &lines {
+                added |= ws.tasks.add_on(line, Some(now.today()), now).is_some();
+            }
             if added {
                 ws.tasks_changed();
             }
@@ -76,12 +90,22 @@ mod tests {
         );
         assert_eq!(
             route("Call Ravi at 5pm"),
-            Some(Capture::Task("Call Ravi at 5pm".into()))
+            Some(Capture::Tasks(vec!["Call Ravi at 5pm".into()]))
         );
         assert_eq!(
             route("notes later"),
-            Some(Capture::Task("notes later".into()))
+            Some(Capture::Tasks(vec!["notes later".into()]))
         );
+        // Shift+Enter lines: a task each, or all of them for the note.
+        assert_eq!(
+            route("milk\n\n  eggs \n"),
+            Some(Capture::Tasks(vec!["milk".into(), "eggs".into()]))
+        );
+        assert_eq!(
+            route("n first\nsecond"),
+            Some(Capture::Note("first\nsecond".into()))
+        );
+        assert_eq!(route("n\nonly"), Some(Capture::Note("only".into())));
         assert_eq!(route("n "), None);
         assert_eq!(route("   "), None);
     }

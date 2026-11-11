@@ -135,7 +135,7 @@ export component ScratchpadPage inherits VerticalLayout {
             Switch {
                 icon: "\u{E765}";
                 title: "Capture from anywhere";
-                description: "A shortcut opens one add line: Enter adds a task for today, or with n first, a line to your last note.";
+                description: "A shortcut opens one add line: Enter adds a task for today (Shift+Enter starts another line, one task each), or with n first, the lines go to your last note. Esc goes back.";
                 key: "capture";
                 on <=> Pad.capture;
             }

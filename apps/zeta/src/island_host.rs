@@ -129,6 +129,9 @@ struct Extras {
     cal: RefCell<CalState>,
     /// Close the island on the next beat (capture saved or cancelled).
     close_island: Cell<bool>,
+    /// The capture line opened over the Workspace already open: closing
+    /// it goes back there instead of closing the island.
+    capture_stays: Cell<bool>,
     /// Open the island on the Workspace on the next beat.
     open_island: Cell<bool>,
     /// What the resting pill's message is: 0 a task due, 1 the evening
@@ -334,6 +337,8 @@ impl IslandHost {
             top.presence.close_now();
             return;
         }
+        let stays = top.presence.is_open() && top.ui.tab() == Tab::Workspace;
+        extras.capture_stays.set(stays);
         top.ui.set_tab(Tab::Workspace);
         top.ui.set_capture(false);
         top.ui.set_capture(true);
@@ -2264,12 +2269,16 @@ fn wire_today(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Ext
     ui.on_capture(
         move |text| {
             crate::capture::save(&at, &text);
-            give_keys_back(&keep);
-            keep.close_island.set(true);
+            if !keep.capture_stays.take() {
+                give_keys_back(&keep);
+                keep.close_island.set(true);
+            }
         },
         move || {
-            give_keys_back(&gone);
-            gone.close_island.set(true);
+            if !gone.capture_stays.take() {
+                give_keys_back(&gone);
+                gone.close_island.set(true);
+            }
         },
     );
     let (to, add_at) = (dir.clone(), dir.clone());
@@ -3706,6 +3715,8 @@ enum Poke {
     /// Text typed, a character at a time.
     Type(&'static str),
     Key(slint::platform::Key),
+    /// A key with Shift held.
+    Shifted(slint::platform::Key),
 }
 
 type Check = (&'static str, &'static str, Vec<Poke>, &'static str);
@@ -3993,6 +4004,17 @@ fn smoke_interact(ui: Rc<IslandUi>, failed: Rc<Cell<bool>>) {
             "capture milk",
         ),
         (
+            "capture-lines",
+            "capture",
+            vec![
+                Poke::Type("milk"),
+                Poke::Shifted(Key::Return),
+                Poke::Type("eggs"),
+                enter,
+            ],
+            "capture milk\neggs",
+        ),
+        (
             "capture-escape",
             "capture",
             vec![Poke::Key(Key::Escape)],
@@ -4051,6 +4073,14 @@ fn interact_step(
                 }
                 Poke::Type(text) => text.chars().for_each(|c| key(c.to_string().into())),
                 Poke::Key(k) => key(k.into()),
+                Poke::Shifted(k) => {
+                    let shift: slint::SharedString = slint::platform::Key::Shift.into();
+                    window.dispatch_event(WindowEvent::KeyPressed {
+                        text: shift.clone(),
+                    });
+                    key(k.into());
+                    window.dispatch_event(WindowEvent::KeyReleased { text: shift });
+                }
             }
         }
         slint::Timer::single_shot(Duration::from_millis(450), move || {
