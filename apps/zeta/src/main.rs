@@ -72,6 +72,7 @@ USAGE:
     zeta --media-probe         print what is playing (title, app, art size)
     zeta --mixer-probe         list each app's volume on the default output
     zeta --picture-probe URL   fetch a picture as a browser-picture drop would
+    zeta --claude-limits-probe ask Claude Code for the plan limits once
     zeta --stats-probe         print one reading of processor, memory, network...
     zeta --lyrics-probe TITLE ARTIST [ALBUM] [SECS]
                                look one song up on lrclib.net and print it
@@ -135,6 +136,7 @@ fn run() -> i32 {
             }
         },
         Some("--lyrics-probe") => lyrics::probe(&args),
+        Some("--claude-limits-probe") => agents::probe(),
         Some("--stats-probe") => {
             let mut sampler = zeta_win::stats::Sampler::new();
             let _ = sampler.read();

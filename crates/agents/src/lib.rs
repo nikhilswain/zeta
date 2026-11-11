@@ -8,6 +8,7 @@
 //! folder's name are kept. Prompts, replies and tool output are skipped by
 //! the parser and never stored.
 
+pub mod account;
 mod opencode;
 mod prices;
 
