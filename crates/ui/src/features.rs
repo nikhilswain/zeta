@@ -198,7 +198,7 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
             "See every installed app and package, and uninstall it its own way."
         }
         Feature::Homebrew => "Keep your command-line packages up to date.",
-        Feature::AppUpdates => "See every app with an update in one list.",
+        Feature::AppUpdates => "Every app winget can update, in one list, one click each.",
         Feature::Screenshot => "Ctrl+Alt+S captures part of the screen to mark up, copy or save.",
         Feature::CameraPreview => "Check your camera in a small floating window.",
         Feature::RadialMenu => "Open a pie menu of actions at the pointer.",

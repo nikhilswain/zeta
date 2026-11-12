@@ -131,6 +131,28 @@ impl UiHost {
         }
     }
 
+    /// Sample updates for the screenshot run; winget is not asked.
+    pub fn smoke_updates(&self) {
+        let Some(ui) = &self.ui else { return };
+        let row = |name: &str, id: &str, from: &str, to: &str| zeta_ui::updates::Upgrade {
+            name: name.into(),
+            id: id.into(),
+            version: from.into(),
+            available: to.into(),
+            source: "winget".into(),
+        };
+        ui.smoke_updates(vec![
+            row("Git", "Git.Git", "2.55.0.3", "2.56.0.4"),
+            row(
+                "Windows Terminal",
+                "Microsoft.WindowsTerminal",
+                "1.24.12741.0",
+                "1.25.3131.0",
+            ),
+            row("VLC media player", "VideoLAN.VLC", "3.0.23", "3.0.24"),
+        ]);
+    }
+
     pub fn smoke_apps(&self) {
         let Some(ui) = &self.ui else { return };
         let now = std::time::SystemTime::now();
@@ -1063,6 +1085,21 @@ impl UiHost {
         });
 
         let weak = Rc::downgrade(&ui);
+        ui.on_updates(move |action| {
+            use zeta_ui::window::UpdatesAction;
+            let Some(ui) = weak.upgrade() else { return };
+            let send = ui.updates_sink();
+            match action {
+                UpdatesAction::List => {
+                    std::thread::spawn(move || crate::app_updates::list(send));
+                }
+                UpdatesAction::Update(item) => {
+                    std::thread::spawn(move || crate::app_updates::update(item, send));
+                }
+            }
+        });
+
+        let weak = Rc::downgrade(&ui);
         ui.on_apps(move |action| {
             let Some(ui) = weak.upgrade() else { return };
             match action {
@@ -1389,6 +1426,13 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     {
         let send = ui.apps_sink();
         std::thread::spawn(move || crate::uninstaller::list(send));
+    }
+    if ui.showing(PageId::AppUpdates)
+        && runtime.settings().is_installed(Feature::AppUpdates)
+        && ui.updates_wants_list()
+    {
+        let send = ui.updates_sink();
+        std::thread::spawn(move || crate::app_updates::list(send));
     }
     if runtime.settings().is_installed(Feature::ScreenOCR) {
         ui.set_screen_text_languages(crate::text_grab::languages());
@@ -1817,6 +1861,7 @@ impl StatusSource for Runtime {
             PageId::ScreenText => "Copy text or a QR code from anything on screen".into(),
             PageId::Screenshot => "Capture part of the screen, mark it up, copy or save it".into(),
             PageId::Recorder => "Record part of the screen to a video".into(),
+            PageId::AppUpdates => "Every app winget can update, one click each".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),

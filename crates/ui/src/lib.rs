@@ -20,4 +20,5 @@ pub mod scratchpad;
 pub mod search;
 pub mod shortcut;
 pub mod status;
+pub mod updates;
 pub mod window;

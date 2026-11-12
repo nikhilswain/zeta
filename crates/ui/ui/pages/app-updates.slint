@@ -1,0 +1,111 @@
+// App updates: what winget can update, one confirmed click each.
+
+import { Button, Palette } from "std-widgets.slint";
+import { CardGroup, InfoBar, SettingCard, Tone } from "../controls.slint";
+
+export struct UpdateRowData {
+    title: string,
+    detail: string,
+    versions: string,
+    running: bool,
+}
+
+export global Updates {
+    in property <[UpdateRowData]> rows;
+    in property <bool> loading;
+    /// An update is under way.
+    in property <bool> busy;
+    in property <string> status;
+    /// The question waiting for an answer; "" for none.
+    in property <string> confirm;
+    callback refresh();
+    callback update(int);
+    callback answer(bool);
+}
+
+component UpdateCard inherits SettingCard {
+    in property <UpdateRowData> item;
+    callback update;
+    title: root.item.title;
+    description: root.item.detail;
+    HorizontalLayout {
+        alignment: end;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.item.versions;
+                font-size: 13px;
+                color: Palette.foreground;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: root.item.running ? "Updating\u{2026}" : "Update";
+                enabled: !Updates.busy;
+                accessible-label: "Update " + root.item.title;
+                clicked => { root.update(); }
+            }
+        }
+    }
+}
+
+export component AppUpdatesPage inherits VerticalLayout {
+    spacing: 8px;
+
+    if Updates.confirm != "": InfoBar {
+        warning: true;
+        asks: true;
+        cancelled => { Updates.answer(false); }
+        message: Updates.confirm;
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            padding-right: 12px;
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Update";
+                    primary: true;
+                    clicked => { Updates.answer(true); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Cancel";
+                    clicked => { Updates.answer(false); }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            horizontal-stretch: 1;
+            text: Updates.status;
+            font-size: 12px;
+            color: Tone.secondary-text;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+        Button {
+            text: "Refresh";
+            enabled: !Updates.loading && !Updates.busy;
+            clicked => { Updates.refresh(); }
+        }
+    }
+    if Updates.rows.length > 0: CardGroup {
+        for item[index] in Updates.rows: UpdateCard {
+            item: item;
+            update => { Updates.update(index); }
+        }
+    }
+    Text {
+        text: "The list comes from winget, Windows' own package manager, and Updating runs the app's installer through it. An installer that needs administrator rights gets Windows' own prompt.";
+        font-size: 12px;
+        color: Tone.secondary-text;
+        wrap: word-wrap;
+    }
+}

@@ -10,9 +10,26 @@ features, product claims only from `src/content/features/*.md`, name only in
 
 The site's feature count and the demo's `IMPLEMENTED` list should match the
 app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
-**36**: the site's list minus `quickLauncher`, plus `screenRecorder`.
+**37**: the site's list minus `quickLauncher`, plus `screenRecorder` and
+`appUpdates`.
 
 ## To do
+
+### 2026-11-12 · App updates (new feature, `appUpdates`)
+- A settings page (Everyday tools) listing every app winget can update:
+  name, id, source (winget or msstore) and "current → available" version.
+- The list is read when the page opens and on Refresh, by running the
+  user's own `winget upgrade` hidden. Nothing runs in the background.
+- **Update** on a row asks first (Esc cancels), then runs
+  `winget upgrade --id <id> --exact` for that one app; an installer that
+  needs admin rights gets Windows' own prompt. No "Update all".
+- Zeta sends nothing itself (winget talks to its own sources), never accepts
+  agreements for the user, and can't roll an update back.
+- Needs winget (App Installer), which Windows 11 has.
+- Site work: `src/content/features/app-updates.md` (`appIds: ["appUpdates"]`),
+  add it to the demo's `IMPLEMENTED`/`PAGES`, and `about.astro` if it lists
+  programs the app runs (it runs winget). A guide like "update all apps on
+  Windows 11 with winget" could lead with the built-in `winget upgrade --all`.
 
 ### 2026-11-12 · Quick launcher folded into the Command bar
 - The Quick launcher is no longer a feature of its own. It is gone from the

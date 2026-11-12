@@ -23,8 +23,10 @@ use crate::pages::monitor::MonitorView;
 use crate::pages::ports::{PortInput, PortRow, port_rows, summary};
 mod cleaner;
 mod uninstaller;
+mod updates;
 pub use cleaner::{CleanerAction, CleanerNews};
 pub use uninstaller::{AppsAction, AppsNews};
+pub use updates::{UpdatesAction, UpdatesNews};
 
 use crate::pages::processes::{Line as ProcLine, ProcInput, ProcRow};
 use crate::pages::scrolling::{
@@ -1804,6 +1806,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::ScreenText => "\u{E8C8}",
         PageId::Screenshot => "\u{E722}",
         PageId::Recorder => "\u{E714}",
+        PageId::AppUpdates => "\u{E895}",
         PageId::Snippets => "\u{E8C8}",
     }
 }

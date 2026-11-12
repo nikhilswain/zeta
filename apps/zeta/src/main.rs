@@ -28,6 +28,7 @@ macro_rules! elog {
     }};
 }
 mod agents;
+mod app_updates;
 mod calendar;
 mod capture;
 mod cleaner;
@@ -128,6 +129,7 @@ fn run() -> i32 {
         Some("--ui-smoke") => ui_smoke(),
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
         Some("--picker-smoke") => picker::smoke(Store::resolve().root()),
+        Some("--app-updates") => app_updates::print(),
         Some("--command-bar-smoke") => command_bar::smoke(Store::resolve().root()),
         Some("--text-grab-smoke") => text_grab::smoke(Store::resolve().root()),
         Some("--snap-smoke") => snap::smoke(Store::resolve().root()),
@@ -1554,7 +1556,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 30] = [
+const SMOKE_PAGES: [&str; 31] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1581,6 +1583,7 @@ const SMOKE_PAGES: [&str; 30] = [
     "screen-text",
     "screenshot",
     "recorder",
+    "app-updates",
     "scratchpad",
     "scratchpad-calendars",
     "color-picker",
@@ -1626,6 +1629,9 @@ fn smoke_step(
         }
         if *page == "uninstaller" {
             host.borrow().smoke_apps();
+        }
+        if *page == "app-updates" {
+            host.borrow().smoke_updates();
         }
     }
     slint::Timer::single_shot(Duration::from_millis(400), move || {
