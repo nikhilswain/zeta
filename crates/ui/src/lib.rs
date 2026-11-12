@@ -6,6 +6,8 @@ slint::include_modules!();
 pub use slint;
 
 pub mod color;
+#[cfg(test)]
+mod esc_tests;
 pub mod features;
 pub mod flyout;
 pub mod home;
