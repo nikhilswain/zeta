@@ -11,4 +11,6 @@ pub struct MonitorView {
     pub cards: Vec<CardView>,
     pub drives: Vec<RowView>,
     pub chips: Vec<RowView>,
+    /// USB and Bluetooth devices; empty when Connected devices is off.
+    pub devices: Vec<RowView>,
 }

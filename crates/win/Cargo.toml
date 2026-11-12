@@ -27,6 +27,8 @@ windows = { workspace = true, features = [
     "Web_Http_Headers",
     "Wdk_System_SystemServices",
     "Win32_Foundation",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",

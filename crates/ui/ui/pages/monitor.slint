@@ -20,6 +20,7 @@ export global Gauges {
     in property <[CardData]> cards;
     in property <[RowData]> drives;
     in property <[RowData]> chips;
+    in property <[RowData]> devices;
 }
 
 component SectionTitle inherits Text {
@@ -192,6 +193,16 @@ export component MonitorPage inherits VerticalLayout {
         Rectangle { height: 2px; }
         CardGroup {
             for chip in Gauges.chips: ListCard { item: chip; }
+        }
+    }
+
+    if Gauges.devices.length > 0: VerticalLayout {
+        spacing: 4px;
+        Rectangle { height: 16px; }
+        SectionTitle { text: "USB and Bluetooth"; }
+        Rectangle { height: 2px; }
+        CardGroup {
+            for device in Gauges.devices: ListCard { item: device; }
         }
     }
 

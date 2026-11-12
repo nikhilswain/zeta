@@ -130,6 +130,22 @@ fn run() -> i32 {
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
         Some("--picker-smoke") => picker::smoke(Store::resolve().root()),
         Some("--app-updates") => app_updates::print(),
+        Some("--devices") => {
+            for d in zeta_win::devices::present() {
+                out!(
+                    "{:?}  {}  ({}{})",
+                    d.bus,
+                    d.name,
+                    d.kind,
+                    if d.maker.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", {}", d.maker)
+                    }
+                );
+            }
+            0
+        }
         Some("--command-bar-smoke") => command_bar::smoke(Store::resolve().root()),
         Some("--text-grab-smoke") => text_grab::smoke(Store::resolve().root()),
         Some("--snap-smoke") => snap::smoke(Store::resolve().root()),

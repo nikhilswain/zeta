@@ -9,6 +9,7 @@
 
 pub mod apps;
 pub mod clipboard;
+pub mod devices;
 pub mod drop;
 mod execution_state;
 pub mod fluent;

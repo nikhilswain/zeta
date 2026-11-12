@@ -199,7 +199,8 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         | Feature::MonitorMemory
         | Feature::MonitorNetwork
         | Feature::MonitorDisk
-        | Feature::MonitorPower => Some(PageId::Island),
+        | Feature::MonitorPower
+        | Feature::ConnectedDevices => Some(PageId::Island),
         _ => None,
     }
 }

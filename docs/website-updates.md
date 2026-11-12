@@ -10,10 +10,24 @@ features, product claims only from `src/content/features/*.md`, name only in
 
 The site's feature count and the demo's `IMPLEMENTED` list should match the
 app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
-**37**: the site's list minus `quickLauncher`, plus `screenRecorder` and
-`appUpdates`.
+**38**: the site's list minus `quickLauncher`, plus `screenRecorder`,
+`appUpdates` and `connectedDevices`.
 
 ## To do
+
+### 2026-11-12 · Connected devices (new feature, `connectedDevices`)
+- A "USB and Bluetooth" section on the Monitor page: each device plugged in
+  over USB and each paired Bluetooth device, with a plain kind (Input,
+  Camera, Audio, Storage, Wireless adapter...) and maker when Windows knows
+  it. Hubs and a device's internal parts are left out.
+- Turned on with its own switch in the Monitor page's Readings list (or in
+  Features). Refreshes every few seconds while the page is open.
+- Read only, from Windows' device list; nothing changes and nothing is sent.
+- Bluetooth devices show as "Paired": Windows lists paired devices, not
+  whether each is connected this second.
+- Site work: `src/content/features/connected-devices.md`
+  (`appIds: ["connectedDevices"]`), and the demo's `IMPLEMENTED`/`PAGES`
+  (it lives on the Monitor page, like the readings).
 
 ### 2026-11-12 · App updates (new feature, `appUpdates`)
 - A settings page (Everyday tools) listing every app winget can update:

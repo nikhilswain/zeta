@@ -1200,6 +1200,10 @@ impl SettingsUi {
         let cards = view.cards.iter().map(crate::island::card_data).collect();
         let drives = view.drives.iter().map(crate::island::row_data).collect();
         let chips = view.chips.iter().map(crate::island::row_data).collect();
+        let devices = view.devices.iter().map(crate::island::row_data).collect();
+        if let Some(fresh) = in_place(gauges.get_devices(), devices) {
+            gauges.set_devices(fresh);
+        }
         if let Some(fresh) = in_place(gauges.get_cards(), cards) {
             gauges.set_cards(fresh);
         }
@@ -1726,6 +1730,12 @@ fn measures(installed: &[Feature]) -> Vec<MeasureData> {
             "Battery",
             "Charge, charging, and time left on battery",
         ),
+        (
+            Feature::ConnectedDevices,
+            "\u{E88E}",
+            "USB and Bluetooth",
+            "Devices plugged in over USB and paired over Bluetooth, on this page",
+        ),
     ]
     .into_iter()
     .map(|(feature, icon, title, blurb)| MeasureData {
@@ -1961,8 +1971,9 @@ mod tests {
             .iter()
             .map(|m| (m.title.to_string(), m.on))
             .collect();
-        assert_eq!(measures.len(), 6);
+        assert_eq!(measures.len(), 7);
         assert_eq!(measures[0], ("Processor".into(), true));
+        assert_eq!(measures[6], ("USB and Bluetooth".into(), false));
         assert_eq!(measures[1], ("Graphics".into(), false));
         assert_eq!(measures[4], ("Disk".into(), true));
         assert!(ui.sidebar_labels().contains(&"Monitor".to_string()));

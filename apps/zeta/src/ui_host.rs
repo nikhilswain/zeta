@@ -1567,14 +1567,23 @@ fn read_ports() -> Option<Vec<PortInput>> {
 }
 
 fn monitor_view(runtime: &Runtime) -> MonitorView {
+    let devices = if runtime.settings().is_installed(Feature::ConnectedDevices) {
+        device_rows()
+    } else {
+        Vec::new()
+    };
     let wanted = runtime.measures();
     let Some(monitor) = runtime.monitor() else {
-        return MonitorView::default();
+        return MonitorView {
+            devices,
+            ..MonitorView::default()
+        };
     };
     let (reading, snapshot) = monitor.now();
     if reading == 0 {
         return MonitorView {
             reading: true,
+            devices,
             ..MonitorView::default()
         };
     }
@@ -1584,7 +1593,44 @@ fn monitor_view(runtime: &Runtime) -> MonitorView {
         cards: system::cards(&input),
         drives: system::rows(system::Detail::Drives, &input).1,
         chips: system::rows(system::Detail::Graphics, &input).1,
+        devices,
     }
+}
+
+/// The Monitor page's USB and Bluetooth rows, read again at most every few
+/// seconds (the page refreshes every second).
+fn device_rows() -> Vec<zeta_ui::island::system::RowView> {
+    thread_local! {
+        static SEEN: RefCell<Option<(Instant, Vec<zeta_ui::island::system::RowView>)>> =
+            const { RefCell::new(None) };
+    }
+    SEEN.with(|seen| {
+        let mut seen = seen.borrow_mut();
+        if let Some((at, rows)) = seen.as_ref()
+            && at.elapsed() < Duration::from_secs(3)
+        {
+            return rows.clone();
+        }
+        let rows: Vec<_> = zeta_win::devices::present()
+            .into_iter()
+            .map(|d| zeta_ui::island::system::RowView {
+                value: match d.bus {
+                    zeta_win::devices::Bus::Usb => "USB".into(),
+                    zeta_win::devices::Bus::Bluetooth => "Bluetooth".into(),
+                },
+                detail: if d.maker.is_empty() {
+                    d.kind.to_string()
+                } else {
+                    format!("{}  \u{b7}  {}", d.kind, d.maker)
+                },
+                name: d.name,
+                level: None,
+                alert: false,
+            })
+            .collect();
+        *seen = Some((Instant::now(), rows.clone()));
+        rows
+    })
 }
 
 fn island_view(runtime: &Runtime) -> IslandView {
