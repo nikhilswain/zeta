@@ -426,7 +426,11 @@ mod tests {
 
         assert_eq!(history.matching("apple"), vec![0, 2]);
         assert_eq!(history.matching("BAN"), vec![1]);
-        assert_eq!(history.matching("  "), vec![1, 0, 2], "pinned first, then newest first");
+        assert_eq!(
+            history.matching("  "),
+            vec![1, 0, 2],
+            "pinned first, then newest first"
+        );
 
         assert!(history.remove(2));
         assert!(!history.remove(9));
