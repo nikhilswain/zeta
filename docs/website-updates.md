@@ -1,0 +1,89 @@
+# Website updates
+
+Changes in the app that the website (`E:\Projects\zeta-hq\site`) does not show
+yet. The website session reads this file, updates the site, then moves the
+entries it handled to **Done** with the site commit.
+
+Facts here come from the app as built. Keep the site's rules: no invented
+features, product claims only from `src/content/features/*.md`, name only in
+`site.config.ts`, and run `npm run build` (the SEO check) before pushing.
+
+The site's feature count and the demo's `IMPLEMENTED` list should match the
+app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
+**36**: the site's list minus `quickLauncher`, plus `screenRecorder`.
+
+## To do
+
+### 2026-11-12 · Quick launcher folded into the Command bar
+- The Quick launcher is no longer a feature of its own. It is gone from the
+  Features page, and an old install of it becomes an install of the Command bar.
+- **Ctrl+Alt+O** now opens the Command bar, as a second shortcut next to the
+  settable one (Alt+Space by default). It is skipped when the settable
+  shortcut is already Ctrl+Alt+O.
+- Pins live on the Command bar's settings page: **App or file…** and
+  **Folder…** use the Windows pickers, and **Website** opens a small form
+  (address and an optional name; Enter adds it, Esc cancels). Pins can be
+  moved up or removed, and a pin whose file is gone shows "Not found".
+- Before anything is typed, the bar shows pins first, then open windows and
+  Zeta's tools (unchanged).
+- The bar is shorter: six rows show at once instead of seven or eight.
+- Site work: remove or redirect `src/content/features/quick-launcher.md`
+  (`/features/quick-launcher` → `/features/command-bar`), move its pin facts
+  and Ctrl+Alt+O into `command-bar.md`, drop `quickLauncher` from the
+  demo's `IMPLEMENTED` and `PAGES` in `src/demos/settings/pages.ts`, and fix
+  the mentions in `color-picker.md` ("Quick launcher" in `where` and the
+  body), `topics/mac-apps-for-windows.md` and the 0.1.0 release note (leave
+  the release note as history, or add a line).
+
+### 2026-11-12 · Screen recorder (new feature, `screenRecorder`)
+- **Ctrl+Alt+Shift+R** (settable) starts it: drag an area, or click for the
+  whole screen; Esc cancels the pick. Press the shortcut again, or click the
+  pill, to stop.
+- Records an MP4 (H.264) to `Videos\Captures`, with the pointer drawn in
+  (a switch turns that off).
+- A small pill shows the time and stops the recording; it stays out of the
+  video.
+- When it stops, the video file is put on the clipboard so it can be pasted
+  into a chat or a folder (a switch, on by default).
+- Local only: nothing is sent anywhere. The settings page has the shortcut,
+  the two switches and Open folder.
+- Default Ctrl+Alt+Shift+R because Ctrl+Alt+R belongs to Window layout's
+  Restore.
+- Site work: a new `src/content/features/screen-recorder.md` (seoTitle ≤60,
+  seoDescription ≤160, `appIds: ["screenRecorder"]`), add it to the demo's
+  `IMPLEMENTED`/`PAGES`, and a line in `about.astro` if it lists what the app
+  writes (it writes video files to Videos\Captures).
+
+### 2026-11-12 · Screenshots
+- The picked area is copied to the clipboard as soon as it is picked
+  ("Copy each screenshot right away", on by default); Enter in the editor
+  copies the marked-up version over it.
+- Pen and marker draw smooth curves.
+- The shortcut is set by pressing it (see Shortcut boxes).
+
+### 2026-11-12 · Shortcut boxes
+- Settable shortcuts (Command bar, Screenshots, Screen recorder, Workspace
+  capture) are set by clicking the box and pressing the keys, not by typing.
+  It shows what is held, needs Ctrl, Alt or Win (Shift alone is refused),
+  and Esc cancels. Zeta's own shortcuts pause while a box listens.
+- A shortcut another app already holds never reaches Zeta; after two seconds
+  the box says another app may own it.
+
+### 2026-11-12 · Workspace capture
+- In the capture box (Ctrl+Alt+Space), **Shift+Enter** starts a new line and
+  each line becomes its own task. Starting with `n ` sends everything to the
+  note instead.
+- Esc over an open Workspace goes back to it instead of closing the island.
+
+### 2026-11-12 · Clipboard history
+- Pinned items come first, in the island's Clipboard tab and in Settings, as
+  they already did in the tray.
+
+### 2026-11-12 · Esc closes things
+- Confirm questions (clear clipboard, Cleaner delete, Kill process, Uninstall)
+  answer Cancel on Esc; the calendar, snippet and pin website forms cancel on
+  Esc. Probably not worth a site line on its own; fold into pages if useful.
+
+## Done
+
+(Nothing yet.)
