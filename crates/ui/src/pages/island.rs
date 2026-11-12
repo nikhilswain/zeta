@@ -10,6 +10,25 @@ pub struct IslandView {
     pub shelf_count: usize,
     pub shake: bool,
     pub lyrics_online: bool,
+    /// Index into [`POSITIONS`] and [`LOOKS`].
+    pub position: usize,
+    pub look: usize,
+}
+
+/// The Island page's choices, in the order its lists show them.
+pub const POSITIONS: [&str; 7] = [
+    "top",
+    "top-left",
+    "top-right",
+    "left",
+    "right",
+    "bottom-left",
+    "bottom-right",
+];
+pub const LOOKS: [&str; 3] = ["auto", "pill", "drop"];
+
+pub fn index_of(list: &[&str], key: &str) -> usize {
+    list.iter().position(|k| *k == key).unwrap_or(0)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +37,8 @@ pub enum IslandChange {
     HideFullscreen(bool),
     Shake(bool),
     LyricsOnline(bool),
+    Position(usize),
+    Look(usize),
     ClearShelf,
 }
 

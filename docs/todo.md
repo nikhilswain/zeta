@@ -17,12 +17,13 @@ they land.
 
 ## Island redesign (in progress)
 
-- [ ] Position: top centre, corners, sides.
-- [ ] Look: the pill, or a small round drop that opens from where it sits.
-- [ ] Open and close animation fitted to each position.
-- Island extras to fold in where they fit: calendar, notifications,
-  gestures, accessories (headphone battery), media queue, live equalizer,
-  watch faces.
+- [x] Position: top centre, corners, sides.
+- [x] Look: the pill, or a small round drop that opens from where it sits.
+- [x] Open and close animation fitted to each position.
+- [ ] Gestures on the closed island: scroll for volume, swipe to skip.
+- [ ] Live equalizer bars on the closed pill or drop.
+- [ ] Accessories: a Bluetooth headset's battery when it connects.
+- Later island extras: calendar, notifications, media queue, watch faces.
 
 ## Later (add-ons after release)
 

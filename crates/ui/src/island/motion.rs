@@ -72,6 +72,29 @@ pub fn island_origin(monitor: Rect, width: i32) -> (i32, i32) {
     (monitor.left + (span - width) / 2, monitor.top)
 }
 
+/// Top-left of the island window for `anchor`: the top centre hugs the
+/// monitor's top like a notch; the other spots keep clear of the taskbar.
+pub fn anchored_origin(
+    monitor: Rect,
+    work: Rect,
+    size: (i32, i32),
+    anchor: super::goo::Anchor,
+) -> (i32, i32) {
+    let (ax, ay) = anchor.align();
+    if (ax, ay) == (0, -1) {
+        return island_origin(monitor, size.0);
+    }
+    let place = |a: i8, lo: i32, hi: i32, size: i32| match a {
+        -1 => lo,
+        0 => lo + (hi - lo - size) / 2,
+        _ => hi - size,
+    };
+    (
+        place(ax, work.left, work.right, size.0),
+        place(ay, work.top, work.bottom, size.1),
+    )
+}
+
 /// Top-left for the shelf popped up at the cursor: the window's horizontal
 /// centre on the cursor, its top `lift` above it, kept inside the work area.
 pub fn popup_origin(cursor: (i32, i32), work: Rect, size: (i32, i32), lift: i32) -> (i32, i32) {

@@ -18,7 +18,7 @@ use zeta_ui::island::calendar as cal;
 use zeta_ui::island::editor::{self, EditorView};
 use zeta_ui::island::glance;
 use zeta_ui::island::goo::{self, Goo, Pose};
-use zeta_ui::island::motion::{Shake, is_fullscreen, island_origin, popup_origin};
+use zeta_ui::island::motion::{Shake, anchored_origin, is_fullscreen, popup_origin};
 use zeta_ui::island::music::{self, Tab, panel_height};
 use zeta_ui::island::presence::{PopupLife, Presence};
 use zeta_ui::island::workspace::{self as workspace_grid, Item as Tile, NoteTileView};
@@ -245,7 +245,7 @@ struct Surface {
     guarded: Instant,
     hidden: bool,
     /// The monitor and window width it was centred for.
-    placed: Option<(RECT, i32)>,
+    placed: Option<(RECT, i32, goo::Anchor)>,
     created: bool,
     /// Popup only: when it goes away.
     life: PopupLife,
@@ -1030,14 +1030,19 @@ impl Inner {
                 }
             }
         }
-        let (items, hide_fullscreen, shake_on, clips_ready) = {
+        let (items, hide_fullscreen, shake_on, clips_ready, place) = {
             let runtime = self.runtime.borrow();
             let settings = runtime.settings();
+            let anchor = goo::Anchor::from_key(&settings.island.position);
             (
                 runtime.shelf().map(|s| s.items.clone()).unwrap_or_default(),
                 settings.island.hide_fullscreen,
                 settings.is_installed(Feature::Shelf) && settings.island.shake,
                 settings.is_installed(Feature::ClipboardHistory),
+                (
+                    anchor,
+                    goo::Look::for_setting(&settings.island.look, anchor),
+                ),
             )
         };
         self.watch_music();
@@ -1120,11 +1125,18 @@ impl Inner {
                 if covered && !top.file_over.get() {
                     top.hide();
                 } else {
-                    let width = top.size_px().0;
-                    let moved = top.placed != Some((full, width));
+                    let size = top.size_px();
+                    let key = (full, size.0, place.0);
+                    let moved = top.placed != Some(key);
                     if top.hidden || (moved && !top.presence.is_open()) {
-                        top.placed = Some((full, width));
-                        top.show_at(island_origin(rect(full), width));
+                        top.placed = Some(key);
+                        top.goo.set_place(place.0, place.1);
+                        top.ui.set_frame(&top.goo);
+                        let work = rect(foreground.monitor.work);
+                        top.show_at(anchored_origin(rect(full), work, size, place.0));
+                    } else if top.goo.look() != place.1 && !top.presence.is_open() {
+                        top.goo.set_place(place.0, place.1);
+                        top.ui.set_frame(&top.goo);
                     }
                 }
             }
@@ -3233,6 +3245,26 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ("hover", Pose::Hover, true),
         ("drop", Pose::Drop, true),
         ("open", Pose::open(zeta_ui::island::open_height(3)), true),
+        ("at-top-round-rest", Pose::Rest { wide: true }, true),
+        ("at-top-left-rest", Pose::Rest { wide: true }, true),
+        ("at-top-left-hover", Pose::Hover, true),
+        (
+            "at-top-left-open",
+            Pose::open(zeta_ui::island::open_height(3)),
+            true,
+        ),
+        ("at-right-drop", Pose::Drop, true),
+        (
+            "at-left-open",
+            Pose::open(zeta_ui::island::open_height(3)),
+            true,
+        ),
+        ("at-bottom-left-drop", Pose::Drop, true),
+        (
+            "at-bottom-right-open",
+            Pose::open(zeta_ui::island::open_height(3)),
+            true,
+        ),
         (
             "open-empty",
             Pose::open(zeta_ui::island::open_height(0)),
@@ -3329,6 +3361,12 @@ fn smoke_step(
     smoke_tab(&ui, name, &items);
     let mut shape = Goo::new(pose);
     shape.snap();
+    if let Some(spot) = name.strip_prefix("at-").and_then(|n| n.rsplit_once('-')) {
+        let round = spot.0.ends_with("-round");
+        let anchor = goo::Anchor::from_key(spot.0.trim_end_matches("-round"));
+        let look = goo::Look::for_setting(if round { "drop" } else { "auto" }, anchor);
+        shape.set_place(anchor, look);
+    }
     ui.set_frame(&shape);
     slint::Timer::single_shot(Duration::from_millis(300), move || {
         let path = dir.join(format!("island-{name}.png"));

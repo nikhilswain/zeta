@@ -7,6 +7,7 @@
 - 02:33 — Screen recorder, in Everyday tools: Ctrl+Alt+Shift+R (settable) records the area you drag, or the whole screen, to an MP4 in Videos\Captures at 30 frames a second with the pointer drawn in; a small pill shows the time and Stop and stays out of the video, and the finished file is copied so it can be pasted into a chat or a folder
 - 17:55 — App updates: a page listing every app winget can update (read when the page opens or on Refresh), with an Update button per app that asks first and runs winget for that one app; zeta --app-updates prints the list
 - 18:12 — Connected devices: a USB and Bluetooth section on the Monitor page (with its own switch there) listing what is plugged in or paired, in plain words, read only; zeta --devices prints it
+- 21:14 — Island position and look: seven spots (top centre, top corners, sides, bottom corners) and a pill or small round drop look, Automatic by default; it opens from its own corner and drops hang inward
 
 ## Changed
 

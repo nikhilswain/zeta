@@ -1303,7 +1303,10 @@ export component Island inherits Window {
     in property <length> pill-y;
     in property <length> pill-w;
     in property <length> pill-h;
+    in property <length> drop-x;
     in property <length> drop-y;
+    /// Closed as a small drop: the resting pill's text and art stay hidden.
+    in property <bool> round;
     in property <length> drop-r;
     /// 0 when closed, 1 when the panel is open.
     in property <float> content;
@@ -1554,7 +1557,7 @@ export component Island inherits Window {
     }
 
     // Resting pill: what is playing, or how many items wait on the shelf.
-    property <float> rest-opacity: max(0, 1 - root.content * 3 - root.drop-r / 10px);
+    property <float> rest-opacity: root.round && root.content < 0.01 && root.pill-w < 60px ? 0 : max(0, 1 - root.content * 3 - root.drop-r / 10px);
     if root.timing: HorizontalLayout {
         x: root.pill-x;
         y: root.pill-y;
@@ -1687,7 +1690,7 @@ export component Island inherits Window {
 
     // The drop target that pinches off below the pill while dragging.
     Icon {
-        x: root.width / 2 - 12px;
+        x: root.drop-x - 12px;
         y: root.drop-y - 12px;
         width: 24px;
         height: 24px;

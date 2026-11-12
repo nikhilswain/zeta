@@ -1,6 +1,6 @@
 // Island: the liquid shelf at the top of the screen.
 
-import { Button, Palette } from "std-widgets.slint";
+import { Button, ComboBox, Palette } from "std-widgets.slint";
 import { SettingCard, CardGroup, OnOffSwitch } from "../controls.slint";
 
 export global Notch {
@@ -12,6 +12,10 @@ export global Notch {
     in property <bool> shelf-empty;
     in-out property <bool> shake;
     in-out property <bool> lyrics-online;
+    in-out property <int> position;
+    in-out property <int> look;
+    callback position-picked(int);
+    callback look-picked(int);
     callback on-toggled(bool);
     callback lyrics-online-toggled(bool);
     callback hide-fullscreen-toggled(bool);
@@ -37,6 +41,28 @@ export component IslandPage inherits VerticalLayout {
                 checked <=> Notch.on;
                 label: "Island";
                 toggled(on) => { Notch.on-toggled(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Position";
+            description: "Where on the screen it sits";
+            ComboBox {
+                width: 160px;
+                model: ["Top centre", "Top left", "Top right", "Left side", "Right side", "Bottom left", "Bottom right"];
+                current-index <=> Notch.position;
+                selected => { Notch.position-picked(self.current-index); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Look";
+            description: "Automatic shows the pill at the top centre and a small drop anywhere else";
+            ComboBox {
+                width: 160px;
+                model: ["Automatic", "Pill", "Drop"];
+                current-index <=> Notch.look;
+                selected => { Notch.look-picked(self.current-index); }
             }
         }
         SettingCard {

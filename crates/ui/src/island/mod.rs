@@ -523,7 +523,10 @@ impl IslandUi {
         w.set_pill_y(y);
         w.set_pill_w(pill_w);
         w.set_pill_h(pill_h);
-        w.set_drop_y(shape.drop_y);
+        let (drop_x, drop_y) = goo.drop_center();
+        w.set_drop_x(drop_x);
+        w.set_drop_y(drop_y);
+        w.set_round(goo.look() == goo::Look::Drop);
         w.set_drop_r(shape.drop_r.max(0.0));
         w.set_content(shape.content.clamp(0.0, 1.0));
     }

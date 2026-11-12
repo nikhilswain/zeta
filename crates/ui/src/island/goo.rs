@@ -11,6 +11,104 @@ pub const HEIGHT: f32 = 380.0;
 pub const OPEN_WIDTH: f32 = 520.0;
 pub const TOP: f32 = 6.0;
 
+/// Where on the monitor the island sits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Anchor {
+    #[default]
+    Top,
+    TopLeft,
+    TopRight,
+    Left,
+    Right,
+    BottomLeft,
+    BottomRight,
+}
+
+impl Anchor {
+    pub const ALL: [Anchor; 7] = [
+        Anchor::Top,
+        Anchor::TopLeft,
+        Anchor::TopRight,
+        Anchor::Left,
+        Anchor::Right,
+        Anchor::BottomLeft,
+        Anchor::BottomRight,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Anchor::Top => "top",
+            Anchor::TopLeft => "top-left",
+            Anchor::TopRight => "top-right",
+            Anchor::Left => "left",
+            Anchor::Right => "right",
+            Anchor::BottomLeft => "bottom-left",
+            Anchor::BottomRight => "bottom-right",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|a| a.key() == key)
+            .unwrap_or_default()
+    }
+
+    /// Gap between the shape and the screen edges it sits against.
+    pub fn edge(self) -> f32 {
+        if self == Anchor::Top { TOP } else { 12.0 }
+    }
+
+    /// (horizontal, vertical): -1 start, 0 centre, 1 end.
+    pub fn align(self) -> (i8, i8) {
+        match self {
+            Anchor::Top => (0, -1),
+            Anchor::TopLeft => (-1, -1),
+            Anchor::TopRight => (1, -1),
+            Anchor::Left => (-1, 0),
+            Anchor::Right => (1, 0),
+            Anchor::BottomLeft => (-1, 1),
+            Anchor::BottomRight => (1, 1),
+        }
+    }
+
+    /// Which way the drop hangs: into the screen.
+    fn inward(self) -> (f32, f32) {
+        match self {
+            Anchor::Left => (1.0, 0.0),
+            Anchor::Right => (-1.0, 0.0),
+            Anchor::BottomLeft | Anchor::BottomRight => (0.0, -1.0),
+            _ => (0.0, 1.0),
+        }
+    }
+
+    fn sideways(self) -> bool {
+        self.inward().0 != 0.0
+    }
+}
+
+/// The island's closed look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Look {
+    #[default]
+    Pill,
+    /// A small round drop.
+    Drop,
+}
+
+impl Look {
+    /// `setting` is "pill", "drop" or "auto": the pill at the top centre,
+    /// the drop anywhere else.
+    pub fn for_setting(setting: &str, anchor: Anchor) -> Self {
+        match setting {
+            "pill" => Look::Pill,
+            "drop" => Look::Drop,
+            _ if anchor == Anchor::Top => Look::Pill,
+            _ => Look::Drop,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pose {
     /// Wider when it shows a count.
@@ -42,34 +140,43 @@ pub struct Shape {
     pub h: f32,
     pub r: f32,
     pub drop_r: f32,
+    /// The drop's centre, measured from the screen edge it hangs from.
     pub drop_y: f32,
     pub content: f32,
 }
 
-pub fn shape_for(pose: Pose) -> Shape {
+pub fn shape_for(pose: Pose, look: Look, anchor: Anchor) -> Shape {
+    let edge = anchor.edge();
+    let across = |w: f32, h: f32| if anchor.sideways() { w } else { h };
     let pill = |w: f32, h: f32| Shape {
         w,
         h,
-        r: h / 2.0,
+        r: w.min(h) / 2.0,
         drop_r: 0.0,
-        drop_y: TOP + h / 2.0,
+        drop_y: edge + across(w, h) / 2.0,
         content: 0.0,
     };
+    let round = look == Look::Drop;
     match pose {
+        Pose::Rest { .. } if round => pill(28.0, 28.0),
         Pose::Rest { wide: false } => pill(150.0, 30.0),
         Pose::Rest { wide: true } => pill(180.0, 30.0),
+        Pose::Hover if round => pill(40.0, 40.0),
         Pose::Hover => pill(200.0, 36.0),
-        Pose::Drop => Shape {
-            drop_r: DROP_R,
-            drop_y: TOP + 40.0 + DROP_GAP + DROP_R,
-            ..pill(240.0, 40.0)
-        },
+        Pose::Drop => {
+            let (w, h) = if round { (48.0, 48.0) } else { (240.0, 40.0) };
+            Shape {
+                drop_r: DROP_R,
+                drop_y: edge + across(w, h) + DROP_GAP + DROP_R,
+                ..pill(w, h)
+            }
+        }
         Pose::Open { width, height } => Shape {
             r: 28.0,
             content: 1.0,
             ..pill(
                 width.clamp(200.0, WIDTH - 2.0 * (MELT + 2.0)),
-                height.clamp(60.0, HEIGHT - TOP - 4.0),
+                height.clamp(60.0, HEIGHT - edge - 4.0),
             )
         },
     }
@@ -108,15 +215,19 @@ impl Spring {
 
 pub struct Goo {
     pose: Pose,
+    anchor: Anchor,
+    look: Look,
     // w, h, r, drop_r, drop_y, content
     springs: [Spring; 6],
 }
 
 impl Goo {
     pub fn new(pose: Pose) -> Self {
-        let t = shape_for(pose);
+        let t = shape_for(pose, Look::Pill, Anchor::Top);
         Goo {
             pose,
+            anchor: Anchor::Top,
+            look: Look::Pill,
             springs: [
                 Spring::new(t.w, 380.0, 25.0),
                 Spring::new(t.h, 360.0, 24.0),
@@ -133,12 +244,29 @@ impl Goo {
         self.pose
     }
 
+    pub fn anchor(&self) -> Anchor {
+        self.anchor
+    }
+
+    pub fn look(&self) -> Look {
+        self.look
+    }
+
+    /// Move it or change its look; jumps there with no animation.
+    pub fn set_place(&mut self, anchor: Anchor, look: Look) {
+        if (anchor, look) != (self.anchor, self.look) {
+            self.anchor = anchor;
+            self.look = look;
+            self.snap();
+        }
+    }
+
     pub fn set_pose(&mut self, pose: Pose) {
         self.pose = pose;
     }
 
     fn targets(&self) -> [f32; 6] {
-        let t = shape_for(self.pose);
+        let t = shape_for(self.pose, self.look, self.anchor);
         // Content fades in only once the panel is mostly open.
         let content = if t.content > 0.0 && self.springs[0].x > t.w * 0.8 {
             t.content
@@ -168,7 +296,7 @@ impl Goo {
 
     /// Jump to the pose with no animation.
     pub fn snap(&mut self) {
-        let t = shape_for(self.pose);
+        let t = shape_for(self.pose, self.look, self.anchor);
         let targets = [t.w, t.h, t.r, t.drop_r, t.drop_y, t.content];
         for (spring, target) in self.springs.iter_mut().zip(targets) {
             spring.snap(target);
@@ -190,23 +318,35 @@ impl Goo {
     /// Signed distance to the outline; negative inside.
     pub fn field(&self, x: f32, y: f32) -> f32 {
         let s = self.shape();
-        let cx = WIDTH / 2.0;
-        let pill = round_box(x - cx, y - (TOP + s.h / 2.0), s.w / 2.0, s.h / 2.0, s.r);
+        let (px, py, w, h) = self.pill();
+        let pill = round_box(
+            x - (px + w / 2.0),
+            y - (py + h / 2.0),
+            w / 2.0,
+            h / 2.0,
+            s.r,
+        );
         let drop_r = s.drop_r.max(0.0);
         if drop_r < 0.5 {
             return pill;
         }
-        let drop = ((x - cx).powi(2) + (y - s.drop_y).powi(2)).sqrt() - drop_r;
+        let (dx, dy) = self.drop_center();
+        let drop = ((x - dx).powi(2) + (y - dy).powi(2)).sqrt() - drop_r;
         let k = MELT * (drop_r / 12.0).clamp(0.0, 1.0);
         smooth_min(pill, drop, k)
     }
 
     /// Is the pointer over the island: inside the shape (with a little slack),
-    /// or in the strip between the pill and the top of the screen.
+    /// or in the strip between it and the screen edges it sits against.
     pub fn hit(&self, x: f32, y: f32) -> bool {
-        let half = self.shape().w / 2.0;
-        let above = y < TOP + 2.0 && (x - WIDTH / 2.0).abs() <= half;
-        above || self.field(x, y) < 2.0
+        let (px, py, w, h) = self.pill();
+        let (ax, ay) = self.anchor.align();
+        let left = if ax < 0 { 0.0 } else { px };
+        let right = if ax > 0 { WIDTH } else { px + w };
+        let top = if ay < 0 { 0.0 } else { py };
+        let bottom = if ay > 0 { HEIGHT } else { py + h };
+        let strip = (left..=right).contains(&x) && (top..=bottom).contains(&y);
+        strip || self.field(x, y) < 2.0
     }
 
     pub fn contains(&self, x: f32, y: f32) -> bool {
@@ -216,7 +356,26 @@ impl Goo {
     /// The pill's rectangle (x, y, w, h), where content is laid out.
     pub fn pill(&self) -> (f32, f32, f32, f32) {
         let s = self.shape();
-        (WIDTH / 2.0 - s.w / 2.0, TOP, s.w, s.h)
+        let edge = self.anchor.edge();
+        let (ax, ay) = self.anchor.align();
+        let place = |a: i8, size: f32, span: f32| match a {
+            -1 => edge,
+            0 => (span - size) / 2.0,
+            _ => span - edge - size,
+        };
+        (place(ax, s.w, WIDTH), place(ay, s.h, HEIGHT), s.w, s.h)
+    }
+
+    /// Where the drop's centre is in the window.
+    pub fn drop_center(&self) -> (f32, f32) {
+        let s = self.shape();
+        let (px, py, w, h) = self.pill();
+        match self.anchor.inward() {
+            (ix, _) if ix > 0.0 => (s.drop_y, py + h / 2.0),
+            (ix, _) if ix < 0.0 => (WIDTH - s.drop_y, py + h / 2.0),
+            (_, iy) if iy > 0.0 => (px + w / 2.0, s.drop_y),
+            _ => (px + w / 2.0, HEIGHT - s.drop_y),
+        }
     }
 
     /// Black, antialiased, premultiplied; only the shape's bounds are touched.
@@ -224,11 +383,15 @@ impl Goo {
         let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
         let s = self.shape();
         let reach = MELT + 2.0;
-        let half = s.w / 2.0 + reach;
-        let bottom = (TOP + s.h).max(s.drop_y + s.drop_r.max(0.0)) + reach;
-        let x0 = ((WIDTH / 2.0 - half) * scale).floor().max(0.0) as u32;
-        let x1 = (((WIDTH / 2.0 + half) * scale).ceil() as u32).min(width);
-        let y1 = ((bottom * scale).ceil() as u32).min(height);
+        let (px, py, w, h) = self.pill();
+        let (dx, dy) = self.drop_center();
+        let dr = s.drop_r.max(0.0);
+        let x0 = ((px.min(dx - dr) - reach) * scale).floor().max(0.0) as u32;
+        let x1 = ((((px + w).max(dx + dr) + reach) * scale).ceil() as u32).min(width);
+        let y0 = ((py.min(dy - dr) - reach) * scale).floor().max(0.0) as u32;
+        let y1 = ((((py + h).max(dy + dr) + reach) * scale).ceil() as u32).min(height);
+        // A drop beside the pill can leave a gap in a row: draw every pixel.
+        let one_span = !self.anchor.sideways() || dr < 0.5;
         let pixels = buf.make_mut_slice();
         let ink = |a: u8| Rgba8Pixel {
             r: 0,
@@ -236,11 +399,11 @@ impl Goo {
             b: 0,
             a,
         };
-        // Every part of the shape is centred, so each row's ink is one span
+        // With the drop above or below the pill each row's ink is one span
         // that only fades at its two ends: work those out, fill the middle.
-        for py in 0..y1 {
-            let y = (py as f32 + 0.5) / scale;
-            let row = &mut pixels[(py * width) as usize..][..width as usize];
+        for row_y in y0..y1 {
+            let y = (row_y as f32 + 0.5) / scale;
+            let row = &mut pixels[(row_y * width) as usize..][..width as usize];
             let mut alpha = |px: u32| {
                 let x = (px as f32 + 0.5) / scale;
                 let coverage = (0.5 - self.field(x, y) * scale).clamp(0.0, 1.0);
@@ -248,6 +411,12 @@ impl Goo {
                 row[px as usize] = ink(a);
                 a
             };
+            if !one_span {
+                (x0..x1).for_each(|px| {
+                    alpha(px);
+                });
+                continue;
+            }
             let Some(left) = (x0..x1).find(|&px| alpha(px) == 255) else {
                 continue;
             };
@@ -299,7 +468,7 @@ mod tests {
         let mut goo = Goo::new(Pose::Rest { wide: false });
         goo.set_pose(Pose::open(150.0));
         assert!(settle(&mut goo) > 10, "it should animate, not jump");
-        let want = shape_for(Pose::open(150.0));
+        let want = shape_for(Pose::open(150.0), Look::Pill, Anchor::Top);
         let got = goo.shape();
         assert!((got.w - want.w).abs() < 0.5 && (got.h - 150.0).abs() < 0.5);
         assert!((got.content - 1.0).abs() < 0.05);
@@ -311,7 +480,7 @@ mod tests {
         goo.set_pose(Pose::Hover);
         goo.snap();
         assert!(!goo.step(1.0 / 120.0));
-        assert_eq!(goo.shape(), shape_for(Pose::Hover));
+        assert_eq!(goo.shape(), shape_for(Pose::Hover, Look::Pill, Anchor::Top));
     }
 
     /// Every pixel on its own: what `render` must match.
@@ -402,7 +571,7 @@ mod tests {
         assert!(goo.contains(WIDTH / 2.0, s.drop_y));
         let neck = (pill_bottom + s.drop_y - s.drop_r) / 2.0;
         assert!(goo.contains(WIDTH / 2.0, neck), "goo joins them");
-        let rest = shape_for(Pose::Rest { wide: false });
+        let rest = shape_for(Pose::Rest { wide: false }, Look::Pill, Anchor::Top);
         assert_eq!(rest.drop_r, 0.0);
     }
 
@@ -416,5 +585,60 @@ mod tests {
         assert_eq!(at(WIDTH / 2.0, TOP + 10.0).a, 255);
         assert_eq!(at(10.0, 10.0).a, 0);
         assert_eq!(at(WIDTH / 2.0, 120.0).a, 0);
+    }
+
+    #[test]
+    fn each_spot_hugs_its_edges_and_the_drop_hangs_inward() {
+        for anchor in Anchor::ALL {
+            let mut goo = Goo::new(Pose::Drop);
+            goo.set_place(anchor, Look::Drop);
+            let (x, y, w, h) = goo.pill();
+            let e = anchor.edge();
+            let (ax, ay) = anchor.align();
+            assert!(
+                x >= 0.0 && y >= 0.0 && x + w <= WIDTH && y + h <= HEIGHT,
+                "{anchor:?}"
+            );
+            match ax {
+                -1 => assert_eq!(x, e),
+                1 => assert_eq!(x + w, WIDTH - e),
+                _ => assert_eq!(x + w / 2.0, WIDTH / 2.0),
+            }
+            match ay {
+                -1 => assert_eq!(y, e),
+                1 => assert_eq!(y + h, HEIGHT - e),
+                _ => assert_eq!(y + h / 2.0, HEIGHT / 2.0),
+            }
+            let (dx, dy) = goo.drop_center();
+            assert!(goo.contains(dx, dy), "{anchor:?} drop is part of the shape");
+            assert!(goo.hit(x + w / 2.0, y + h / 2.0));
+        }
+    }
+
+    #[test]
+    fn the_drop_look_rests_round_and_opens_wide() {
+        let s = shape_for(Pose::Rest { wide: true }, Look::Drop, Anchor::BottomRight);
+        assert_eq!((s.w, s.h, s.r), (28.0, 28.0, 14.0));
+        let open = shape_for(Pose::open(200.0), Look::Drop, Anchor::BottomRight);
+        assert_eq!((open.w, open.h), (OPEN_WIDTH, 200.0));
+        assert_eq!(Look::for_setting("auto", Anchor::Top), Look::Pill);
+        assert_eq!(Look::for_setting("auto", Anchor::Left), Look::Drop);
+        assert_eq!(Look::for_setting("drop", Anchor::Top), Look::Drop);
+        assert_eq!(Anchor::from_key("bottom-left"), Anchor::BottomLeft);
+        assert_eq!(Anchor::from_key("nonsense"), Anchor::Top);
+    }
+
+    #[test]
+    fn a_side_drop_draws_its_gap() {
+        let mut goo = Goo::new(Pose::Drop);
+        goo.set_place(Anchor::Left, Look::Pill);
+        let (x, y, w, h) = goo.pill();
+        let buf = goo.render(1.0, WIDTH as u32, HEIGHT as u32);
+        let at = |px: f32, py: f32| buf.as_slice()[py as usize * WIDTH as usize + px as usize].a;
+        let (dx, _) = goo.drop_center();
+        assert_eq!(at(x + w / 2.0, y + h / 2.0), 255);
+        assert_eq!(at(dx, y + h / 2.0), 255);
+        // Snapped, the drop sits apart from the pill above the melt line.
+        assert_eq!(at(x + w / 2.0, y - 20.0), 0);
     }
 }

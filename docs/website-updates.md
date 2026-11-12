@@ -15,6 +15,19 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
 
 ## To do
 
+### 2026-11-12 · Island position and look
+- The island can sit in seven spots: top centre (as before), top left, top
+  right, left side, right side, bottom left, bottom right. Spots other than
+  the top centre keep clear of the taskbar.
+- Two looks: the pill, or a small round drop. "Automatic" (the default)
+  shows the pill at the top centre and the drop anywhere else.
+- Hovering grows it, and it opens into the same panel from its own corner
+  or edge, with the liquid motion it already had. Files dragged onto it
+  make a drop hang toward the middle of the screen.
+- Both choices are on the Island settings page (Position, Look).
+- Site work: a line or two in `src/content/features/notch.md` (or wherever
+  the island page lives), and the demo could show a corner drop.
+
 ### 2026-11-12 · Connected devices (new feature, `connectedDevices`)
 - A "USB and Bluetooth" section on the Monitor page: each device plugged in
   over USB and each paired Bluetooth device, with a plain kind (Input,

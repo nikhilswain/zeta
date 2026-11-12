@@ -1207,6 +1207,11 @@ impl UiHost {
                 }
                 IslandChange::Shake(on) => runtime.update(|s| s.island.shake = on),
                 IslandChange::LyricsOnline(on) => runtime.update(|s| s.island.lyrics_online = on),
+                IslandChange::Position(i) => runtime.update(|s| {
+                    s.island.position = zeta_ui::pages::island::POSITIONS[i.min(6)].into()
+                }),
+                IslandChange::Look(i) => runtime
+                    .update(|s| s.island.look = zeta_ui::pages::island::LOOKS[i.min(2)].into()),
                 IslandChange::ClearShelf => {
                     runtime.shelf_edit(|shelf| {
                         let had = !shelf.items.is_empty();
@@ -1643,6 +1648,14 @@ fn island_view(runtime: &Runtime) -> IslandView {
         shelf_count: runtime.shelf().map_or(0, |shelf| shelf.items.len()),
         shake: settings.island.shake,
         lyrics_online: settings.island.lyrics_online,
+        position: zeta_ui::pages::island::index_of(
+            &zeta_ui::pages::island::POSITIONS,
+            &settings.island.position,
+        ),
+        look: zeta_ui::pages::island::index_of(
+            &zeta_ui::pages::island::LOOKS,
+            &settings.island.look,
+        ),
     }
 }
 
