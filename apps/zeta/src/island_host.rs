@@ -18,7 +18,9 @@ use zeta_ui::island::calendar as cal;
 use zeta_ui::island::editor::{self, EditorView};
 use zeta_ui::island::glance;
 use zeta_ui::island::goo::{self, Goo, Pose};
-use zeta_ui::island::motion::{Shake, anchored_origin, is_fullscreen, popup_origin};
+use zeta_ui::island::motion::{
+    DRAG_START, Shake, anchored_origin, is_fullscreen, nearest_anchor, popup_origin,
+};
 use zeta_ui::island::music::{self, Tab, panel_height};
 use zeta_ui::island::presence::{PopupLife, Presence};
 use zeta_ui::island::workspace::{self as workspace_grid, Item as Tile, NoteTileView};
@@ -197,6 +199,7 @@ struct Inner {
     popup: Option<Surface>,
     shake: Shake,
     epoch: Instant,
+    was_down: bool,
     probed: Option<Instant>,
     pruned: Option<Instant>,
     thumbs: HashMap<PathBuf, Option<Image>>,
@@ -230,8 +233,27 @@ struct Inner {
     lyrics_kept: Vec<(Song, Found)>,
 }
 
+/// Moving the closed island to another spot with the mouse.
+enum Drag {
+    /// Pressed on it; a drag once the pointer has travelled.
+    Armed((i32, i32)),
+    /// `head`: the blob's centre on screen, under the pointer.
+    Carrying { head: (f32, f32) },
+    /// Let go: gliding to its new spot.
+    Settling {
+        head: (f32, f32),
+        vel: (f32, f32),
+        target: (f32, f32),
+        origin: (i32, i32),
+        key: (RECT, i32, goo::Anchor),
+        look: goo::Look,
+        at: Instant,
+    },
+}
+
 struct Surface {
     ui: Rc<IslandUi>,
+    drag: Option<Drag>,
     goo: Goo,
     presence: Presence,
     file_over: Rc<Cell<bool>>,
@@ -353,6 +375,7 @@ impl IslandHost {
             popup: None,
             shake: Shake::default(),
             epoch: Instant::now(),
+            was_down: false,
             probed: None,
             pruned: None,
             thumbs: HashMap::new(),
@@ -469,6 +492,7 @@ impl Surface {
             guarded: now,
             hidden: true,
             placed: None,
+            drag: None,
             created: false,
             life: PopupLife::default(),
             clips_gen: 0,
@@ -495,6 +519,141 @@ impl Surface {
             (goo::WIDTH * scale).round() as i32,
             (goo::HEIGHT * scale).round() as i32,
         )
+    }
+
+    fn carrying(&self) -> bool {
+        matches!(
+            self.drag,
+            Some(Drag::Carrying { .. } | Drag::Settling { .. })
+        )
+    }
+
+    /// One beat of dragging the closed island; true while it is carried.
+    /// Let go, it glides to the nearest spot, which becomes the setting.
+    fn carry(
+        &mut self,
+        cursor: (i32, i32),
+        down: bool,
+        pressed: bool,
+        inside: bool,
+        runtime: &Rc<RefCell<Runtime>>,
+    ) -> bool {
+        let scale = self.ui.window().scale_factor();
+        let size = self.size_px();
+        let move_to = |s: &mut Self, head: (f32, f32), from: (f32, f32)| {
+            s.goo
+                .carry_move((head.0 - from.0) / scale, (head.1 - from.1) / scale);
+            s.ui.window().set_position(slint::PhysicalPosition::new(
+                head.0.round() as i32 - size.0 / 2,
+                head.1.round() as i32 - size.1 / 2,
+            ));
+        };
+        match self.drag.take() {
+            None => {
+                if pressed && !inside {
+                    self.presence.pressed_outside();
+                } else if pressed
+                    && !self.presence.is_open()
+                    && !self.file_over.get()
+                    && !os::shell_drag_active()
+                {
+                    self.drag = Some(Drag::Armed(cursor));
+                }
+                false
+            }
+            Some(Drag::Armed(start)) => {
+                let travelled = (cursor.0 - start.0).abs().max((cursor.1 - start.1).abs());
+                if !down {
+                    self.presence.clicked();
+                    false
+                } else if travelled > DRAG_START {
+                    self.goo.carry_start();
+                    let head = (cursor.0 as f32, cursor.1 as f32);
+                    move_to(self, head, head);
+                    self.drag = Some(Drag::Carrying { head });
+                    true
+                } else {
+                    self.drag = Some(Drag::Armed(start));
+                    false
+                }
+            }
+            Some(Drag::Carrying { head }) => {
+                let at = (cursor.0 as f32, cursor.1 as f32);
+                move_to(self, at, head);
+                if down {
+                    self.drag = Some(Drag::Carrying { head: at });
+                    return true;
+                }
+                let Some(monitor) = os::monitor_at(cursor.0, cursor.1) else {
+                    self.goo.land(self.goo.anchor(), self.goo.look());
+                    self.placed = None;
+                    return false;
+                };
+                let anchor = nearest_anchor(cursor, rect(monitor.work));
+                let look = {
+                    let mut runtime = runtime.borrow_mut();
+                    runtime.update(|s| s.island.position = anchor.key().into());
+                    goo::Look::for_setting(&runtime.settings().island.look, anchor)
+                };
+                let origin = anchored_origin(rect(monitor.full), rect(monitor.work), size, anchor);
+                let mut rest = Goo::new(Pose::Rest { wide: false });
+                rest.set_place(anchor, look);
+                let (x, y, w, h) = rest.pill();
+                self.drag = Some(Drag::Settling {
+                    head: at,
+                    vel: (0.0, 0.0),
+                    target: (
+                        origin.0 as f32 + (x + w / 2.0) * scale,
+                        origin.1 as f32 + (y + h / 2.0) * scale,
+                    ),
+                    origin,
+                    key: (monitor.full, size.0, anchor),
+                    look,
+                    at: Instant::now(),
+                });
+                true
+            }
+            Some(Drag::Settling {
+                mut head,
+                mut vel,
+                target,
+                origin,
+                key,
+                look,
+                at,
+            }) => {
+                let now = Instant::now();
+                let from = head;
+                let h = now.duration_since(at).as_secs_f32().min(0.05) / 2.0;
+                for _ in 0..2 {
+                    vel.0 += (-260.0 * (head.0 - target.0) - 24.0 * vel.0) * h;
+                    vel.1 += (-260.0 * (head.1 - target.1) - 24.0 * vel.1) * h;
+                    head.0 += vel.0 * h;
+                    head.1 += vel.1 * h;
+                }
+                let there = (head.0 - target.0).abs() + (head.1 - target.1).abs() < 2.0
+                    && vel.0.abs() + vel.1.abs() < 40.0;
+                if there {
+                    self.goo.land(key.2, look);
+                    self.placed = Some(key);
+                    self.show_at(origin);
+                    self.dirty = true;
+                    false
+                } else {
+                    move_to(self, head, from);
+                    self.drag = Some(Drag::Settling {
+                        head,
+                        vel,
+                        target,
+                        origin,
+                        key,
+                        look,
+                        at: now,
+                    });
+                    true
+                }
+            }
+        }
     }
 
     fn show_at(&mut self, (x, y): (i32, i32)) {
@@ -1004,6 +1163,8 @@ impl Inner {
         let t_ms = now.duration_since(self.epoch).as_millis() as u64;
         let cursor = os::cursor();
         let down = os::primary_down();
+        let pressed = down && !self.was_down;
+        self.was_down = down;
         let animate = fluent::animations_enabled();
 
         self.take_drops(t_ms);
@@ -1030,7 +1191,7 @@ impl Inner {
                 }
             }
         }
-        let (items, hide_fullscreen, shake_on, clips_ready, place) = {
+        let (items, hide_fullscreen, shake_on, clips_ready, place, open_on_click) = {
             let runtime = self.runtime.borrow();
             let settings = runtime.settings();
             let anchor = goo::Anchor::from_key(&settings.island.position);
@@ -1043,6 +1204,7 @@ impl Inner {
                     anchor,
                     goo::Look::for_setting(&settings.island.look, anchor),
                 ),
+                settings.island.open_on_click,
             )
         };
         self.watch_music();
@@ -1113,7 +1275,10 @@ impl Inner {
         let mut busy = down;
 
         if let Some(top) = self.top.as_mut() {
-            if probe && let Some(foreground) = os::foreground() {
+            if probe
+                && !top.carrying()
+                && let Some(foreground) = os::foreground()
+            {
                 let full = foreground.monitor.full;
                 let covered = hide_fullscreen
                     && is_fullscreen(
@@ -1199,10 +1364,17 @@ impl Inner {
                     top.ui.set_workspace_view(0);
                     top.presence.open_now(t_ms);
                 }
-                let pose = top
-                    .presence
-                    .update(t_ms, inside, top.file_over.get(), wide, size);
-                busy |= top.frame(&items, &mut self.thumbs, inside, pose, animate);
+                top.presence.click_mode(open_on_click);
+                if top.carry(cursor, down, pressed, inside, &self.runtime) {
+                    let rest = Pose::Rest { wide: false };
+                    top.frame(&items, &mut self.thumbs, true, rest, true);
+                    busy = true;
+                } else {
+                    let pose = top
+                        .presence
+                        .update(t_ms, inside, top.file_over.get(), wide, size);
+                    busy |= top.frame(&items, &mut self.thumbs, inside, pose, animate);
+                }
             }
         }
 
@@ -3247,6 +3419,15 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ("open", Pose::open(zeta_ui::island::open_height(3)), true),
         ("at-top-round-rest", Pose::Rest { wide: true }, true),
         ("at-top-left-rest", Pose::Rest { wide: true }, true),
+        ("at-left-pill-rest", Pose::Rest { wide: true }, true),
+        (
+            "at-right-pill-open",
+            Pose::open(zeta_ui::island::open_height(3)),
+            true,
+        ),
+        ("at-right-pill-drop", Pose::Drop, true),
+        ("at-bottom-pill-rest", Pose::Rest { wide: true }, true),
+        ("carry", Pose::Rest { wide: false }, true),
         ("at-top-left-hover", Pose::Hover, true),
         (
             "at-top-left-open",
@@ -3362,10 +3543,18 @@ fn smoke_step(
     let mut shape = Goo::new(pose);
     shape.snap();
     if let Some(spot) = name.strip_prefix("at-").and_then(|n| n.rsplit_once('-')) {
-        let round = spot.0.ends_with("-round");
-        let anchor = goo::Anchor::from_key(spot.0.trim_end_matches("-round"));
-        let look = goo::Look::for_setting(if round { "drop" } else { "auto" }, anchor);
+        let (key, setting) = match spot.0 {
+            k if k.ends_with("-round") => (k.trim_end_matches("-round"), "drop"),
+            k if k.ends_with("-pill") => (k.trim_end_matches("-pill"), "pill"),
+            k => (k, "auto"),
+        };
+        let anchor = goo::Anchor::from_key(key);
+        let look = goo::Look::for_setting(setting, anchor);
         shape.set_place(anchor, look);
+    }
+    if name == "carry" {
+        shape.carry_start();
+        shape.carry_move(64.0, 26.0);
     }
     ui.set_frame(&shape);
     slint::Timer::single_shot(Duration::from_millis(300), move || {

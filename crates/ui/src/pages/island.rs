@@ -13,15 +13,17 @@ pub struct IslandView {
     /// Index into [`POSITIONS`] and [`LOOKS`].
     pub position: usize,
     pub look: usize,
+    pub open_on_click: bool,
 }
 
 /// The Island page's choices, in the order its lists show them.
-pub const POSITIONS: [&str; 7] = [
+pub const POSITIONS: [&str; 8] = [
     "top",
     "top-left",
     "top-right",
     "left",
     "right",
+    "bottom",
     "bottom-left",
     "bottom-right",
 ];
@@ -39,6 +41,7 @@ pub enum IslandChange {
     LyricsOnline(bool),
     Position(usize),
     Look(usize),
+    OpenOnClick(bool),
     ClearShelf,
 }
 

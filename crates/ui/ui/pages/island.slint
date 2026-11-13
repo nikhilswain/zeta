@@ -16,6 +16,8 @@ export global Notch {
     in-out property <int> look;
     callback position-picked(int);
     callback look-picked(int);
+    in-out property <int> opens;
+    callback opens-picked(int);
     callback on-toggled(bool);
     callback lyrics-online-toggled(bool);
     callback hide-fullscreen-toggled(bool);
@@ -46,10 +48,10 @@ export component IslandPage inherits VerticalLayout {
         SettingCard {
             nested: true;
             title: "Position";
-            description: "Where on the screen it sits";
+            description: "Where on the screen it sits. You can also drag the island there";
             ComboBox {
                 width: 160px;
-                model: ["Top centre", "Top left", "Top right", "Left side", "Right side", "Bottom left", "Bottom right"];
+                model: ["Top centre", "Top left", "Top right", "Left side", "Right side", "Bottom centre", "Bottom left", "Bottom right"];
                 current-index <=> Notch.position;
                 selected => { Notch.position-picked(self.current-index); }
             }
@@ -63,6 +65,17 @@ export component IslandPage inherits VerticalLayout {
                 model: ["Automatic", "Pill", "Drop"];
                 current-index <=> Notch.look;
                 selected => { Notch.look-picked(self.current-index); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Opens";
+            description: "On click, it closes when you click anywhere else";
+            ComboBox {
+                width: 160px;
+                model: ["On hover", "On click"];
+                current-index <=> Notch.opens;
+                selected => { Notch.opens-picked(self.current-index); }
             }
         }
         SettingCard {

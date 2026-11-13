@@ -526,7 +526,7 @@ impl IslandUi {
         let (drop_x, drop_y) = goo.drop_center();
         w.set_drop_x(drop_x);
         w.set_drop_y(drop_y);
-        w.set_round(goo.look() == goo::Look::Drop);
+        w.set_round(goo.look() == goo::Look::Drop || goo.anchor().sideways() || goo.carried());
         w.set_drop_r(shape.drop_r.max(0.0));
         w.set_content(shape.content.clamp(0.0, 1.0));
     }

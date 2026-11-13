@@ -290,8 +290,11 @@ pub struct IslandSettings {
     /// The user allowed looking up lyrics on lrclib.net. Off until they say
     /// so, from the island or from this page.
     pub lyrics_online: bool,
-    /// top, top-left, top-right, left, right, bottom-left or bottom-right.
+    /// top, top-left, top-right, left, right, bottom, bottom-left or
+    /// bottom-right.
     pub position: String,
+    /// Open on a click (and close on a click outside) instead of on hover.
+    pub open_on_click: bool,
     /// pill, drop, or auto (the pill at the top centre, the drop elsewhere).
     pub look: String,
 }
@@ -304,6 +307,7 @@ impl Default for IslandSettings {
             shake: true,
             lyrics_online: false,
             position: "top".into(),
+            open_on_click: false,
             look: "auto".into(),
         }
     }

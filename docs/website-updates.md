@@ -15,18 +15,22 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
 
 ## To do
 
-### 2026-11-12 · Island position and look
-- The island can sit in seven spots: top centre (as before), top left, top
-  right, left side, right side, bottom left, bottom right. Spots other than
-  the top centre keep clear of the taskbar.
+### 2026-11-13 · Island position, look, drag and click
+- The island can sit in eight spots: top centre (as before), top left, top
+  right, left side, right side, bottom centre, bottom left, bottom right.
+  Spots other than the top centre keep clear of the taskbar.
+- Drag the closed island to move it: it turns into a water drop with a tail
+  that trails the pointer, and when let go it glides to the nearest spot.
 - Two looks: the pill, or a small round drop. "Automatic" (the default)
-  shows the pill at the top centre and the drop anywhere else.
-- Hovering grows it, and it opens into the same panel from its own corner
-  or edge, with the liquid motion it already had. Files dragged onto it
-  make a drop hang toward the middle of the screen.
-- Both choices are on the Island settings page (Position, Look).
-- Site work: a line or two in `src/content/features/notch.md` (or wherever
-  the island page lives), and the demo could show a corner drop.
+  shows the pill at the top centre and the drop anywhere else. On the left
+  and right edges the pill stands upright and the panel opens sideways
+  from the edge.
+- Opens on hover (default) or on click; on click it closes when you click
+  anywhere else.
+- Opening springs out like a droplet; closing is quicker than before.
+- All of it is on the Island settings page (Position, Look, Opens).
+- Site work: a line or two on the island's feature page, and the demo could
+  show a corner drop and the drag.
 
 ### 2026-11-12 · Connected devices (new feature, `connectedDevices`)
 - A "USB and Bluetooth" section on the Monitor page: each device plugged in

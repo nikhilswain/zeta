@@ -6,11 +6,13 @@ use super::goo::Pose;
 /// Hovering this long opens the panel; a brush past only grows the pill.
 pub const OPEN_AFTER_MS: u64 = 120;
 /// Leaving the open panel for this long closes it.
-pub const CLOSE_AFTER_MS: u64 = 400;
+pub const CLOSE_AFTER_MS: u64 = 160;
 
 #[derive(Debug, Default)]
 pub struct Presence {
     open: bool,
+    /// Opens on a click and closes on a press outside, not on hover.
+    click: bool,
     inside_since: Option<u64>,
     left_at: Option<u64>,
 }
@@ -31,7 +33,10 @@ impl Presence {
             self.inside_since = None;
             return Pose::Drop;
         }
-        if inside {
+        if self.click {
+            self.inside_since = None;
+            self.left_at = None;
+        } else if inside {
             self.left_at = None;
             if !self.open {
                 let since = *self.inside_since.get_or_insert(t_ms);
@@ -64,6 +69,23 @@ impl Presence {
     pub fn open_now(&mut self, t_ms: u64) {
         self.open = true;
         self.left_at = Some(t_ms);
+    }
+
+    pub fn click_mode(&mut self, on: bool) {
+        self.click = on;
+    }
+
+    /// The closed island was clicked.
+    pub fn clicked(&mut self) {
+        self.open = true;
+        self.left_at = None;
+    }
+
+    /// The mouse was pressed somewhere off the island.
+    pub fn pressed_outside(&mut self) {
+        if self.click {
+            self.close_now();
+        }
     }
 
     /// Close now, whatever the pointer does.
@@ -226,5 +248,29 @@ mod tests {
         assert!(!life.update(1200, false, false, false));
         assert!(!life.update(1800, false, false, false));
         assert!(life.update(1900, false, false, false));
+    }
+
+    #[test]
+    fn click_mode_opens_on_a_click_and_closes_on_a_press_outside() {
+        let mut p = Presence::default();
+        p.click_mode(true);
+        let size = (OPEN_WIDTH, 200.0);
+        assert_eq!(p.update(0, true, false, false, size), Pose::Hover);
+        assert_eq!(p.update(5_000, true, false, false, size), Pose::Hover);
+        p.clicked();
+        assert!(matches!(
+            p.update(5_010, true, false, false, size),
+            Pose::Open { .. }
+        ));
+        // The pointer leaving does not close it.
+        assert!(matches!(
+            p.update(60_000, false, false, false, size),
+            Pose::Open { .. }
+        ));
+        p.pressed_outside();
+        assert_eq!(
+            p.update(60_010, false, false, false, size),
+            Pose::Rest { wide: false }
+        );
     }
 }

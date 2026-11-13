@@ -1557,7 +1557,7 @@ export component Island inherits Window {
     }
 
     // Resting pill: what is playing, or how many items wait on the shelf.
-    property <float> rest-opacity: root.round && root.content < 0.01 && root.pill-w < 60px ? 0 : max(0, 1 - root.content * 3 - root.drop-r / 10px);
+    property <float> rest-opacity: root.round ? 0 : max(0, 1 - root.content * 3 - root.drop-r / 10px);
     if root.timing: HorizontalLayout {
         x: root.pill-x;
         y: root.pill-y;

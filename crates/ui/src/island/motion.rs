@@ -95,6 +95,47 @@ pub fn anchored_origin(
     )
 }
 
+/// The spot nearest to where the island was let go: the screen in thirds,
+/// and from the middle, whichever edge is closest.
+pub fn nearest_anchor(at: (i32, i32), area: Rect) -> super::goo::Anchor {
+    use super::goo::Anchor;
+    let w = (area.right - area.left).max(1) as f32;
+    let h = (area.bottom - area.top).max(1) as f32;
+    let fx = ((at.0 - area.left) as f32 / w).clamp(0.0, 1.0);
+    let fy = ((at.1 - area.top) as f32 / h).clamp(0.0, 1.0);
+    let third = |f: f32| {
+        if f < 1.0 / 3.0 {
+            -1
+        } else if f > 2.0 / 3.0 {
+            1
+        } else {
+            0
+        }
+    };
+    match (third(fx), third(fy)) {
+        (0, -1) => Anchor::Top,
+        (-1, -1) => Anchor::TopLeft,
+        (1, -1) => Anchor::TopRight,
+        (-1, 0) => Anchor::Left,
+        (1, 0) => Anchor::Right,
+        (0, 1) => Anchor::Bottom,
+        (-1, 1) => Anchor::BottomLeft,
+        (1, 1) => Anchor::BottomRight,
+        _ => {
+            let edges = [
+                (fy * h, Anchor::Top),
+                ((1.0 - fy) * h, Anchor::Bottom),
+                (fx * w, Anchor::Left),
+                ((1.0 - fx) * w, Anchor::Right),
+            ];
+            edges
+                .into_iter()
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map_or(Anchor::Top, |e| e.1)
+        }
+    }
+}
+
 /// Top-left for the shelf popped up at the cursor: the window's horizontal
 /// centre on the cursor, its top `lift` above it, kept inside the work area.
 pub fn popup_origin(cursor: (i32, i32), work: Rect, size: (i32, i32), lift: i32) -> (i32, i32) {
@@ -234,5 +275,25 @@ mod tests {
             "WinUIDesktopWin32WindowClass",
             false
         ));
+    }
+
+    #[test]
+    fn a_dropped_island_goes_to_the_nearest_spot() {
+        use crate::island::goo::Anchor;
+        let area = Rect {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        assert_eq!(nearest_anchor((960, 10), area), Anchor::Top);
+        assert_eq!(nearest_anchor((100, 100), area), Anchor::TopLeft);
+        assert_eq!(nearest_anchor((1900, 540), area), Anchor::Right);
+        assert_eq!(nearest_anchor((960, 1000), area), Anchor::Bottom);
+        assert_eq!(nearest_anchor((1800, 1000), area), Anchor::BottomRight);
+        // From the middle: the closest edge.
+        assert_eq!(nearest_anchor((960, 500), area), Anchor::Top);
+        assert_eq!(nearest_anchor((700, 560), area), Anchor::Bottom);
+        assert_eq!(nearest_anchor((-50, 540), area), Anchor::Left);
     }
 }

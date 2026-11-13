@@ -1208,8 +1208,9 @@ impl UiHost {
                 IslandChange::Shake(on) => runtime.update(|s| s.island.shake = on),
                 IslandChange::LyricsOnline(on) => runtime.update(|s| s.island.lyrics_online = on),
                 IslandChange::Position(i) => runtime.update(|s| {
-                    s.island.position = zeta_ui::pages::island::POSITIONS[i.min(6)].into()
+                    s.island.position = zeta_ui::pages::island::POSITIONS[i.min(7)].into()
                 }),
+                IslandChange::OpenOnClick(on) => runtime.update(|s| s.island.open_on_click = on),
                 IslandChange::Look(i) => runtime
                     .update(|s| s.island.look = zeta_ui::pages::island::LOOKS[i.min(2)].into()),
                 IslandChange::ClearShelf => {
@@ -1656,6 +1657,7 @@ fn island_view(runtime: &Runtime) -> IslandView {
             &zeta_ui::pages::island::LOOKS,
             &settings.island.look,
         ),
+        open_on_click: settings.island.open_on_click,
     }
 }
 

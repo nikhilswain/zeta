@@ -20,17 +20,19 @@ pub enum Anchor {
     TopRight,
     Left,
     Right,
+    Bottom,
     BottomLeft,
     BottomRight,
 }
 
 impl Anchor {
-    pub const ALL: [Anchor; 7] = [
+    pub const ALL: [Anchor; 8] = [
         Anchor::Top,
         Anchor::TopLeft,
         Anchor::TopRight,
         Anchor::Left,
         Anchor::Right,
+        Anchor::Bottom,
         Anchor::BottomLeft,
         Anchor::BottomRight,
     ];
@@ -42,6 +44,7 @@ impl Anchor {
             Anchor::TopRight => "top-right",
             Anchor::Left => "left",
             Anchor::Right => "right",
+            Anchor::Bottom => "bottom",
             Anchor::BottomLeft => "bottom-left",
             Anchor::BottomRight => "bottom-right",
         }
@@ -67,6 +70,7 @@ impl Anchor {
             Anchor::TopRight => (1, -1),
             Anchor::Left => (-1, 0),
             Anchor::Right => (1, 0),
+            Anchor::Bottom => (0, 1),
             Anchor::BottomLeft => (-1, 1),
             Anchor::BottomRight => (1, 1),
         }
@@ -77,12 +81,13 @@ impl Anchor {
         match self {
             Anchor::Left => (1.0, 0.0),
             Anchor::Right => (-1.0, 0.0),
-            Anchor::BottomLeft | Anchor::BottomRight => (0.0, -1.0),
+            Anchor::Bottom | Anchor::BottomLeft | Anchor::BottomRight => (0.0, -1.0),
             _ => (0.0, 1.0),
         }
     }
 
-    fn sideways(self) -> bool {
+    /// On the left or right edge: the pill stands upright there.
+    pub fn sideways(self) -> bool {
         self.inward().0 != 0.0
     }
 }
@@ -157,14 +162,26 @@ pub fn shape_for(pose: Pose, look: Look, anchor: Anchor) -> Shape {
         content: 0.0,
     };
     let round = look == Look::Drop;
+    // On a side edge the pill stands upright.
+    let turned = |long: f32, thick: f32| {
+        if anchor.sideways() {
+            pill(thick, long)
+        } else {
+            pill(long, thick)
+        }
+    };
     match pose {
         Pose::Rest { .. } if round => pill(28.0, 28.0),
-        Pose::Rest { wide: false } => pill(150.0, 30.0),
-        Pose::Rest { wide: true } => pill(180.0, 30.0),
+        Pose::Rest { wide: false } => turned(150.0, 30.0),
+        Pose::Rest { wide: true } => turned(180.0, 30.0),
         Pose::Hover if round => pill(40.0, 40.0),
-        Pose::Hover => pill(200.0, 36.0),
+        Pose::Hover => turned(200.0, 36.0),
         Pose::Drop => {
-            let (w, h) = if round { (48.0, 48.0) } else { (240.0, 40.0) };
+            let (w, h) = match (round, anchor.sideways()) {
+                (true, _) => (48.0, 48.0),
+                (false, true) => (40.0, 240.0),
+                (false, false) => (240.0, 40.0),
+            };
             Shape {
                 drop_r: DROP_R,
                 drop_y: edge + across(w, h) + DROP_GAP + DROP_R,
@@ -213,10 +230,24 @@ impl Spring {
     }
 }
 
+/// Picked up and carried: a blob at the window's centre whose tail lags
+/// behind the way it moves, like water dragged across glass.
+#[derive(Debug, Clone, Copy, Default)]
+struct Carry {
+    tail: (f32, f32),
+    vel: (f32, f32),
+}
+
+const CARRY_R: f32 = 18.0;
+const TAIL_MAX: f32 = 84.0;
+
 pub struct Goo {
     pose: Pose,
     anchor: Anchor,
     look: Look,
+    carry: Option<Carry>,
+    /// The last pose change made it bigger.
+    growing: bool,
     // w, h, r, drop_r, drop_y, content
     springs: [Spring; 6],
 }
@@ -228,6 +259,8 @@ impl Goo {
             pose,
             anchor: Anchor::Top,
             look: Look::Pill,
+            carry: None,
+            growing: false,
             springs: [
                 Spring::new(t.w, 380.0, 25.0),
                 Spring::new(t.h, 360.0, 24.0),
@@ -235,7 +268,7 @@ impl Goo {
                 // The drop is slower, so the goo stretches before it snaps.
                 Spring::new(t.drop_r, 240.0, 18.0),
                 Spring::new(t.drop_y, 240.0, 18.0),
-                Spring::new(t.content, 260.0, 30.0),
+                Spring::new(t.content, 420.0, 40.0),
             ],
         }
     }
@@ -261,7 +294,39 @@ impl Goo {
         }
     }
 
+    /// Pick it up: it becomes a blob at the window's centre.
+    pub fn carry_start(&mut self) {
+        self.carry = Some(Carry::default());
+    }
+
+    pub fn carried(&self) -> bool {
+        self.carry.is_some()
+    }
+
+    /// The window moved by this much (logical pixels): the tail stays behind.
+    pub fn carry_move(&mut self, dx: f32, dy: f32) {
+        if let Some(c) = self.carry.as_mut() {
+            let (x, y) = (c.tail.0 - dx, c.tail.1 - dy);
+            let len = (x * x + y * y).sqrt();
+            let fit = if len > TAIL_MAX { TAIL_MAX / len } else { 1.0 };
+            c.tail = (x * fit, y * fit);
+        }
+    }
+
+    /// Put it down at `anchor`: the blob melts into the resting shape there.
+    pub fn land(&mut self, anchor: Anchor, look: Look) {
+        self.carry = None;
+        self.anchor = anchor;
+        self.look = look;
+        self.snap();
+        self.springs[0].snap(CARRY_R * 2.0);
+        self.springs[1].snap(CARRY_R * 2.0);
+        self.springs[2].snap(CARRY_R);
+    }
+
     pub fn set_pose(&mut self, pose: Pose) {
+        let t = shape_for(pose, self.look, self.anchor);
+        self.growing = t.w * t.h > self.springs[0].x * self.springs[1].x;
         self.pose = pose;
     }
 
@@ -282,9 +347,37 @@ impl Goo {
         let h = dt.min(0.05) / SUBSTEPS as f32;
         for _ in 0..SUBSTEPS {
             let targets = self.targets();
+            // Opening springs out like a droplet; closing is quick and firm.
+            let grows = self.growing;
+            let tune = if grows {
+                [(560.0, 28.0), (440.0, 25.0), (480.0, 30.0)]
+            } else {
+                [(760.0, 46.0), (760.0, 46.0), (760.0, 48.0)]
+            };
+            for (spring, (k, d)) in self.springs.iter_mut().zip(tune) {
+                spring.k = k;
+                spring.d = d;
+            }
             for (spring, target) in self.springs.iter_mut().zip(targets) {
                 spring.step(target, h);
             }
+            // No drop showing: its place just follows the pill.
+            if targets[3] == 0.0 && self.springs[3].x.abs() < 0.5 {
+                self.springs[4].snap(targets[4]);
+            }
+            if let Some(c) = self.carry.as_mut() {
+                // The tail swings back to the blob, a little loose.
+                let (k, d) = (150.0, 13.0);
+                c.vel.0 += (-k * c.tail.0 - d * c.vel.0) * h;
+                c.vel.1 += (-k * c.tail.1 - d * c.vel.1) * h;
+                c.tail.0 += c.vel.0 * h;
+                c.tail.1 += c.vel.1 * h;
+            }
+        }
+        if let Some(c) = self.carry {
+            let still =
+                c.tail.0.abs() + c.tail.1.abs() < 0.2 && c.vel.0.abs() + c.vel.1.abs() < 1.0;
+            return !still;
         }
         let targets = self.targets();
         !self
@@ -317,6 +410,22 @@ impl Goo {
 
     /// Signed distance to the outline; negative inside.
     pub fn field(&self, x: f32, y: f32) -> f32 {
+        if let Some(c) = self.carry {
+            let (cx, cy) = (WIDTH / 2.0, HEIGHT / 2.0);
+            let len = (c.tail.0 * c.tail.0 + c.tail.1 * c.tail.1).sqrt();
+            let pull = (len / TAIL_MAX).min(1.0);
+            // A teardrop: the head, tapering along the tail to a fine tip.
+            let head_r = CARRY_R - 3.0 * pull;
+            let head = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() - head_r;
+            if len < 1.0 {
+                return head;
+            }
+            let along = (((x - cx) * c.tail.0 + (y - cy) * c.tail.1) / (len * len)).clamp(0.0, 1.0);
+            let (bx, by) = (cx + c.tail.0 * along, cy + c.tail.1 * along);
+            let taper = head_r * 0.8 + (5.0 - head_r * 0.8) * along;
+            let tail = ((x - bx).powi(2) + (y - by).powi(2)).sqrt() - taper;
+            return smooth_min(head, tail, 10.0);
+        }
         let s = self.shape();
         let (px, py, w, h) = self.pill();
         let pill = round_box(
@@ -339,6 +448,9 @@ impl Goo {
     /// Is the pointer over the island: inside the shape (with a little slack),
     /// or in the strip between it and the screen edges it sits against.
     pub fn hit(&self, x: f32, y: f32) -> bool {
+        if self.carried() {
+            return self.field(x, y) < 2.0;
+        }
         let (px, py, w, h) = self.pill();
         let (ax, ay) = self.anchor.align();
         let left = if ax < 0 { 0.0 } else { px };
@@ -355,6 +467,10 @@ impl Goo {
 
     /// The pill's rectangle (x, y, w, h), where content is laid out.
     pub fn pill(&self) -> (f32, f32, f32, f32) {
+        if self.carried() {
+            let d = CARRY_R * 2.0;
+            return ((WIDTH - d) / 2.0, (HEIGHT - d) / 2.0, d, d);
+        }
         let s = self.shape();
         let edge = self.anchor.edge();
         let (ax, ay) = self.anchor.align();
@@ -368,6 +484,9 @@ impl Goo {
 
     /// Where the drop's centre is in the window.
     pub fn drop_center(&self) -> (f32, f32) {
+        if self.carried() {
+            return (WIDTH / 2.0, HEIGHT / 2.0);
+        }
         let s = self.shape();
         let (px, py, w, h) = self.pill();
         match self.anchor.inward() {
@@ -384,14 +503,17 @@ impl Goo {
         let s = self.shape();
         let reach = MELT + 2.0;
         let (px, py, w, h) = self.pill();
-        let (dx, dy) = self.drop_center();
-        let dr = s.drop_r.max(0.0);
+        let (mut dx, mut dy) = self.drop_center();
+        let mut dr = s.drop_r.max(0.0);
+        if let Some(c) = self.carry {
+            (dx, dy, dr) = (WIDTH / 2.0 + c.tail.0, HEIGHT / 2.0 + c.tail.1, 12.0);
+        }
         let x0 = ((px.min(dx - dr) - reach) * scale).floor().max(0.0) as u32;
         let x1 = ((((px + w).max(dx + dr) + reach) * scale).ceil() as u32).min(width);
         let y0 = ((py.min(dy - dr) - reach) * scale).floor().max(0.0) as u32;
         let y1 = ((((py + h).max(dy + dr) + reach) * scale).ceil() as u32).min(height);
         // A drop beside the pill can leave a gap in a row: draw every pixel.
-        let one_span = !self.anchor.sideways() || dr < 0.5;
+        let one_span = !self.carried() && (!self.anchor.sideways() || dr < 0.5);
         let pixels = buf.make_mut_slice();
         let ink = |a: u8| Rgba8Pixel {
             r: 0,
@@ -640,5 +762,68 @@ mod tests {
         assert_eq!(at(dx, y + h / 2.0), 255);
         // Snapped, the drop sits apart from the pill above the melt line.
         assert_eq!(at(x + w / 2.0, y - 20.0), 0);
+    }
+
+    #[test]
+    fn side_pills_stand_upright_and_open_inward() {
+        let rest = shape_for(Pose::Rest { wide: false }, Look::Pill, Anchor::Left);
+        assert_eq!((rest.w, rest.h), (30.0, 150.0));
+        let mut goo = Goo::new(Pose::open(200.0));
+        goo.set_place(Anchor::Right, Look::Pill);
+        let (x, _, w, _) = goo.pill();
+        assert_eq!(x + w, WIDTH - Anchor::Right.edge());
+        assert_eq!(w, OPEN_WIDTH);
+    }
+
+    #[test]
+    fn a_carried_blob_trails_a_tail_that_swings_back() {
+        let mut goo = Goo::new(Pose::Rest { wide: false });
+        goo.carry_start();
+        let (cx, cy) = (WIDTH / 2.0, HEIGHT / 2.0);
+        assert!(goo.contains(cx, cy) && !goo.contains(cx - 40.0, cy));
+        // Dragged right: the tail is left behind on the left.
+        goo.carry_move(50.0, 0.0);
+        assert!(goo.contains(cx - 45.0, cy) && !goo.contains(cx + 40.0, cy));
+        goo.carry_move(500.0, 0.0);
+        assert!(
+            !goo.contains(cx - TAIL_MAX - 20.0, cy),
+            "the tail has a limit"
+        );
+        let buf = goo.render(1.0, WIDTH as u32, HEIGHT as u32);
+        assert_eq!(
+            buf.as_slice()[cy as usize * WIDTH as usize + cx as usize].a,
+            255
+        );
+        let mut steps = 0;
+        while goo.step(1.0 / 60.0) {
+            steps += 1;
+            assert!(steps < 600, "the tail never settles");
+        }
+        assert!(!goo.contains(cx - 30.0, cy));
+        goo.land(Anchor::BottomRight, Look::Drop);
+        assert!(!goo.carried());
+        assert_eq!(goo.shape().w, CARRY_R * 2.0);
+        while goo.step(1.0 / 60.0) {}
+        assert_eq!(goo.shape().w.round(), 28.0);
+    }
+
+    #[test]
+    fn closing_is_quicker_than_opening() {
+        let frames = |from: Pose, to: Pose| {
+            let mut goo = Goo::new(from);
+            goo.set_pose(to);
+            let mut n = 0;
+            while goo.step(1.0 / 60.0) {
+                n += 1;
+            }
+            n
+        };
+        let rest = Pose::Rest { wide: false };
+        let (open, close) = (
+            frames(rest, Pose::open(200.0)),
+            frames(Pose::open(200.0), rest),
+        );
+        assert!(close < open, "close {close} open {open}");
+        assert!(close <= 36, "closing took {close} frames");
     }
 }

@@ -1227,6 +1227,7 @@ impl SettingsUi {
         notch.set_lyrics_online(view.lyrics_online);
         notch.set_position(view.position as i32);
         notch.set_look(view.look as i32);
+        notch.set_opens(i32::from(view.open_on_click));
     }
 
     pub fn on_island(&self, f: impl Fn(IslandChange) + 'static) {
@@ -1244,6 +1245,8 @@ impl SettingsUi {
         notch.on_position_picked(move |i| g(IslandChange::Position(i.max(0) as usize)));
         let g = f.clone();
         notch.on_look_picked(move |i| g(IslandChange::Look(i.max(0) as usize)));
+        let g = f.clone();
+        notch.on_opens_picked(move |i| g(IslandChange::OpenOnClick(i == 1)));
         notch.on_clear_shelf(move || f(IslandChange::ClearShelf));
     }
 
@@ -1845,6 +1848,7 @@ mod tests {
             lyrics_online: true,
             position: 6,
             look: 2,
+            open_on_click: true,
         });
         let notch = ui.window.global::<Notch>();
         assert!(notch.get_lyrics_online());
@@ -1853,6 +1857,7 @@ mod tests {
         assert_eq!(notch.get_shelf_status(), "2 items on the shelf");
         assert!(!notch.get_shelf_empty());
         assert_eq!((notch.get_position(), notch.get_look()), (6, 2));
+        assert_eq!(notch.get_opens(), 1);
 
         let seen = Rc::new(RefCell::new(Vec::new()));
         let log = seen.clone();
@@ -1863,6 +1868,7 @@ mod tests {
         notch.invoke_lyrics_online_toggled(false);
         notch.invoke_position_picked(3);
         notch.invoke_look_picked(1);
+        notch.invoke_opens_picked(0);
         notch.invoke_clear_shelf();
         assert_eq!(
             *seen.borrow(),
@@ -1873,6 +1879,7 @@ mod tests {
                 IslandChange::LyricsOnline(false),
                 IslandChange::Position(3),
                 IslandChange::Look(1),
+                IslandChange::OpenOnClick(false),
                 IslandChange::ClearShelf,
             ]
         );
