@@ -15,6 +15,27 @@ pub struct IslandView {
     pub look: usize,
     pub open_on_click: bool,
     pub follow_app: bool,
+    /// Index into [`BORDERS`] and [`BORDER_COLORS`].
+    pub border: usize,
+    pub border_color: usize,
+    pub border_animated: bool,
+}
+
+pub const BORDERS: [&str; 3] = ["off", "line", "gradient"];
+pub const BORDER_COLORS: [(&str, [u8; 3]); 6] = [
+    ("white", [255, 255, 255]),
+    ("blue", [76, 194, 255]),
+    ("purple", [179, 136, 255]),
+    ("green", [108, 203, 95]),
+    ("orange", [255, 169, 77]),
+    ("pink", [255, 111, 177]),
+];
+
+pub fn border_rgb(key: &str) -> [u8; 3] {
+    BORDER_COLORS
+        .iter()
+        .find(|c| c.0 == key)
+        .map_or(BORDER_COLORS[0].1, |c| c.1)
 }
 
 /// The Island page's choices, in the order its lists show them.
@@ -44,6 +65,9 @@ pub enum IslandChange {
     Look(usize),
     OpenOnClick(bool),
     FollowApp(bool),
+    Border(usize),
+    BorderColor(usize),
+    BorderAnimated(bool),
     ClearShelf,
 }
 

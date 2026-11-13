@@ -1212,6 +1212,14 @@ impl UiHost {
                 }),
                 IslandChange::OpenOnClick(on) => runtime.update(|s| s.island.open_on_click = on),
                 IslandChange::FollowApp(on) => runtime.update(|s| s.island.follow_app = on),
+                IslandChange::Border(i) => runtime
+                    .update(|s| s.island.border = zeta_ui::pages::island::BORDERS[i.min(2)].into()),
+                IslandChange::BorderColor(i) => runtime.update(|s| {
+                    s.island.border_color = zeta_ui::pages::island::BORDER_COLORS[i.min(5)].0.into()
+                }),
+                IslandChange::BorderAnimated(on) => {
+                    runtime.update(|s| s.island.border_animated = on)
+                }
                 IslandChange::Look(i) => runtime
                     .update(|s| s.island.look = zeta_ui::pages::island::LOOKS[i.min(2)].into()),
                 IslandChange::ClearShelf => {
@@ -1660,6 +1668,15 @@ fn island_view(runtime: &Runtime) -> IslandView {
         ),
         open_on_click: settings.island.open_on_click,
         follow_app: settings.island.follow_app,
+        border: zeta_ui::pages::island::index_of(
+            &zeta_ui::pages::island::BORDERS,
+            &settings.island.border,
+        ),
+        border_color: zeta_ui::pages::island::BORDER_COLORS
+            .iter()
+            .position(|c| c.0 == settings.island.border_color)
+            .unwrap_or(0),
+        border_animated: settings.island.border_animated,
     }
 }
 

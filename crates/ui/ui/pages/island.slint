@@ -20,6 +20,12 @@ export global Notch {
     callback opens-picked(int);
     in-out property <bool> follow;
     callback follow-toggled(bool);
+    in-out property <int> border;
+    in-out property <int> border-color;
+    in-out property <bool> border-animated;
+    callback border-picked(int);
+    callback border-color-picked(int);
+    callback border-animated-toggled(bool);
     callback on-toggled(bool);
     callback lyrics-online-toggled(bool);
     callback hide-fullscreen-toggled(bool);
@@ -67,6 +73,37 @@ export component IslandPage inherits VerticalLayout {
                 model: ["Automatic", "Pill", "Drop"];
                 current-index <=> Notch.look;
                 selected => { Notch.look-picked(self.current-index); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Border";
+            description: "A line around it, so it shows on dark backgrounds";
+            ComboBox {
+                width: 160px;
+                model: ["Off", "Line", "Gradient"];
+                current-index <=> Notch.border;
+                selected => { Notch.border-picked(self.current-index); }
+            }
+        }
+        if Notch.border == 1: SettingCard {
+            nested: true;
+            title: "Border colour";
+            ComboBox {
+                width: 160px;
+                model: ["White", "Blue", "Purple", "Green", "Orange", "Pink"];
+                current-index <=> Notch.border-color;
+                selected => { Notch.border-color-picked(self.current-index); }
+            }
+        }
+        if Notch.border == 2: SettingCard {
+            nested: true;
+            title: "Animate the gradient";
+            description: "The colours turn slowly around the island";
+            OnOffSwitch {
+                checked <=> Notch.border-animated;
+                label: "Animate the gradient";
+                toggled(on) => { Notch.border-animated-toggled(on); }
             }
         }
         SettingCard {

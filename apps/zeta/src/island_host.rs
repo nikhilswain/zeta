@@ -562,6 +562,18 @@ impl Surface {
                 want.1 = want.1.min(full.bottom - size.1).max(full.top);
             }
             let was = window.position();
+            // Moving a window and redrawing it do not land on the same
+            // frame, so it stays put while the water is well inside it.
+            let (lx, ly) = (
+                (head.0 - was.x as f32) / scale,
+                (head.1 - was.y as f32) / scale,
+            );
+            const ROOM: f32 = 96.0;
+            let roomy =
+                (ROOM..goo::WIDTH - ROOM).contains(&lx) && (ROOM..goo::HEIGHT - ROOM).contains(&ly);
+            if roomy {
+                want = (was.x, was.y);
+            }
             if (was.x, was.y) != want {
                 window.set_position(slint::PhysicalPosition::new(want.0, want.1));
             }
@@ -667,7 +679,8 @@ impl Surface {
                     head.1 += vel.1 * h;
                 }
                 let there = (head.0 - target.0).abs() + (head.1 - target.1).abs() < 2.0
-                    && vel.0.abs() + vel.1.abs() < 40.0;
+                    && vel.0.abs() + vel.1.abs() < 40.0
+                    && self.goo.calm();
                 if there {
                     self.goo.land(key.2, look);
                     self.placed = Some(key);
@@ -1227,7 +1240,7 @@ impl Inner {
                 }
             }
         }
-        let (items, hide_fullscreen, shake_on, clips_ready, place, open_on_click, pin) = {
+        let (items, hide_fullscreen, shake_on, clips_ready, place, open_on_click, pin, border) = {
             let runtime = self.runtime.borrow();
             let settings = runtime.settings();
             let anchor = goo::Anchor::from_key(&settings.island.position);
@@ -1242,6 +1255,19 @@ impl Inner {
                 ),
                 settings.island.open_on_click,
                 (!settings.island.follow_app).then_some(settings.island.screen),
+                match settings.island.border.as_str() {
+                    "off" => None,
+                    kind => Some(goo::Border {
+                        rgb: zeta_ui::pages::island::border_rgb(&settings.island.border_color),
+                        gradient: kind == "gradient",
+                        // One turn in eight seconds, redrawn 30 times a second.
+                        phase: if kind == "gradient" && settings.island.border_animated {
+                            ((t_ms / 33) % 240) as f32 / 240.0
+                        } else {
+                            0.0
+                        },
+                    }),
+                },
             )
         };
         self.watch_music();
@@ -1406,6 +1432,9 @@ impl Inner {
                     top.presence.open_now(t_ms);
                 }
                 top.presence.click_mode(open_on_click);
+                if top.goo.set_border(border) {
+                    top.dirty = true;
+                }
                 if top.carry(cursor, down, pressed, inside, &self.runtime) {
                     let rest = Pose::Rest { wide: false };
                     top.frame(&items, &mut self.thumbs, true, rest, true);
@@ -1438,6 +1467,9 @@ impl Inner {
         if let Some(popup) = self.popup.as_mut() {
             let (x, y) = popup.local(cursor);
             let inside = popup.goo.hit(x, y);
+            if popup.goo.set_border(border) {
+                popup.dirty = true;
+            }
             let carrying = dragging || (down && popup.file_over.get());
             if popup.life.update(t_ms, inside, down, carrying) {
                 // A shown window is kept alive by Slint until it is hidden.
@@ -3583,6 +3615,13 @@ fn smoke_step(
     smoke_tab(&ui, name, &items);
     let mut shape = Goo::new(pose);
     shape.snap();
+    if name.starts_with("at-") {
+        shape.set_border(Some(goo::Border {
+            rgb: [255, 255, 255],
+            gradient: name.contains("open"),
+            phase: 0.0,
+        }));
+    }
     if let Some(spot) = name.strip_prefix("at-").and_then(|n| n.rsplit_once('-')) {
         let (key, setting) = match spot.0 {
             k if k.ends_with("-round") => (k.trim_end_matches("-round"), "drop"),
@@ -3596,9 +3635,15 @@ fn smoke_step(
     if name == "carry" {
         shape.carry_start();
         let (cx, cy) = (goo::WIDTH / 2.0, goo::HEIGHT / 2.0);
-        shape.carry_to(cx + 50.0, cy, (0.0, 0.0));
-        shape.carry_to(cx + 90.0, cy + 40.0, (0.0, 0.0));
-        shape.carry_to(cx + 100.0, cy + 90.0, (0.0, 0.0));
+        shape.set_border(Some(goo::Border {
+            rgb: [255, 255, 255],
+            gradient: true,
+            phase: 0.0,
+        }));
+        shape.carry_to(cx + 60.0, cy + 30.0, (0.0, 0.0));
+        shape.step(1.0 / 60.0);
+        shape.carry_to(cx + 110.0, cy + 70.0, (0.0, 0.0));
+        shape.step(1.0 / 60.0);
     }
     ui.set_frame(&shape);
     slint::Timer::single_shot(Duration::from_millis(300), move || {

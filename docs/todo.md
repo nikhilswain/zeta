@@ -23,6 +23,7 @@ they land.
 - [x] Upright pill on the left and right edges, opening sideways.
 - [x] Drag the island to any of eight spots, as a water drop.
 - [x] Open on hover or on click.
+- [x] Border: line in a colour, or a gradient that can turn.
 - [ ] Gestures on the closed island: scroll for volume, swipe to skip.
 - [ ] Live equalizer bars on the closed pill or drop.
 - [ ] Accessories: a Bluetooth headset's battery when it connects.

@@ -298,6 +298,12 @@ pub struct IslandSettings {
     pub follow_app: bool,
     /// Top-left of the screen it stays on when `follow_app` is off.
     pub screen: [i32; 2],
+    /// off, line or gradient: a line around it, so it shows on dark screens.
+    pub border: String,
+    /// The line's colour: white, blue, purple, green, orange or pink.
+    pub border_color: String,
+    /// The gradient turns slowly around the island.
+    pub border_animated: bool,
     /// Open on a click (and close on a click outside) instead of on hover.
     pub open_on_click: bool,
     /// pill, drop, or auto (the pill on an edge, the drop in a corner).
@@ -314,6 +320,9 @@ impl Default for IslandSettings {
             position: "top".into(),
             follow_app: true,
             screen: [0, 0],
+            border: "line".into(),
+            border_color: "white".into(),
+            border_animated: false,
             open_on_click: false,
             look: "auto".into(),
         }

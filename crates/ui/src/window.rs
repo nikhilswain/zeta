@@ -1229,6 +1229,9 @@ impl SettingsUi {
         notch.set_look(view.look as i32);
         notch.set_opens(i32::from(view.open_on_click));
         notch.set_follow(view.follow_app);
+        notch.set_border(view.border as i32);
+        notch.set_border_color(view.border_color as i32);
+        notch.set_border_animated(view.border_animated);
     }
 
     pub fn on_island(&self, f: impl Fn(IslandChange) + 'static) {
@@ -1243,6 +1246,11 @@ impl SettingsUi {
         notch.on_shake_toggled(send(IslandChange::Shake));
         notch.on_lyrics_online_toggled(send(IslandChange::LyricsOnline));
         notch.on_follow_toggled(send(IslandChange::FollowApp));
+        notch.on_border_animated_toggled(send(IslandChange::BorderAnimated));
+        let g = f.clone();
+        notch.on_border_picked(move |i| g(IslandChange::Border(i.max(0) as usize)));
+        let g = f.clone();
+        notch.on_border_color_picked(move |i| g(IslandChange::BorderColor(i.max(0) as usize)));
         let g = f.clone();
         notch.on_position_picked(move |i| g(IslandChange::Position(i.max(0) as usize)));
         let g = f.clone();
@@ -1852,6 +1860,9 @@ mod tests {
             look: 2,
             open_on_click: true,
             follow_app: true,
+            border: 2,
+            border_color: 3,
+            border_animated: true,
         });
         let notch = ui.window.global::<Notch>();
         assert!(notch.get_lyrics_online());
@@ -1861,6 +1872,8 @@ mod tests {
         assert!(!notch.get_shelf_empty());
         assert_eq!((notch.get_position(), notch.get_look()), (6, 2));
         assert_eq!(notch.get_opens(), 1);
+        assert_eq!((notch.get_border(), notch.get_border_color()), (2, 3));
+        assert!(notch.get_border_animated());
 
         let seen = Rc::new(RefCell::new(Vec::new()));
         let log = seen.clone();
@@ -1873,6 +1886,9 @@ mod tests {
         notch.invoke_look_picked(1);
         notch.invoke_opens_picked(0);
         notch.invoke_follow_toggled(false);
+        notch.invoke_border_picked(1);
+        notch.invoke_border_color_picked(4);
+        notch.invoke_border_animated_toggled(false);
         notch.invoke_clear_shelf();
         assert_eq!(
             *seen.borrow(),
@@ -1885,6 +1901,9 @@ mod tests {
                 IslandChange::Look(1),
                 IslandChange::OpenOnClick(false),
                 IslandChange::FollowApp(false),
+                IslandChange::Border(1),
+                IslandChange::BorderColor(4),
+                IslandChange::BorderAnimated(false),
                 IslandChange::ClearShelf,
             ]
         );

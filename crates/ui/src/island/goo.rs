@@ -235,34 +235,99 @@ impl Spring {
     }
 }
 
-/// Picked up and carried: a blob under the pointer, trailed by a chain of
-/// smaller ones that each chase the one ahead, so the tail bends and whips
-/// like water pulled across glass. Positions are in the window.
+/// Picked up and carried: a drop of water. A few balls of liquid chase the
+/// pointer one behind the other and melt into one body, so it stretches
+/// into a teardrop when pulled and gathers back into a round drop at rest.
+/// Positions are in the window.
 #[derive(Debug, Clone, Copy)]
 struct Carry {
-    head: (f32, f32),
-    pts: [(f32, f32); LINKS],
-    vel: [(f32, f32); LINKS],
+    target: (f32, f32),
+    pts: [(f32, f32); BALLS],
+    vel: [(f32, f32); BALLS],
 }
 
-const LINKS: usize = 6;
-const CARRY_R: f32 = 18.0;
-/// The furthest one blob can fall behind the one ahead.
-const LINK_MAX: f32 = 26.0;
-/// Radius of the head, then of each blob down the tail.
-const TAIL_R: [f32; LINKS + 1] = [CARRY_R, 15.0, 12.5, 10.0, 7.5, 5.5, 3.5];
+const BALLS: usize = 4;
+/// The round drop the balls make when they sit together.
+const CARRY_R: f32 = 20.0;
+/// Each ball's size alone; their squares add up to `CARRY_R` squared.
+const BALL_R: [f32; BALLS] = [14.0, 11.0, 8.0, 4.4];
+/// How far each ball may fall behind the one ahead (the first: the pointer).
+const LEASH: [f32; BALLS] = [22.0, 17.0, 15.0, 13.0];
+const BALL_K: [f32; BALLS] = [900.0, 520.0, 380.0, 280.0];
+const BALL_D: [f32; BALLS] = [44.0, 31.0, 25.0, 20.0];
 
 impl Carry {
     fn leash(&mut self) {
-        let mut ahead = self.head;
-        for p in &mut self.pts {
+        let mut ahead = self.target;
+        for (p, max) in self.pts.iter_mut().zip(LEASH) {
             let (x, y) = (p.0 - ahead.0, p.1 - ahead.1);
             let len = (x * x + y * y).sqrt();
-            if len > LINK_MAX {
-                *p = (ahead.0 + x * LINK_MAX / len, ahead.1 + y * LINK_MAX / len);
+            if len > max {
+                *p = (ahead.0 + x * max / len, ahead.1 + y * max / len);
             }
             ahead = *p;
         }
+    }
+
+    fn calm(&self) -> bool {
+        let tip = self.pts[BALLS - 1];
+        let apart = (tip.0 - self.target.0).abs() + (tip.1 - self.target.1).abs();
+        let speed: f32 = self.vel.iter().map(|v| v.0.abs() + v.1.abs()).sum();
+        apart < 0.4 && speed < 3.0
+    }
+
+    /// Distance to the liquid's surface, about right near it: the balls'
+    /// pulls add up, and the surface is where the sum reaches one.
+    fn field(&self, x: f32, y: f32) -> f32 {
+        let (mut f, mut gx, mut gy) = (0.0f32, 0.0f32, 0.0f32);
+        for (p, r) in self.pts.iter().zip(BALL_R) {
+            let (dx, dy) = (x - p.0, y - p.1);
+            let d2 = dx * dx + dy * dy + 0.05;
+            let pull = r * r / d2;
+            f += pull;
+            gx -= 2.0 * pull * dx / d2;
+            gy -= 2.0 * pull * dy / d2;
+        }
+        // 1/sqrt(sum) grows evenly with distance (for one ball it is d/r),
+        // so dividing by its slope gives pixels, deep inside too.
+        let g = 1.0 / f.sqrt();
+        let slope = (0.5 * g * g * g * (gx * gx + gy * gy).sqrt()).max(1e-3);
+        ((g - 1.0) / slope).clamp(-60.0, 60.0)
+    }
+}
+
+/// A line around the island so it shows on dark backgrounds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Border {
+    pub rgb: [u8; 3],
+    /// Colours sweep around the shape instead of `rgb`.
+    pub gradient: bool,
+    /// 0..1: how far round the sweep has turned.
+    pub phase: f32,
+}
+
+const SWEEP: [[f32; 3]; 4] = [
+    [90.0, 200.0, 250.0],
+    [175.0, 82.0, 222.0],
+    [255.0, 45.0, 85.0],
+    [255.0, 159.0, 10.0],
+];
+
+impl Border {
+    fn width(&self) -> f32 {
+        if self.gradient { 2.0 } else { 1.5 }
+    }
+
+    /// The colour at an angle (in turns) round the shape.
+    fn at(&self, turn: f32) -> [f32; 3] {
+        if !self.gradient {
+            // A plain line is toned down so it does not glare.
+            return self.rgb.map(|c| f32::from(c) * 0.62);
+        }
+        let u = (turn + self.phase).rem_euclid(1.0) * SWEEP.len() as f32;
+        let (i, t) = (u as usize % SWEEP.len(), u.fract());
+        let (a, b) = (SWEEP[i], SWEEP[(i + 1) % SWEEP.len()]);
+        [0, 1, 2].map(|c| a[c] + (b[c] - a[c]) * t)
     }
 }
 
@@ -271,6 +336,7 @@ pub struct Goo {
     anchor: Anchor,
     look: Look,
     carry: Option<Carry>,
+    border: Option<Border>,
     /// The last pose change made it bigger.
     growing: bool,
     // w, h, r, drop_r, drop_y, content
@@ -285,6 +351,7 @@ impl Goo {
             anchor: Anchor::Top,
             look: Look::Pill,
             carry: None,
+            border: None,
             growing: false,
             springs: [
                 Spring::new(t.w, 380.0, 25.0),
@@ -321,11 +388,11 @@ impl Goo {
 
     /// Pick it up: it becomes a blob at the window's centre.
     pub fn carry_start(&mut self) {
-        let head = (WIDTH / 2.0, HEIGHT / 2.0);
+        let at = (WIDTH / 2.0, HEIGHT / 2.0);
         self.carry = Some(Carry {
-            head,
-            pts: [head; LINKS],
-            vel: [(0.0, 0.0); LINKS],
+            target: at,
+            pts: [at; BALLS],
+            vel: [(0.0, 0.0); BALLS],
         });
     }
 
@@ -333,17 +400,29 @@ impl Goo {
         self.carry.is_some()
     }
 
+    /// Carried and gathered back into a still, round drop.
+    pub fn calm(&self) -> bool {
+        self.carry.is_none_or(|c| c.calm())
+    }
+
     /// The pointer is at (`x`, `y`) in the window, and the window itself
-    /// moved by `shift` since the last call: the tail stays where it was on
-    /// screen, up to its leash.
+    /// moved by `shift` since the last call: the water stays where it was
+    /// on screen, up to its leash.
     pub fn carry_to(&mut self, x: f32, y: f32, shift: (f32, f32)) {
         if let Some(c) = self.carry.as_mut() {
-            c.head = (x, y);
+            c.target = (x, y);
             for p in &mut c.pts {
                 *p = (p.0 - shift.0, p.1 - shift.1);
             }
             c.leash();
         }
+    }
+
+    /// Returns true when the border changed and the shape needs redrawing.
+    pub fn set_border(&mut self, border: Option<Border>) -> bool {
+        let changed = self.border != border;
+        self.border = border;
+        changed
     }
 
     /// Put it down at `anchor`: the blob melts into the resting shape there.
@@ -399,13 +478,11 @@ impl Goo {
                 self.springs[4].snap(targets[4]);
             }
             if let Some(c) = self.carry.as_mut() {
-                // Each blob chases the one ahead, looser down the tail.
-                let mut ahead = c.head;
+                // Each ball chases the one ahead, looser further back.
+                let mut ahead = c.target;
                 for (i, (p, v)) in c.pts.iter_mut().zip(c.vel.iter_mut()).enumerate() {
-                    let k = 300.0 - 28.0 * i as f32;
-                    let d = 19.0 - 1.2 * i as f32;
-                    v.0 += (-k * (p.0 - ahead.0) - d * v.0) * h;
-                    v.1 += (-k * (p.1 - ahead.1) - d * v.1) * h;
+                    v.0 += (-BALL_K[i] * (p.0 - ahead.0) - BALL_D[i] * v.0) * h;
+                    v.1 += (-BALL_K[i] * (p.1 - ahead.1) - BALL_D[i] * v.1) * h;
                     p.0 += v.0 * h;
                     p.1 += v.1 * h;
                     ahead = *p;
@@ -414,10 +491,7 @@ impl Goo {
             }
         }
         if let Some(c) = self.carry {
-            let tip = c.pts[LINKS - 1];
-            let apart = (tip.0 - c.head.0).abs() + (tip.1 - c.head.1).abs();
-            let speed: f32 = c.vel.iter().map(|v| v.0.abs() + v.1.abs()).sum();
-            return apart > 0.3 || speed > 2.0;
+            return !c.calm();
         }
         let targets = self.targets();
         !self
@@ -451,23 +525,7 @@ impl Goo {
     /// Signed distance to the outline; negative inside.
     pub fn field(&self, x: f32, y: f32) -> f32 {
         if let Some(c) = self.carry {
-            let mut field = ((x - c.head.0).powi(2) + (y - c.head.1).powi(2)).sqrt() - CARRY_R;
-            let mut a = c.head;
-            for (i, b) in c.pts.into_iter().enumerate() {
-                // A tapered stretch of water from one blob to the next.
-                let (sx, sy) = (b.0 - a.0, b.1 - a.1);
-                let len2 = sx * sx + sy * sy;
-                let t = if len2 < 0.01 {
-                    0.0
-                } else {
-                    (((x - a.0) * sx + (y - a.1) * sy) / len2).clamp(0.0, 1.0)
-                };
-                let r = TAIL_R[i] + (TAIL_R[i + 1] - TAIL_R[i]) * t;
-                let d = ((x - a.0 - sx * t).powi(2) + (y - a.1 - sy * t).powi(2)).sqrt() - r;
-                field = smooth_min(field, d, 3.0);
-                a = b;
-            }
-            return field;
+            return c.field(x, y);
         }
         let s = self.shape();
         let (px, py, w, h) = self.pill();
@@ -512,7 +570,7 @@ impl Goo {
     pub fn pill(&self) -> (f32, f32, f32, f32) {
         if let Some(c) = self.carry {
             let d = CARRY_R * 2.0;
-            return (c.head.0 - CARRY_R, c.head.1 - CARRY_R, d, d);
+            return (c.pts[0].0 - CARRY_R, c.pts[0].1 - CARRY_R, d, d);
         }
         let s = self.shape();
         let edge = self.anchor.edge();
@@ -528,7 +586,7 @@ impl Goo {
     /// Where the drop's centre is in the window.
     pub fn drop_center(&self) -> (f32, f32) {
         if let Some(c) = self.carry {
-            return c.head;
+            return c.pts[0];
         }
         let s = self.shape();
         let (px, py, w, h) = self.pill();
@@ -552,8 +610,8 @@ impl Goo {
         let (mut top, mut bottom) = (py.min(dy - dr), (py + h).max(dy + dr));
         if let Some(c) = self.carry {
             for p in c.pts {
-                (left, right) = (left.min(p.0 - 16.0), right.max(p.0 + 16.0));
-                (top, bottom) = (top.min(p.1 - 16.0), bottom.max(p.1 + 16.0));
+                (left, right) = (left.min(p.0 - CARRY_R), right.max(p.0 + CARRY_R));
+                (top, bottom) = (top.min(p.1 - CARRY_R), bottom.max(p.1 + CARRY_R));
             }
         }
         let x0 = ((left - reach) * scale).floor().max(0.0) as u32;
@@ -563,39 +621,58 @@ impl Goo {
         // A drop beside the pill can leave a gap in a row: draw every pixel.
         let one_span = !self.carried() && (!self.anchor.sideways() || dr < 0.5);
         let pixels = buf.make_mut_slice();
-        let ink = |a: u8| Rgba8Pixel {
+        let black = Rgba8Pixel {
             r: 0,
             g: 0,
             b: 0,
-            a,
+            a: 255,
         };
+        let border = self.border;
+        let rim = border.map_or(0.0, |b| b.width());
+        let (mid_x, mid_y) = ((left + right) / 2.0, (top + bottom) / 2.0);
         // With the drop above or below the pill each row's ink is one span
-        // that only fades at its two ends: work those out, fill the middle.
+        // that only changes near its two ends: work those out, fill the
+        // middle. "Deep" is solid black, past any border.
         for row_y in y0..y1 {
             let y = (row_y as f32 + 0.5) / scale;
             let row = &mut pixels[(row_y * width) as usize..][..width as usize];
-            let mut alpha = |px: u32| {
+            let mut paint = |px: u32| {
                 let x = (px as f32 + 0.5) / scale;
-                let coverage = (0.5 - self.field(x, y) * scale).clamp(0.0, 1.0);
-                let a = (coverage * 255.0).round() as u8;
-                row[px as usize] = ink(a);
-                a
+                let sd = self.field(x, y);
+                let cover = (0.5 - sd * scale).clamp(0.0, 1.0);
+                let edge = if rim > 0.0 {
+                    (0.5 + (sd + rim) * scale).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let mut rgb = [0.0f32; 3];
+                if let Some(b) = border
+                    && edge > 0.0
+                    && cover > 0.0
+                {
+                    let turn = (y - mid_y).atan2(x - mid_x) / std::f32::consts::TAU;
+                    rgb = b.at(turn).map(|c| c * edge * cover);
+                }
+                row[px as usize] = Rgba8Pixel {
+                    r: rgb[0].round() as u8,
+                    g: rgb[1].round() as u8,
+                    b: rgb[2].round() as u8,
+                    a: (cover * 255.0).round() as u8,
+                };
+                cover >= 1.0 && edge <= 0.0
             };
             if !one_span {
                 (x0..x1).for_each(|px| {
-                    alpha(px);
+                    paint(px);
                 });
                 continue;
             }
-            let Some(left) = (x0..x1).find(|&px| alpha(px) == 255) else {
+            let Some(first) = (x0..x1).find(|&px| paint(px)) else {
                 continue;
             };
-            let right = (left + 1..x1)
-                .rev()
-                .find(|&px| alpha(px) == 255)
-                .unwrap_or(left);
-            for px in left + 1..right {
-                row[px as usize] = ink(255);
+            let last = (first + 1..x1).rev().find(|&px| paint(px)).unwrap_or(first);
+            for px in first + 1..last {
+                row[px as usize] = black;
             }
         }
         buf
@@ -826,38 +903,42 @@ mod tests {
     }
 
     #[test]
-    fn a_carried_blob_trails_a_tail_that_swings_back() {
+    fn carried_water_stretches_when_pulled_and_gathers_when_still() {
         let mut goo = Goo::new(Pose::Rest { wide: false });
         goo.carry_start();
         let (cx, cy) = (WIDTH / 2.0, HEIGHT / 2.0);
-        assert!(goo.contains(cx, cy) && !goo.contains(cx - 40.0, cy));
-        // Dragged right: the tail is left behind, back toward where it was.
-        goo.carry_to(cx + 60.0, cy, (0.0, 0.0));
-        assert!(goo.contains(cx + 60.0, cy) && goo.contains(cx + 20.0, cy));
-        assert!(!goo.contains(cx + 100.0, cy));
+        // At rest: one round drop.
+        assert!(goo.calm());
+        assert!(goo.contains(cx + CARRY_R - 2.0, cy) && !goo.contains(cx + CARRY_R + 2.0, cy));
+        assert!(goo.contains(cx, cy - CARRY_R + 2.0) && !goo.contains(cx, cy + CARRY_R + 2.0));
+        // Pulled right: it reaches the pointer's side and trails behind,
+        // thinner than the round drop, and never further than its leash.
         goo.carry_to(cx + 300.0, cy, (0.0, 0.0));
-        let leash = LINK_MAX * LINKS as f32;
-        assert!(goo.contains(cx + 300.0 - leash + 10.0, cy));
+        assert!(!goo.calm());
+        let leash: f32 = LEASH.iter().sum();
+        assert!(goo.contains(cx + 300.0 - LEASH[0], cy));
+        assert!(goo.contains(cx + 300.0 - leash + 2.0, cy));
+        assert!(!goo.contains(cx + 300.0 - leash - CARRY_R, cy));
         assert!(
-            !goo.contains(cx + 300.0 - leash - 20.0, cy),
-            "the tail has a limit"
+            !goo.contains(cx + 300.0 - LEASH[0], cy + CARRY_R - 3.0),
+            "stretched thin"
         );
-        // The window moving under a still pointer drags the tail the other way.
+        // The window moving under a still pointer leaves the water behind.
         goo.carry_to(cx, cy, (0.0, 0.0));
         while goo.step(1.0 / 60.0) {}
         goo.carry_to(cx, cy, (0.0, 40.0));
         assert!(goo.contains(cx, cy - 30.0) && !goo.contains(cx, cy + 30.0));
+        let mut steps = 0;
+        while goo.step(1.0 / 60.0) {
+            steps += 1;
+            assert!(steps < 600, "the water never settles");
+        }
+        assert!(goo.calm() && !goo.contains(cx, cy - 30.0));
         let buf = goo.render(1.0, WIDTH as u32, HEIGHT as u32);
         assert_eq!(
             buf.as_slice()[cy as usize * WIDTH as usize + cx as usize].a,
             255
         );
-        let mut steps = 0;
-        while goo.step(1.0 / 60.0) {
-            steps += 1;
-            assert!(steps < 600, "the tail never settles");
-        }
-        assert!(!goo.contains(cx, cy - 30.0));
         goo.land(Anchor::BottomRight, Look::Drop);
         assert!(!goo.carried());
         assert_eq!(goo.shape().w, CARRY_R * 2.0);
@@ -883,5 +964,37 @@ mod tests {
         );
         assert!(close < open, "close {close} open {open}");
         assert!(close <= 36, "closing took {close} frames");
+    }
+
+    #[test]
+    fn a_border_colours_the_rim_and_leaves_the_middle_black() {
+        let mut goo = Goo::new(Pose::open(200.0));
+        assert!(goo.set_border(Some(Border {
+            rgb: [255, 255, 255],
+            gradient: false,
+            phase: 0.0,
+        })));
+        let buf = goo.render(1.0, WIDTH as u32, HEIGHT as u32);
+        let at = |x: f32, y: f32| buf.as_slice()[y as usize * WIDTH as usize + x as usize];
+        let (px, py, w, h) = goo.pill();
+        let rim = at(px + w / 2.0, py + 0.5);
+        assert!(rim.a == 255 && rim.r > 100, "{rim:?}");
+        let rim = at(px + 0.5, py + h / 2.0);
+        assert!(rim.a == 255 && rim.r > 100, "{rim:?}");
+        let middle = at(px + w / 2.0, py + h / 2.0);
+        assert_eq!((middle.r, middle.a), (0, 255));
+        assert_eq!(at(px + w / 2.0, py + 6.0).r, 0);
+        assert_eq!(at(px - 8.0, py + h / 2.0).a, 0);
+        // A sweep has different colours on opposite sides.
+        goo.set_border(Some(Border {
+            rgb: [0, 0, 0],
+            gradient: true,
+            phase: 0.0,
+        }));
+        let buf = goo.render(1.0, WIDTH as u32, HEIGHT as u32);
+        let at = |x: f32, y: f32| buf.as_slice()[y as usize * WIDTH as usize + x as usize];
+        let (l, r) = (at(px + 0.5, py + h / 2.0), at(px + w - 0.5, py + h / 2.0));
+        assert_ne!((l.r, l.g, l.b), (r.r, r.g, r.b));
+        assert!(!goo.set_border(goo.border));
     }
 }
