@@ -1469,6 +1469,8 @@ export component Island inherits Window {
     in property <string> reminder-icon: "\u{EA8F}";
     /// The resting pill's message was clicked.
     callback pill-clicked();
+    /// The bar at the top of the open panel was pressed: a drag may follow.
+    callback grip-pressed();
     /// A field was clicked: the island must take the keyboard.
     callback wants-keys();
     /// Escape in a field: give the keyboard back.
@@ -1746,6 +1748,28 @@ export component Island inherits Window {
         clip: true;
         visible: root.content > 0.05;
         opacity: max(0, root.content * 1.4 - 0.4);
+
+        // Drag the island by this bar while it is open.
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 5px;
+            width: 36px;
+            height: 4px;
+            border-radius: 2px;
+            background: grip.has-hover ? #ffffff90 : #ffffff38;
+            grip := TouchArea {
+                x: -14px;
+                y: -5px;
+                width: 64px;
+                height: 14px;
+                mouse-cursor: move;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                        root.grip-pressed();
+                    }
+                }
+            }
+        }
 
         HorizontalLayout {
             x: 20px;

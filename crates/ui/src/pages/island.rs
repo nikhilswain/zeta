@@ -14,6 +14,7 @@ pub struct IslandView {
     pub position: usize,
     pub look: usize,
     pub open_on_click: bool,
+    pub follow_app: bool,
 }
 
 /// The Island page's choices, in the order its lists show them.
@@ -42,6 +43,7 @@ pub enum IslandChange {
     Position(usize),
     Look(usize),
     OpenOnClick(bool),
+    FollowApp(bool),
     ClearShelf,
 }
 

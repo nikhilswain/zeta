@@ -19,16 +19,19 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
 - The island can sit in eight spots: top centre (as before), top left, top
   right, left side, right side, bottom centre, bottom left, bottom right.
   Spots other than the top centre keep clear of the taskbar.
-- Drag the closed island to move it: it turns into a water drop with a tail
-  that trails the pointer, and when let go it glides to the nearest spot.
+- Drag the island to move it (when open, by the small bar at its top): it
+  turns into a blob of water with a long tail that bends and whips behind
+  the pointer, and when let go it glides to the nearest spot.
+- With several screens it follows the app in front; dragging it to a screen
+  keeps it there (the "Follow the app in front" switch turns that back on).
 - Two looks: the pill, or a small round drop. "Automatic" (the default)
-  shows the pill at the top centre and the drop anywhere else. On the left
+  shows the pill on the four edges and the drop in the corners. On the left
   and right edges the pill stands upright and the panel opens sideways
   from the edge.
 - Opens on hover (default) or on click; on click it closes when you click
   anywhere else.
 - Opening springs out like a droplet; closing is quicker than before.
-- All of it is on the Island settings page (Position, Look, Opens).
+- All of it is on the Island settings page (Position, Look, Opens, Follow the app in front).
 - Site work: a line or two on the island's feature page, and the demo could
   show a corner drop and the drag.
 

@@ -13,6 +13,8 @@ pub struct Presence {
     open: bool,
     /// Opens on a click and closes on a press outside, not on hover.
     click: bool,
+    /// Just put down under the pointer: stay closed until it moves away.
+    hold: bool,
     inside_since: Option<u64>,
     left_at: Option<u64>,
 }
@@ -32,6 +34,13 @@ impl Presence {
         if file_over {
             self.inside_since = None;
             return Pose::Drop;
+        }
+        if self.hold {
+            self.hold = inside;
+            self.inside_since = None;
+            if inside {
+                return Pose::Rest { wide };
+            }
         }
         if self.click {
             self.inside_since = None;
@@ -69,6 +78,12 @@ impl Presence {
     pub fn open_now(&mut self, t_ms: u64) {
         self.open = true;
         self.left_at = Some(t_ms);
+    }
+
+    /// Stay closed until the pointer has left.
+    pub fn rest_until_left(&mut self) {
+        self.close_now();
+        self.hold = true;
     }
 
     pub fn click_mode(&mut self, on: bool) {
@@ -272,5 +287,26 @@ mod tests {
             p.update(60_010, false, false, false, size),
             Pose::Rest { wide: false }
         );
+    }
+
+    #[test]
+    fn put_down_under_the_pointer_it_stays_closed_until_the_pointer_leaves() {
+        let mut p = Presence::default();
+        let size = (OPEN_WIDTH, 200.0);
+        p.rest_until_left();
+        assert_eq!(
+            p.update(0, true, false, false, size),
+            Pose::Rest { wide: false }
+        );
+        assert_eq!(
+            p.update(9_000, true, false, false, size),
+            Pose::Rest { wide: false }
+        );
+        p.update(9_010, false, false, false, size);
+        p.update(9_020, true, false, false, size);
+        assert!(matches!(
+            p.update(9_020 + OPEN_AFTER_MS, true, false, false, size),
+            Pose::Open { .. }
+        ));
     }
 }

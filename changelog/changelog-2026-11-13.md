@@ -5,3 +5,7 @@
 ## Added
 
 - 21:00 — Island: drag it to any of eight spots as a water drop that glides to the nearest one; upright pill on the side edges opening sideways; open on hover or on click; droplet-like opening and quicker closing
+
+## Changed
+
+- 21:41 — Island drag: a long fluid tail, a bar to drag it by while open, it stays closed after a drop and stays on the screen it was dropped on (Follow the app in front switch); Automatic look is the pill on edges and the drop in corners

@@ -257,6 +257,8 @@ struct Surface {
     goo: Goo,
     presence: Presence,
     file_over: Rc<Cell<bool>>,
+    /// The open panel's drag bar was pressed.
+    grip: Rc<Cell<bool>>,
     dropped: Rc<RefCell<Vec<Dropped>>>,
     /// Our own drop target is in place (it replaces winit's).
     drop_ready: bool,
@@ -469,6 +471,11 @@ impl Surface {
             }
         };
         let file_over = Rc::new(Cell::new(false));
+        let grip = Rc::new(Cell::new(false));
+        ui.on_grip({
+            let grip = grip.clone();
+            move || grip.set(true)
+        });
         let dropped = Rc::new(RefCell::new(Vec::new()));
         wire(&ui, runtime, extras);
         let first = if popup {
@@ -493,6 +500,7 @@ impl Surface {
             hidden: true,
             placed: None,
             drag: None,
+            grip,
             created: false,
             life: PopupLife::default(),
             clips_gen: 0,
@@ -540,17 +548,37 @@ impl Surface {
     ) -> bool {
         let scale = self.ui.window().scale_factor();
         let size = self.size_px();
-        let move_to = |s: &mut Self, head: (f32, f32), from: (f32, f32)| {
-            s.goo
-                .carry_move((head.0 - from.0) / scale, (head.1 - from.1) / scale);
-            s.ui.window().set_position(slint::PhysicalPosition::new(
+        // The window stays whole on the screen under the pointer, and the
+        // blob moves inside it.
+        let move_to = |s: &mut Self, head: (f32, f32)| {
+            let window = s.ui.window();
+            let mut want = (
                 head.0.round() as i32 - size.0 / 2,
                 head.1.round() as i32 - size.1 / 2,
-            ));
+            );
+            if let Some(monitor) = os::monitor_at(head.0 as i32, head.1 as i32) {
+                let full = monitor.full;
+                want.0 = want.0.min(full.right - size.0).max(full.left);
+                want.1 = want.1.min(full.bottom - size.1).max(full.top);
+            }
+            let was = window.position();
+            if (was.x, was.y) != want {
+                window.set_position(slint::PhysicalPosition::new(want.0, want.1));
+            }
+            s.goo.carry_to(
+                (head.0 - want.0 as f32) / scale,
+                (head.1 - want.1 as f32) / scale,
+                (
+                    (want.0 - was.x) as f32 / scale,
+                    (want.1 - was.y) as f32 / scale,
+                ),
+            );
         };
         match self.drag.take() {
             None => {
-                if pressed && !inside {
+                if self.grip.take() && down {
+                    self.drag = Some(Drag::Armed(cursor));
+                } else if pressed && !inside {
                     self.presence.pressed_outside();
                 } else if pressed
                     && !self.presence.is_open()
@@ -564,12 +592,15 @@ impl Surface {
             Some(Drag::Armed(start)) => {
                 let travelled = (cursor.0 - start.0).abs().max((cursor.1 - start.1).abs());
                 if !down {
-                    self.presence.clicked();
+                    if !self.presence.is_open() {
+                        self.presence.clicked();
+                    }
                     false
                 } else if travelled > DRAG_START {
+                    self.presence.close_now();
                     self.goo.carry_start();
                     let head = (cursor.0 as f32, cursor.1 as f32);
-                    move_to(self, head, head);
+                    move_to(self, head);
                     self.drag = Some(Drag::Carrying { head });
                     true
                 } else {
@@ -579,7 +610,8 @@ impl Surface {
             }
             Some(Drag::Carrying { head }) => {
                 let at = (cursor.0 as f32, cursor.1 as f32);
-                move_to(self, at, head);
+                let _ = head;
+                move_to(self, at);
                 if down {
                     self.drag = Some(Drag::Carrying { head: at });
                     return true;
@@ -592,7 +624,11 @@ impl Surface {
                 let anchor = nearest_anchor(cursor, rect(monitor.work));
                 let look = {
                     let mut runtime = runtime.borrow_mut();
-                    runtime.update(|s| s.island.position = anchor.key().into());
+                    runtime.update(|s| {
+                        s.island.position = anchor.key().into();
+                        s.island.follow_app = false;
+                        s.island.screen = [monitor.full.left, monitor.full.top];
+                    });
                     goo::Look::for_setting(&runtime.settings().island.look, anchor)
                 };
                 let origin = anchored_origin(rect(monitor.full), rect(monitor.work), size, anchor);
@@ -623,7 +659,6 @@ impl Surface {
                 at,
             }) => {
                 let now = Instant::now();
-                let from = head;
                 let h = now.duration_since(at).as_secs_f32().min(0.05) / 2.0;
                 for _ in 0..2 {
                     vel.0 += (-260.0 * (head.0 - target.0) - 24.0 * vel.0) * h;
@@ -638,9 +673,10 @@ impl Surface {
                     self.placed = Some(key);
                     self.show_at(origin);
                     self.dirty = true;
+                    self.presence.rest_until_left();
                     false
                 } else {
-                    move_to(self, head, from);
+                    move_to(self, head);
                     self.drag = Some(Drag::Settling {
                         head,
                         vel,
@@ -1191,7 +1227,7 @@ impl Inner {
                 }
             }
         }
-        let (items, hide_fullscreen, shake_on, clips_ready, place, open_on_click) = {
+        let (items, hide_fullscreen, shake_on, clips_ready, place, open_on_click, pin) = {
             let runtime = self.runtime.borrow();
             let settings = runtime.settings();
             let anchor = goo::Anchor::from_key(&settings.island.position);
@@ -1205,6 +1241,7 @@ impl Inner {
                     goo::Look::for_setting(&settings.island.look, anchor),
                 ),
                 settings.island.open_on_click,
+                (!settings.island.follow_app).then_some(settings.island.screen),
             )
         };
         self.watch_music();
@@ -1279,7 +1316,11 @@ impl Inner {
                 && !top.carrying()
                 && let Some(foreground) = os::foreground()
             {
-                let full = foreground.monitor.full;
+                // Its own screen when it was put on one, else the app's.
+                let monitor = pin
+                    .and_then(|at| os::monitor_at(at[0] + 8, at[1] + 8))
+                    .unwrap_or(foreground.monitor);
+                let full = monitor.full;
                 let covered = hide_fullscreen
                     && is_fullscreen(
                         rect(foreground.window),
@@ -1297,7 +1338,7 @@ impl Inner {
                         top.placed = Some(key);
                         top.goo.set_place(place.0, place.1);
                         top.ui.set_frame(&top.goo);
-                        let work = rect(foreground.monitor.work);
+                        let work = rect(monitor.work);
                         top.show_at(anchored_origin(rect(full), work, size, place.0));
                     } else if top.goo.look() != place.1 && !top.presence.is_open() {
                         top.goo.set_place(place.0, place.1);
@@ -3554,7 +3595,10 @@ fn smoke_step(
     }
     if name == "carry" {
         shape.carry_start();
-        shape.carry_move(64.0, 26.0);
+        let (cx, cy) = (goo::WIDTH / 2.0, goo::HEIGHT / 2.0);
+        shape.carry_to(cx + 50.0, cy, (0.0, 0.0));
+        shape.carry_to(cx + 90.0, cy + 40.0, (0.0, 0.0));
+        shape.carry_to(cx + 100.0, cy + 90.0, (0.0, 0.0));
     }
     ui.set_frame(&shape);
     slint::Timer::single_shot(Duration::from_millis(300), move || {

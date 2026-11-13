@@ -1068,6 +1068,10 @@ impl IslandUi {
         self.window.set_reminder_icon(glyph.into());
     }
 
+    pub fn on_grip(&self, f: impl Fn() + 'static) {
+        self.window.on_grip_pressed(f);
+    }
+
     pub fn on_pill(&self, f: impl Fn() + 'static) {
         self.window.on_pill_clicked(f);
     }

@@ -18,6 +18,8 @@ export global Notch {
     callback look-picked(int);
     in-out property <int> opens;
     callback opens-picked(int);
+    in-out property <bool> follow;
+    callback follow-toggled(bool);
     callback on-toggled(bool);
     callback lyrics-online-toggled(bool);
     callback hide-fullscreen-toggled(bool);
@@ -48,7 +50,7 @@ export component IslandPage inherits VerticalLayout {
         SettingCard {
             nested: true;
             title: "Position";
-            description: "Where on the screen it sits. You can also drag the island there";
+            description: "Where on the screen it sits. You can also drag the island there, by the bar at its top when it is open";
             ComboBox {
                 width: 160px;
                 model: ["Top centre", "Top left", "Top right", "Left side", "Right side", "Bottom centre", "Bottom left", "Bottom right"];
@@ -59,7 +61,7 @@ export component IslandPage inherits VerticalLayout {
         SettingCard {
             nested: true;
             title: "Look";
-            description: "Automatic shows the pill at the top centre and a small drop anywhere else";
+            description: "Automatic shows the pill on the four edges and a small drop in the corners";
             ComboBox {
                 width: 160px;
                 model: ["Automatic", "Pill", "Drop"];
@@ -76,6 +78,16 @@ export component IslandPage inherits VerticalLayout {
                 model: ["On hover", "On click"];
                 current-index <=> Notch.opens;
                 selected => { Notch.opens-picked(self.current-index); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Follow the app in front";
+            description: "With more than one screen, it moves to the one you are working on. Dragging it to a screen turns this off";
+            OnOffSwitch {
+                checked <=> Notch.follow;
+                label: "Follow the app in front";
+                toggled(on) => { Notch.follow-toggled(on); }
             }
         }
         SettingCard {

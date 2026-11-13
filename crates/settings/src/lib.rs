@@ -293,9 +293,14 @@ pub struct IslandSettings {
     /// top, top-left, top-right, left, right, bottom, bottom-left or
     /// bottom-right.
     pub position: String,
+    /// With several screens, move to the one the app in front is on.
+    /// Dragging the island to a screen turns this off.
+    pub follow_app: bool,
+    /// Top-left of the screen it stays on when `follow_app` is off.
+    pub screen: [i32; 2],
     /// Open on a click (and close on a click outside) instead of on hover.
     pub open_on_click: bool,
-    /// pill, drop, or auto (the pill at the top centre, the drop elsewhere).
+    /// pill, drop, or auto (the pill on an edge, the drop in a corner).
     pub look: String,
 }
 
@@ -307,6 +312,8 @@ impl Default for IslandSettings {
             shake: true,
             lyrics_online: false,
             position: "top".into(),
+            follow_app: true,
+            screen: [0, 0],
             open_on_click: false,
             look: "auto".into(),
         }

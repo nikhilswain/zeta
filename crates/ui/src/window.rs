@@ -1228,6 +1228,7 @@ impl SettingsUi {
         notch.set_position(view.position as i32);
         notch.set_look(view.look as i32);
         notch.set_opens(i32::from(view.open_on_click));
+        notch.set_follow(view.follow_app);
     }
 
     pub fn on_island(&self, f: impl Fn(IslandChange) + 'static) {
@@ -1241,6 +1242,7 @@ impl SettingsUi {
         notch.on_hide_fullscreen_toggled(send(IslandChange::HideFullscreen));
         notch.on_shake_toggled(send(IslandChange::Shake));
         notch.on_lyrics_online_toggled(send(IslandChange::LyricsOnline));
+        notch.on_follow_toggled(send(IslandChange::FollowApp));
         let g = f.clone();
         notch.on_position_picked(move |i| g(IslandChange::Position(i.max(0) as usize)));
         let g = f.clone();
@@ -1849,6 +1851,7 @@ mod tests {
             position: 6,
             look: 2,
             open_on_click: true,
+            follow_app: true,
         });
         let notch = ui.window.global::<Notch>();
         assert!(notch.get_lyrics_online());
@@ -1869,6 +1872,7 @@ mod tests {
         notch.invoke_position_picked(3);
         notch.invoke_look_picked(1);
         notch.invoke_opens_picked(0);
+        notch.invoke_follow_toggled(false);
         notch.invoke_clear_shelf();
         assert_eq!(
             *seen.borrow(),
@@ -1880,6 +1884,7 @@ mod tests {
                 IslandChange::Position(3),
                 IslandChange::Look(1),
                 IslandChange::OpenOnClick(false),
+                IslandChange::FollowApp(false),
                 IslandChange::ClearShelf,
             ]
         );
