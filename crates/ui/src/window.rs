@@ -1422,7 +1422,7 @@ impl SettingsUi {
     }
 
     fn set_page(&self, page: Page) {
-        apply_page(&self.window, page);
+        show(&self.window, &self.state, page);
     }
 }
 
@@ -1559,8 +1559,41 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items))
 }
 
-fn navigate(window: &SettingsWindow, state: &Rc<RefCell<State>>, page: Page) {
+/// A group with a single page and nothing else to list opens that page.
+fn lone_page(group: FeatureGroup, installed: &[Feature]) -> Option<PageId> {
+    let mut pages = PageId::ALL
+        .into_iter()
+        .filter(|id| nav::group_of(*id) == group && page_visible(&Page::Feature(*id), installed));
+    let only = pages.next()?;
+    let extras = group_features(installed)
+        .iter()
+        .any(|f| f.group == group.id());
+    (pages.next().is_none() && !extras).then_some(only)
+}
+
+/// Show `page`, or the single page of its group; returns what was shown.
+fn show(window: &SettingsWindow, state: &Rc<RefCell<State>>, page: Page) -> Page {
+    let lone = |group| lone_page(group, &state.borrow().installed);
+    let (page, flat) = match page {
+        Page::Group(group) => match lone(group) {
+            Some(id) => (Page::Feature(id), true),
+            None => (page, false),
+        },
+        Page::Feature(id) => (page, lone(nav::group_of(id)).is_some()),
+        _ => (page, false),
+    };
     apply_page(window, page);
+    if flat {
+        // No group page to go back to: the title stands alone.
+        let nav = window.global::<Nav>();
+        let last: Vec<Crumb> = nav.get_crumbs().iter().last().into_iter().collect();
+        nav.set_crumbs(model(last));
+    }
+    page
+}
+
+fn navigate(window: &SettingsWindow, state: &Rc<RefCell<State>>, page: Page) {
+    let page = show(window, state, page);
     let callback = state.borrow().on_navigate.clone();
     if let Some(callback) = callback {
         callback(page);
@@ -1921,6 +1954,28 @@ mod tests {
                 IslandChange::ClearShelf,
             ]
         );
+    }
+
+    #[test]
+    fn a_group_with_one_page_opens_it_with_no_group_crumb() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = SettingsUi::new().expect("window");
+        ui.set_installed(&[
+            Feature::KeepAwake,
+            Feature::ClipboardHistory,
+            Feature::Shelf,
+        ]);
+        let nav = ui.window.global::<Nav>();
+        let crumbs = |nav: &Nav| -> Vec<String> {
+            nav.get_crumbs()
+                .iter()
+                .map(|c| c.label.to_string())
+                .collect()
+        };
+        nav.invoke_navigate("energyDisplay".into());
+        assert_eq!(nav.get_current(), "keep-awake");
+        assert_eq!(crumbs(&nav), ["Keep awake"]);
+        assert_eq!(nav.get_section(), "energyDisplay");
     }
 
     #[test]

@@ -68,7 +68,8 @@ component PageCard inherits SettingCard {
             label: card.title;
             toggled(on) => { Home.toggle(card.key, on); }
         }
-        if !card.has-switch: Chevron { }
+        if card.has-switch: Rectangle { width: 8px; }
+        Chevron { }
     }
 }
 

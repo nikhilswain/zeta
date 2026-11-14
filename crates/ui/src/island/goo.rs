@@ -198,7 +198,15 @@ pub fn shape_for(pose: Pose, look: Look, anchor: Anchor) -> Shape {
             content: 1.0,
             ..pill(
                 width.clamp(200.0, WIDTH - 2.0 * (MELT + 2.0)),
-                height.clamp(60.0, HEIGHT - edge - 4.0),
+                // An upright pill opens into a panel at least as tall as
+                // itself, so the pointer that opened it is still inside.
+                height
+                    .max(if anchor.sideways() && !round {
+                        204.0
+                    } else {
+                        0.0
+                    })
+                    .clamp(60.0, HEIGHT - edge - 4.0),
             )
         },
     }
@@ -996,5 +1004,16 @@ mod tests {
         let (l, r) = (at(px + 0.5, py + h / 2.0), at(px + w - 0.5, py + h / 2.0));
         assert_ne!((l.r, l.g, l.b), (r.r, r.g, r.b));
         assert!(!goo.set_border(goo.border));
+    }
+
+    #[test]
+    fn an_upright_pill_opens_at_least_as_tall_as_it_was() {
+        let hover = shape_for(Pose::Hover, Look::Pill, Anchor::Right);
+        let open = shape_for(Pose::open(130.0), Look::Pill, Anchor::Right);
+        assert!(open.h >= hover.h, "{} < {}", open.h, hover.h);
+        assert_eq!(
+            shape_for(Pose::open(130.0), Look::Pill, Anchor::Top).h,
+            130.0
+        );
     }
 }

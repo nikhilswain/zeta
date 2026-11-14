@@ -104,7 +104,8 @@ export component SettingCard inherits Rectangle {
     in property <bool> one-line;
     callback clicked;
 
-    min-height: root.nested ? 52px : 68px;
+    // Wrapped text does not push a card taller by itself: measure it.
+    min-height: max(root.nested ? 52px : 68px, heading.preferred-height + (root.description == "" ? 0px : detail.preferred-height + 2px) + 20px);
     border-radius: root.nested ? 0px : 6px;
     background: root.highlighted ? Tone.highlight : (root.clickable && link.has-hover) ? Tone.card-hover : Tone.card;
     border-width: root.nested ? 0px : 1px;
@@ -138,14 +139,16 @@ export component SettingCard inherits Rectangle {
             alignment: center;
             spacing: 2px;
             horizontal-stretch: 1;
-            Text {
+            heading := Text {
                 text: root.title;
                 font-size: 14px;
                 wrap: word-wrap;
                 color: Palette.foreground;
             }
-            if root.description != "": Text {
+            detail := Text {
                 text: root.description;
+                visible: root.description != "";
+                height: root.description == "" ? 0px : self.preferred-height;
                 font-size: 12px;
                 wrap: root.one-line ? no-wrap : word-wrap;
                 overflow: elide;

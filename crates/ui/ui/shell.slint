@@ -103,6 +103,29 @@ component SearchBox {
 component Breadcrumb inherits HorizontalLayout {
     spacing: 12px;
     alignment: start;
+    if Nav.crumbs.length > 1: Rectangle {
+        width: 36px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 36px;
+                border-radius: 4px;
+                background: back.has-hover ? Tone.card-hover : transparent;
+                accessible-role: button;
+                accessible-label: "Back";
+                accessible-action-default => { back.clicked(); }
+                Icon {
+                    text: "\u{E72B}";
+                    font-size: 16px;
+                    color: Palette.foreground;
+                }
+                back := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Nav.navigate(Nav.crumbs[Nav.crumbs.length - 2].key); }
+                }
+            }
+        }
+    }
     for crumb[i] in Nav.crumbs: HorizontalLayout {
         spacing: 12px;
         Text {
