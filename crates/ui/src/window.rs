@@ -1181,6 +1181,11 @@ impl SettingsUi {
         wheel.set_smooth(view.smooth);
         wheel.set_frames(frames_value(view.frames as i32) as i32);
         wheel.set_linear(view.linear);
+        wheel.set_drag_on(view.drag_on);
+        wheel.set_drag_trigger(view.drag_trigger as i32);
+        wheel.set_drag_gesture(view.drag_gesture as i32);
+        wheel.set_drag_speed(view.drag_speed as i32);
+        wheel.set_drag_reverse(view.drag_reverse);
         wheel.set_excluded(model(
             view.excluded
                 .iter()
@@ -1290,6 +1295,15 @@ impl SettingsUi {
         wheel.on_toggled(send(ScrollChange::On));
         wheel.on_smooth_toggled(send(ScrollChange::Smooth));
         wheel.on_linear_toggled(send(ScrollChange::Linear));
+        wheel.on_drag_toggled(send(ScrollChange::DragOn));
+        wheel.on_drag_reverse_toggled(send(ScrollChange::DragReverse));
+        let pick = |make: fn(usize) -> ScrollChange| {
+            let f = f.clone();
+            move |index: i32| f(make(index.max(0) as usize))
+        };
+        wheel.on_drag_trigger_picked(pick(ScrollChange::DragTrigger));
+        wheel.on_drag_gesture_picked(pick(ScrollChange::DragGesture));
+        wheel.on_drag_speed_picked(pick(ScrollChange::DragSpeed));
         wheel.on_vertical_picked({
             let f = f.clone();
             move |index| f(ScrollChange::InvertVertical(index == 1))

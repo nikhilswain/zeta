@@ -29,7 +29,17 @@ pub struct ScrollView {
     pub excluded: Vec<String>,
     /// `Some(reversed)` when a precision touchpad is present.
     pub touchpad_reversed: Option<bool>,
+    /// Scrolling without a wheel; the numbers index [`DRAG_TRIGGERS`],
+    /// [`DRAG_GESTURES`] and the speeds slow, normal, fast.
+    pub drag_on: bool,
+    pub drag_trigger: usize,
+    pub drag_gesture: usize,
+    pub drag_speed: usize,
+    pub drag_reverse: bool,
 }
+
+pub const DRAG_TRIGGERS: [&str; 4] = ["right", "middle", "back", "keys"];
+pub const DRAG_GESTURES: [&str; 2] = ["swipe", "circle"];
 
 /// A change made on the page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +56,11 @@ pub enum ScrollChange {
     Unexclude(String),
     BrowseForApp,
     FlipTouchpad,
+    DragOn(bool),
+    DragTrigger(usize),
+    DragGesture(usize),
+    DragSpeed(usize),
+    DragReverse(bool),
     OpenTouchpadSettings,
 }
 

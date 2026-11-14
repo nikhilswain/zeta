@@ -163,6 +163,15 @@ pub struct MouseSettings {
     /// Programs (comma-separated, like `discord.exe`) where the side buttons
     /// go Back and Forward.
     pub back_forward_apps: String,
+    /// Scroll by moving the mouse while a trigger is held.
+    pub drag_scroll: bool,
+    /// right (also when empty), middle, back, or keys (Ctrl+Alt).
+    pub drag_trigger: String,
+    /// swipe (also when empty) or circle.
+    pub drag_gesture: String,
+    /// -1 slow, 0 normal, 1 fast.
+    pub drag_speed: i8,
+    pub drag_reverse: bool,
 }
 
 /// Pins, shown first in the command bar, in order.

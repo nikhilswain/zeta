@@ -15,6 +15,20 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
 
 ## To do
 
+### 2026-11-14 · Scroll without a wheel (Scrolling page)
+- For a mouse with a broken or missing wheel: hold a trigger and move the
+  mouse to scroll. The pointer stays where it is while you scroll.
+- Hold: right button (default), middle button, back side button, or Ctrl+Alt.
+  A plain click of the button still works as a click.
+- Movement: Swipe (drag the page like a touchscreen, up, down or sideways)
+  or Circle (turn the mouse clockwise to go down, the other way to go up;
+  about 30 degrees a notch, so small circles scroll forever).
+- Speed (slow, normal, fast) and Reverse direction.
+- Off by default. It is a switch on the Scrolling page, not a feature of its
+  own, so the feature count does not change.
+- Site work: a section on the scrolling feature page; a guide like "scroll
+  without a mouse wheel on Windows" fits.
+
 ### 2026-11-13 · Island position, look, drag and click
 - The island can sit in eight spots: top centre (as before), top left, top
   right, left side, right side, bottom centre, bottom left, bottom right.

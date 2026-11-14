@@ -37,6 +37,8 @@ pub trait Services {
     fn snippets(&mut self, list: Option<crate::snippets::List>);
     /// Side buttons go Back/Forward in these programs; `None` stops it.
     fn side_buttons(&mut self, apps: Option<Vec<String>>);
+    /// Scroll by moving the mouse while a trigger is held; `None` stops it.
+    fn drag_scroll(&mut self, config: Option<zeta_win::dragscroll::Config>);
 }
 
 pub struct RealServices {
@@ -44,6 +46,7 @@ pub struct RealServices {
     scroll: Option<ScrollHook>,
     snippets: Option<crate::snippets::Snippets>,
     side_buttons: Option<zeta_win::sidebuttons::SideButtons>,
+    drag_scroll: Option<zeta_win::dragscroll::DragScroll>,
     hotkeys: zeta_win::hotkeys::Hotkeys,
 }
 
@@ -54,6 +57,7 @@ impl RealServices {
             scroll: None,
             snippets: None,
             side_buttons: None,
+            drag_scroll: None,
             hotkeys,
         }
     }
@@ -111,6 +115,23 @@ impl Services for RealServices {
                     self.side_buttons = Some(running);
                 }
                 Err(err) => elog!("side buttons: cannot start: {err}"),
+            },
+        }
+    }
+    fn drag_scroll(&mut self, config: Option<zeta_win::dragscroll::Config>) {
+        match (config, &self.drag_scroll) {
+            (None, _) => {
+                if self.drag_scroll.take().is_some() {
+                    out!("drag scroll: mouse hook removed");
+                }
+            }
+            (Some(config), Some(running)) => running.update(config),
+            (Some(config), None) => match zeta_win::dragscroll::DragScroll::start(config) {
+                Ok(running) => {
+                    out!("drag scroll: mouse hook installed");
+                    self.drag_scroll = Some(running);
+                }
+                Err(err) => elog!("drag scroll: cannot start: {err}"),
             },
         }
     }
@@ -712,6 +733,28 @@ impl<S: Services> Runtime<S> {
             (self.settings.is_installed(Feature::MouseNavigation) && !side.is_empty())
                 .then_some(side),
         );
+        let mouse = &self.settings.mouse;
+        self.services.drag_scroll(mouse.drag_scroll.then(|| {
+            use zeta_win::dragscroll::{Config, Gesture, Trigger};
+            Config {
+                trigger: match mouse.drag_trigger.as_str() {
+                    "middle" => Trigger::Middle,
+                    "back" => Trigger::Back,
+                    "keys" => Trigger::Keys,
+                    _ => Trigger::Right,
+                },
+                gesture: match mouse.drag_gesture.as_str() {
+                    "circle" => Gesture::Circle,
+                    _ => Gesture::Swipe,
+                },
+                speed: match mouse.drag_speed {
+                    i8::MIN..=-1 => 0.55,
+                    0 => 1.0,
+                    _ => 1.8,
+                },
+                reverse: mouse.drag_reverse,
+            }
+        }));
         self.unavailable_hotkeys = self.services.configure_hotkeys(&self.settings);
 
         let preferences = scroll_preferences(&self.settings);
@@ -861,6 +904,7 @@ mod tests {
     impl Services for Fake {
         fn snippets(&mut self, _: Option<crate::snippets::List>) {}
         fn side_buttons(&mut self, _: Option<Vec<String>>) {}
+        fn drag_scroll(&mut self, _: Option<zeta_win::dragscroll::Config>) {}
         fn scroll_start(&mut self, _: zeta_scroll::Preferences) -> Result<(), String> {
             let mut state = self.0.borrow_mut();
             match state.scroll_error.clone() {

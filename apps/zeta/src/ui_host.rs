@@ -1255,6 +1255,21 @@ impl UiHost {
                     .borrow_mut()
                     .update(|s| s.scroll.frames_per_notch = frames),
                 ScrollChange::Linear(on) => runtime.borrow_mut().update(|s| s.scroll.linear = on),
+                ScrollChange::DragOn(on) => {
+                    runtime.borrow_mut().update(|s| s.mouse.drag_scroll = on)
+                }
+                ScrollChange::DragReverse(on) => {
+                    runtime.borrow_mut().update(|s| s.mouse.drag_reverse = on)
+                }
+                ScrollChange::DragTrigger(i) => runtime.borrow_mut().update(|s| {
+                    s.mouse.drag_trigger = zeta_ui::pages::scrolling::DRAG_TRIGGERS[i.min(3)].into()
+                }),
+                ScrollChange::DragGesture(i) => runtime.borrow_mut().update(|s| {
+                    s.mouse.drag_gesture = zeta_ui::pages::scrolling::DRAG_GESTURES[i.min(1)].into()
+                }),
+                ScrollChange::DragSpeed(i) => runtime
+                    .borrow_mut()
+                    .update(|s| s.mouse.drag_speed = i.min(2) as i8 - 1),
                 ScrollChange::Exclude(entry) => {
                     let message = exclude_app(&mut runtime.borrow_mut(), &entry);
                     ui.set_app_error(message);
@@ -1716,6 +1731,17 @@ fn scroll_view(runtime: &Runtime) -> ScrollView {
         linear: scroll.linear,
         excluded: parse_excluded(&scroll.excluded),
         touchpad_reversed: zeta_win::touchpad_scroll_direction().map(|direction| direction == 1),
+        drag_on: settings.mouse.drag_scroll,
+        drag_trigger: zeta_ui::pages::scrolling::DRAG_TRIGGERS
+            .iter()
+            .position(|k| *k == settings.mouse.drag_trigger)
+            .unwrap_or(0),
+        drag_gesture: zeta_ui::pages::scrolling::DRAG_GESTURES
+            .iter()
+            .position(|k| *k == settings.mouse.drag_gesture)
+            .unwrap_or(0),
+        drag_speed: (settings.mouse.drag_speed.clamp(-1, 1) + 1) as usize,
+        drag_reverse: settings.mouse.drag_reverse,
     }
 }
 

@@ -36,7 +36,7 @@ use crate::{Error, Result};
 /// Marks events this app synthesised, so the hook never processes them twice.
 /// Deliberately 32-bit: `dwExtraInfo` reaches a low-level hook truncated to its
 /// low half, so a wider tag would never compare equal.
-const ZETA_TAG: usize = 0x5A45_5441; // "ZETA"
+pub(crate) const ZETA_TAG: usize = 0x5A45_5441; // "ZETA"
 
 const TIMER_ID: usize = 1;
 /// One frame every 16 ms; eight frames is a ~130 ms glide per notch.

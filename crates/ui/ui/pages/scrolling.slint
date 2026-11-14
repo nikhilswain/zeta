@@ -5,6 +5,16 @@ import { SettingCard, CardGroup, OnOffSwitch, InfoBar, Tone } from "../controls.
 
 export global Wheel {
     in-out property <bool> on;
+    in-out property <bool> drag-on;
+    in-out property <int> drag-trigger;
+    in-out property <int> drag-gesture;
+    in-out property <int> drag-speed;
+    in-out property <bool> drag-reverse;
+    callback drag-toggled(bool);
+    callback drag-trigger-picked(int);
+    callback drag-gesture-picked(int);
+    callback drag-speed-picked(int);
+    callback drag-reverse-toggled(bool);
     in property <string> status;
     in property <bool> failed;
     in property <bool> show-reverse;
@@ -53,6 +63,69 @@ component SectionTitle inherits Text {
 
 export component ScrollingPage inherits VerticalLayout {
     spacing: 4px;
+
+    CardGroup {
+        SettingCard {
+            icon: "\u{E7C9}";
+            title: "Scroll without a wheel";
+            description: Wheel.drag-trigger == 3
+                ? "Hold Ctrl and Alt and move the mouse to scroll"
+                : "Hold the button and move the mouse to scroll. A plain click still works as usual";
+            OnOffSwitch {
+                checked <=> Wheel.drag-on;
+                label: "Scroll without a wheel";
+                toggled(on) => { Wheel.drag-toggled(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Hold";
+            description: "What you hold down while moving the mouse";
+            ComboBox {
+                width: 190px;
+                enabled: Wheel.drag-on;
+                model: ["Right button", "Middle button", "Back side button", "Ctrl + Alt keys"];
+                current-index <=> Wheel.drag-trigger;
+                selected => { Wheel.drag-trigger-picked(self.current-index); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Movement";
+            description: Wheel.drag-gesture == 1
+                ? "Turn the mouse clockwise to go down, the other way to go up. Small circles scroll as far as you like"
+                : "Drag the page like a touchscreen: up, down or sideways";
+            ComboBox {
+                width: 190px;
+                enabled: Wheel.drag-on;
+                model: ["Swipe", "Circle"];
+                current-index <=> Wheel.drag-gesture;
+                selected => { Wheel.drag-gesture-picked(self.current-index); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Speed";
+            ComboBox {
+                width: 190px;
+                enabled: Wheel.drag-on;
+                model: ["Slow", "Normal", "Fast"];
+                current-index <=> Wheel.drag-speed;
+                selected => { Wheel.drag-speed-picked(self.current-index); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Reverse direction";
+            OnOffSwitch {
+                enabled: Wheel.drag-on;
+                checked <=> Wheel.drag-reverse;
+                label: "Reverse direction";
+                toggled(on) => { Wheel.drag-reverse-toggled(on); }
+            }
+        }
+    }
+    Rectangle { height: 12px; }
 
     InfoBar {
         message: "These settings change the mouse wheel. A touchpad keeps the direction Windows gives it; you can flip that at the bottom of this page.";
