@@ -376,7 +376,13 @@ pub fn read() -> Vec<Display> {
             if values.len() < 2 {
                 return Choice::default();
             }
-            let now = vcp(handle, control)
+            let read = vcp(handle, control);
+            // Some monitors list picture modes, will not say which is set,
+            // and ignore a change: leave the control out.
+            if read.is_none() && control == Control::Mode {
+                return Choice::default();
+            }
+            let now = read
                 .map(|(now, _)| now & 0xFF)
                 .filter(|now| values.contains(now));
             Choice { values, now }
