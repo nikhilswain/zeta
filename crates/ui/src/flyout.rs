@@ -68,6 +68,38 @@ pub fn recent(history: &History, n: usize) -> Vec<RecentItem> {
         .collect()
 }
 
+/// A screen whose brightness can be set; `index` is its place among all screens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Screen {
+    pub index: usize,
+    pub name: String,
+    pub now: u32,
+    pub max: u32,
+}
+
+thread_local! {
+    static WINDOW: RefCell<Option<slint::Weak<crate::Flyout>>> = const { RefCell::new(None) };
+    static SCREENS: RefCell<Vec<Screen>> = const { RefCell::new(Vec::new()) };
+}
+
+fn show_screens(screens: Vec<Screen>) {
+    if SCREENS.with(|s| *s.borrow() == screens) {
+        return;
+    }
+    if let Some(window) = WINDOW.with(|w| w.borrow().as_ref().and_then(|w| w.upgrade())) {
+        let rows: Vec<_> = screens
+            .iter()
+            .map(|s| crate::ScreenLevel {
+                name: s.name.as_str().into(),
+                level: s.now as i32,
+                top: s.max as i32,
+            })
+            .collect();
+        window.set_screens(Rc::new(VecModel::from(rows)).into());
+    }
+    SCREENS.with(|s| *s.borrow_mut() = screens);
+}
+
 /// A screen rectangle in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
@@ -120,8 +152,11 @@ pub struct FlyoutUi {
 
 impl FlyoutUi {
     pub fn new() -> Result<Self, slint::PlatformError> {
+        let window = crate::Flyout::new()?;
+        WINDOW.with(|w| *w.borrow_mut() = Some(window.as_weak()));
+        SCREENS.with(|s| s.borrow_mut().clear());
         Ok(Self {
-            window: crate::Flyout::new()?,
+            window,
             shown: Rc::default(),
         })
     }
@@ -163,6 +198,41 @@ impl FlyoutUi {
                 .set_recent(Rc::new(VecModel::from(labels)).into());
             shown.recent = recent;
         }
+    }
+
+    /// The brightness sliders; none hides the section.
+    pub fn set_screens(&self, screens: Vec<Screen>) {
+        show_screens(screens);
+    }
+
+    /// The same, from the thread that asked the monitors.
+    pub fn screens_sink(&self) -> impl Fn(Vec<Screen>) + Send + Clone + 'static {
+        |screens| {
+            let _ = slint::invoke_from_event_loop(move || show_screens(screens));
+        }
+    }
+
+    /// `f(index, value)`: a slider moved; `index` as in [`Screen`].
+    pub fn on_brightness(&self, f: impl Fn(usize, u32) + 'static) {
+        self.window.on_brightness(move |row, value| {
+            let Ok(value) = u32::try_from(value) else {
+                return;
+            };
+            // Remembered without touching the model, so the drag goes on.
+            let index = SCREENS.with(|s| {
+                let mut s = s.borrow_mut();
+                let screen = s.get_mut(row as usize)?;
+                screen.now = value.min(screen.max);
+                Some(screen.index)
+            });
+            if let Some(index) = index {
+                f(index, value);
+            }
+        });
+    }
+
+    pub fn on_resized(&self, f: impl Fn() + 'static) {
+        self.window.on_resized(f);
     }
 
     pub fn on_toggle(&self, f: impl Fn(Feature, bool) + 'static) {

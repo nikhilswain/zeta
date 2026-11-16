@@ -5,6 +5,7 @@
 ## Added
 
 - 22:45 — Displays page: per-screen brightness, contrast, picture mode, colour temperature, speaker volume, mute and input over DDC/CI; laptop panel brightness; zeta --displays lists them
+- 22:50 — Tray flyout: a brightness slider for each screen
 
 ## Open
 

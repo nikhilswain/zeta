@@ -26,7 +26,8 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
 - Picture modes the monitor does not name in a standard way show as
   "Mode 1", "Mode 2"...
 - Switching input asks first, because the monitor then stops showing the PC.
-- Nothing runs in the background: screens are read when the page opens or
+- The tray flyout has a brightness slider for each screen.
+- Nothing runs in the background: screens are read when the page or the tray flyout opens, or
   on Refresh, and a change is sent only when a control is moved.
 - The feature count is now 39.
 - Site work: `src/content/features/displays.md` (`appIds: ["brightness"]`),

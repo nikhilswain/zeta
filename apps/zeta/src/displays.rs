@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, mpsc};
 
+use zeta_ui::flyout::Screen;
 use zeta_ui::window::{DisplayControl, DisplayView, DisplaysAction, DisplaysNews, ListView};
 use zeta_win::displays::{self, Choice, Control, Display};
 
@@ -59,8 +60,34 @@ pub fn view(d: &Display) -> DisplayView {
     }
 }
 
+static LAST: Mutex<Vec<DisplayView>> = Mutex::new(Vec::new());
+
 fn read() -> Vec<DisplayView> {
-    displays::read().iter().map(view).collect()
+    let views: Vec<DisplayView> = displays::read().iter().map(view).collect();
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = views.clone();
+    views
+}
+
+/// The screens with a brightness to set, for the tray flyout.
+pub fn dimmable(views: &[DisplayView]) -> Vec<Screen> {
+    views
+        .iter()
+        .enumerate()
+        .filter_map(|(index, d)| {
+            let (now, max) = d.brightness?;
+            Some(Screen {
+                index,
+                name: d.name.clone(),
+                now,
+                max,
+            })
+        })
+        .collect()
+}
+
+/// What the last read found; empty before the first.
+pub fn last() -> Vec<DisplayView> {
+    LAST.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 fn worker() -> &'static Mutex<mpsc::Sender<(DisplaysAction, Sink)>> {
@@ -94,7 +121,18 @@ fn worker() -> &'static Mutex<mpsc::Sender<(DisplaysAction, Sink)>> {
                     }
                     for ((index, what), value) in sets {
                         match displays::set(index, control(what), value) {
-                            Ok(()) => out!("displays: screen {index} {what:?} = {value}"),
+                            Ok(()) => {
+                                out!("displays: screen {index} {what:?} = {value}");
+                                if what == DisplayControl::Brightness
+                                    && let Some(d) = LAST
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .get_mut(index)
+                                    && let Some(level) = d.brightness.as_mut()
+                                {
+                                    level.0 = value;
+                                }
+                            }
                             Err(why) => {
                                 elog!("displays: screen {index} {what:?}: {why}");
                                 sink(DisplaysNews::Failed(why));

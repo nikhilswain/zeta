@@ -361,6 +361,23 @@ impl UiHost {
             },
         };
         fill_flyout(&flyout, &self.runtime.borrow());
+        if self
+            .runtime
+            .borrow()
+            .settings()
+            .is_installed(Feature::Brightness)
+        {
+            // What was last seen at once, then what the screens say now.
+            flyout.set_screens(crate::displays::dimmable(&crate::displays::last()));
+            let sink = flyout.screens_sink();
+            crate::displays::submit(zeta_ui::window::DisplaysAction::Read, move |news| {
+                if let zeta_ui::window::DisplaysNews::Listed(views) = news {
+                    sink(crate::displays::dimmable(&views));
+                }
+            });
+        } else {
+            flyout.set_screens(Vec::new());
+        }
         let dark = is_dark(self.runtime.borrow().settings().appearance);
         flyout.set_look(true, dark);
         self.flyout_armed.set(false);
@@ -462,6 +479,26 @@ impl UiHost {
             }
             tray.borrow_mut()
                 .queue(TrayEvent::ShowSettings(Some(Page::Home.key())));
+        });
+
+        flyout.on_brightness(|index, value| {
+            crate::displays::submit(
+                zeta_ui::window::DisplaysAction::Set {
+                    index,
+                    control: zeta_ui::window::DisplayControl::Brightness,
+                    value,
+                },
+                |_| {},
+            );
+        });
+
+        let (weak, tray) = (Rc::downgrade(&flyout), self.tray.clone());
+        flyout.on_resized(move || {
+            if let Some(flyout) = weak.upgrade()
+                && flyout.window().is_visible()
+            {
+                place_flyout(&flyout, &tray.borrow());
+            }
         });
 
         let weak = Rc::downgrade(&flyout);

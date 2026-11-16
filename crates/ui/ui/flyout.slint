@@ -1,6 +1,6 @@
 // The tray flyout: quick toggles and recent clipboard entries, over Acrylic.
 
-import { Palette } from "std-widgets.slint";
+import { Palette, Slider } from "std-widgets.slint";
 import { Icon, Tone, Motion } from "controls.slint";
 
 export struct TileData {
@@ -51,6 +51,49 @@ component TileButton inherits Rectangle {
     }
 }
 
+export struct ScreenLevel {
+    name: string,
+    level: int,
+    top: int,
+}
+
+component BrightnessRow inherits HorizontalLayout {
+    in property <ScreenLevel> screen;
+    callback moved(int);
+    spacing: 10px;
+    height: 32px;
+    Icon {
+        text: "\u{E706}";
+        font-size: 14px;
+        width: 16px;
+        color: Tone.secondary-text;
+    }
+    Text {
+        text: root.screen.name;
+        width: 104px;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+        color: Palette.foreground;
+    }
+    slider := Slider {
+        horizontal-stretch: 1;
+        minimum: 0;
+        maximum: root.screen.top;
+        value: root.screen.level;
+        accessible-label: "Brightness of " + root.screen.name;
+        changed(v) => { root.moved(round(v)); }
+    }
+    Text {
+        width: 34px;
+        text: round(slider.value / max(1, root.screen.top) * 100) + "%";
+        font-size: 12px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        color: Tone.secondary-text;
+    }
+}
+
 component RecentRow inherits Rectangle {
     in property <string> label;
     callback clicked;
@@ -92,10 +135,15 @@ export component Flyout inherits Window {
     in property <bool> dark: true;
     in property <[TileData]> tiles;
     in property <[string]> recent;
+    in property <[ScreenLevel]> screens;
     /// Logical height the content wants; the app sizes and places the window with it.
     out property <length> wanted-height: content.preferred-height;
     callback toggle(int, bool);
     callback copy(int);
+    callback brightness(int, int);
+    /// The content grew or shrank while open.
+    callback resized();
+    changed wanted-height => { self.resized(); }
     callback settings();
     callback dismiss();
 
@@ -161,6 +209,14 @@ export component Flyout inherits Window {
                 y: Math.floor(index / 3) * 80px;
                 tile: tile;
                 toggled(on) => { root.toggle(tile.id, on); }
+            }
+        }
+
+        if root.screens.length > 0: VerticalLayout {
+            spacing: 2px;
+            for screen[index] in root.screens: BrightnessRow {
+                screen: screen;
+                moved(v) => { root.brightness(index, v); }
             }
         }
 
