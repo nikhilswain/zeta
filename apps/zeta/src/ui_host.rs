@@ -131,6 +131,36 @@ impl UiHost {
         }
     }
 
+    /// Sample screens for the screenshot run; no monitor is asked.
+    pub fn smoke_displays(&self) {
+        use zeta_ui::window::{DisplayView, ListView};
+        let Some(ui) = &self.ui else { return };
+        let list = |labels: &[&str], now: usize| ListView {
+            labels: labels.iter().map(|s| s.to_string()).collect(),
+            values: (0..labels.len() as u32).collect(),
+            now: Some(now),
+        };
+        ui.smoke_displays(vec![
+            DisplayView {
+                name: "Built-in display".into(),
+                built_in: true,
+                brightness: Some((60, 100)),
+                ..DisplayView::default()
+            },
+            DisplayView {
+                name: "SA272U P1".into(),
+                built_in: false,
+                brightness: Some((80, 100)),
+                contrast: Some((50, 100)),
+                volume: Some((70, 100)),
+                muted: Some(false),
+                mode: list(&["Standard", "Mode 1", "Mode 2", "Mode 3"], 0),
+                color: list(&["6500 K (normal)", "7500 K", "9300 K (cool)", "User"], 0),
+                input: list(&["DisplayPort", "HDMI"], 1),
+            },
+        ]);
+    }
+
     /// Sample updates for the screenshot run; winget is not asked.
     pub fn smoke_updates(&self) {
         let Some(ui) = &self.ui else { return };
@@ -1085,6 +1115,13 @@ impl UiHost {
         });
 
         let weak = Rc::downgrade(&ui);
+        ui.on_displays(move |action| {
+            if let Some(ui) = weak.upgrade() {
+                crate::displays::submit(action, ui.displays_sink());
+            }
+        });
+
+        let weak = Rc::downgrade(&ui);
         ui.on_updates(move |action| {
             use zeta_ui::window::UpdatesAction;
             let Some(ui) = weak.upgrade() else { return };
@@ -1456,6 +1493,12 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     {
         let send = ui.apps_sink();
         std::thread::spawn(move || crate::uninstaller::list(send));
+    }
+    if ui.showing(PageId::Displays)
+        && runtime.settings().is_installed(Feature::Brightness)
+        && ui.displays_wants_read()
+    {
+        crate::displays::submit(zeta_ui::window::DisplaysAction::Read, ui.displays_sink());
     }
     if ui.showing(PageId::AppUpdates)
         && runtime.settings().is_installed(Feature::AppUpdates)
@@ -1968,6 +2011,7 @@ impl StatusSource for Runtime {
             PageId::Screenshot => "Capture part of the screen, mark it up, copy or save it".into(),
             PageId::Recorder => "Record part of the screen to a video".into(),
             PageId::AppUpdates => "Every app winget can update, one click each".into(),
+            PageId::Displays => "Brightness, picture mode and input for each screen".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),

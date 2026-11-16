@@ -33,6 +33,7 @@ mod calendar;
 mod capture;
 mod cleaner;
 mod command_bar;
+mod displays;
 mod downloads;
 mod island_clips;
 mod island_host;
@@ -130,6 +131,7 @@ fn run() -> i32 {
         Some("--island-smoke") => island_host::smoke(Store::resolve().root()),
         Some("--picker-smoke") => picker::smoke(Store::resolve().root()),
         Some("--app-updates") => app_updates::print(),
+        Some("--displays") => displays::print(),
         Some("--devices") => {
             for d in zeta_win::devices::present() {
                 out!(
@@ -1572,7 +1574,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 31] = [
+const SMOKE_PAGES: [&str; 32] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1600,6 +1602,7 @@ const SMOKE_PAGES: [&str; 31] = [
     "screenshot",
     "recorder",
     "app-updates",
+    "displays",
     "scratchpad",
     "scratchpad-calendars",
     "color-picker",
@@ -1648,6 +1651,9 @@ fn smoke_step(
         }
         if *page == "app-updates" {
             host.borrow().smoke_updates();
+        }
+        if *page == "displays" {
+            host.borrow().smoke_displays();
         }
     }
     slint::Timer::single_shot(Duration::from_millis(400), move || {

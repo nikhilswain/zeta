@@ -10,6 +10,7 @@
 pub mod apps;
 pub mod clipboard;
 pub mod devices;
+pub mod displays;
 pub mod dragscroll;
 pub mod drop;
 mod execution_state;

@@ -10,10 +10,28 @@ features, product claims only from `src/content/features/*.md`, name only in
 
 The site's feature count and the demo's `IMPLEMENTED` list should match the
 app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
-**38**: the site's list minus `quickLauncher`, plus `screenRecorder`,
-`appUpdates` and `connectedDevices`.
+**39**: the site's list minus `quickLauncher`, plus `screenRecorder`,
+`appUpdates`, `connectedDevices` and `brightness` (shown as Displays).
 
 ## To do
+
+### 2026-11-16 · Displays (new feature, app id `brightness`)
+- A Displays page (Energy & display) with a card per screen: brightness
+  and contrast sliders, picture mode, colour temperature, speaker volume
+  and mute, and input (HDMI, DisplayPort...), so the monitor's own buttons
+  are not needed.
+- Works over DDC/CI, the control channel in the video cable; each monitor
+  gets only the controls it says it supports. A laptop's own screen gets
+  brightness.
+- Picture modes the monitor does not name in a standard way show as
+  "Mode 1", "Mode 2"...
+- Switching input asks first, because the monitor then stops showing the PC.
+- Nothing runs in the background: screens are read when the page opens or
+  on Refresh, and a change is sent only when a control is moved.
+- The feature count is now 39.
+- Site work: `src/content/features/displays.md` (`appIds: ["brightness"]`),
+  the demo's `IMPLEMENTED`/`PAGES`; a guide like "change monitor
+  brightness from Windows without the buttons" fits.
 
 ### 2026-11-14 · Scroll without a wheel (Scrolling page)
 - For a mouse with a broken or missing wheel: hold a trigger and move the

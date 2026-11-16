@@ -21,7 +21,7 @@ pub use permission::Permission;
 pub use windows_generated::{WindowsSupport, windows_support};
 
 /// The features that have a working Windows implementation today.
-pub const IMPLEMENTED: [Feature; 38] = [
+pub const IMPLEMENTED: [Feature; 39] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -55,6 +55,7 @@ pub const IMPLEMENTED: [Feature; 38] = [
     Feature::ScreenRecorder,
     Feature::AppUpdates,
     Feature::ConnectedDevices,
+    Feature::Brightness,
     Feature::Scratchpad,
     Feature::ColorPicker,
     Feature::TextSnippets,

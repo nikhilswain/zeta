@@ -1,0 +1,170 @@
+// Displays: each screen's brightness, picture and sound, set from here
+// instead of with the monitor's buttons.
+
+import { Button, ComboBox, Slider, Palette } from "std-widgets.slint";
+import { CardGroup, InfoBar, OnOffSwitch, SettingCard, Tone } from "../controls.slint";
+
+export struct DisplayData {
+    name: string,
+    detail: string,
+    has-brightness: bool,
+    brightness: int,
+    brightness-max: int,
+    has-contrast: bool,
+    contrast: int,
+    contrast-max: int,
+    has-volume: bool,
+    volume: int,
+    volume-max: int,
+    has-mute: bool,
+    muted: bool,
+    modes: [string],
+    /// Position in the list; -1 when the monitor does not say.
+    mode: int,
+    colors: [string],
+    color: int,
+    inputs: [string],
+    input: int,
+}
+
+export global Displays {
+    in property <[DisplayData]> rows;
+    in property <bool> loading;
+    in property <string> status;
+    /// The question waiting for an answer; "" for none.
+    in property <string> confirm;
+    callback refresh();
+    /// Screen, control ("brightness", "mode", ...), value or list position.
+    callback set(int, string, int);
+    callback answer(bool);
+}
+
+component LevelCard inherits SettingCard {
+    in property <int> level;
+    in property <int> top: 100;
+    callback moved(int);
+    nested: true;
+    HorizontalLayout {
+        spacing: 12px;
+        slider := Slider {
+            width: 200px;
+            minimum: 0;
+            maximum: root.top;
+            value: root.level;
+            accessible-label: root.title;
+            changed(v) => { root.moved(round(v)); }
+        }
+        Text {
+            width: 36px;
+            text: round(slider.value / max(1, root.top) * 100) + "%";
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            color: Tone.secondary-text;
+        }
+    }
+}
+
+component ListCard inherits SettingCard {
+    in property <[string]> choices;
+    in property <int> current;
+    callback picked(int);
+    nested: true;
+    ComboBox {
+        width: 200px;
+        model: root.choices;
+        current-index: root.current;
+        accessible-label: root.title;
+        selected => { root.picked(self.current-index); }
+    }
+}
+
+export component DisplaysPage inherits VerticalLayout {
+    spacing: 8px;
+
+    if Displays.confirm != "": InfoBar {
+        warning: true;
+        asks: true;
+        cancelled => { Displays.answer(false); }
+        message: Displays.confirm;
+        Button {
+            text: "Switch";
+            clicked => { Displays.answer(true); }
+        }
+        Button {
+            text: "Cancel";
+            clicked => { Displays.answer(false); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+        Text {
+            text: Displays.status;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            wrap: word-wrap;
+            color: Tone.secondary-text;
+        }
+        Button {
+            text: Displays.loading ? "Reading\u{2026}" : "Refresh";
+            enabled: !Displays.loading;
+            clicked => { Displays.refresh(); }
+        }
+    }
+
+    for screen[i] in Displays.rows: CardGroup {
+        SettingCard {
+            icon: "\u{E7F4}";
+            title: screen.name;
+            description: screen.detail;
+        }
+        if screen.has-brightness: LevelCard {
+            title: "Brightness";
+            level: screen.brightness;
+            top: screen.brightness-max;
+            moved(v) => { Displays.set(i, "brightness", v); }
+        }
+        if screen.has-contrast: LevelCard {
+            title: "Contrast";
+            level: screen.contrast;
+            top: screen.contrast-max;
+            moved(v) => { Displays.set(i, "contrast", v); }
+        }
+        if screen.modes.length > 0: ListCard {
+            title: "Picture mode";
+            description: "The monitor's own presets";
+            choices: screen.modes;
+            current: screen.mode;
+            picked(at) => { Displays.set(i, "mode", at); }
+        }
+        if screen.colors.length > 0: ListCard {
+            title: "Colour temperature";
+            description: "Warmer is easier on the eyes at night";
+            choices: screen.colors;
+            current: screen.color;
+            picked(at) => { Displays.set(i, "color", at); }
+        }
+        if screen.has-volume: LevelCard {
+            title: "Speaker volume";
+            level: screen.volume;
+            top: screen.volume-max;
+            moved(v) => { Displays.set(i, "volume", v); }
+        }
+        if screen.has-mute: SettingCard {
+            nested: true;
+            title: "Mute the monitor's speakers";
+            OnOffSwitch {
+                checked: screen.muted;
+                label: "Mute the monitor's speakers";
+                toggled(on) => { Displays.set(i, "mute", on ? 1 : 0); }
+            }
+        }
+        if screen.inputs.length > 0: ListCard {
+            title: "Input";
+            description: "Which socket the monitor shows";
+            choices: screen.inputs;
+            current: screen.input;
+            picked(at) => { Displays.set(i, "input", at); }
+        }
+    }
+}

@@ -35,7 +35,7 @@ Small and useful:
 - [ ] Quick toggles: Wi-Fi, Bluetooth, dark mode, night light.
 - [ ] Switcher: an Alt+Tab-style window picker (the Command bar already finds
       windows by name).
-- [ ] Brightness: slider for external monitors (DDC/CI).
+- [x] Displays: brightness, contrast, picture mode, colour, volume and input for each screen (DDC/CI).
 
 Windows: window maximizer, auto-quit apps with no windows left.
 

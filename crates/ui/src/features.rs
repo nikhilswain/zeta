@@ -110,7 +110,7 @@ pub fn title_of(f: Feature) -> String {
         Feature::SoundOutputSwitcher => "Sound output switcher".into(),
         Feature::AudioPriority => "Audio device priority".into(),
         Feature::MicMute => "Mute microphone".into(),
-        Feature::Brightness => "Brightness".into(),
+        Feature::Brightness => "Displays".into(),
         Feature::QuickLauncher => "Quick launcher".into(),
         Feature::QuickToggles => "Quick toggles".into(),
         Feature::QuitApps => "Quit apps".into(),
@@ -183,7 +183,9 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         Feature::SoundOutputSwitcher => "Pick where sound plays from the island's Music card.",
         Feature::AudioPriority => "Automatically use your preferred audio devices.",
         Feature::MicMute => "Mute every mic at once with Ctrl+Alt+Shift+M.",
-        Feature::Brightness => "Change display brightness with shortcuts.",
+        Feature::Brightness => {
+            "Set each monitor's brightness, picture mode and input without its buttons."
+        }
         Feature::QuickLauncher => "Ctrl+Alt+O opens your pinned apps, files, folders and sites.",
         Feature::QuickToggles => "Flip common switches like dark mode from one place.",
         Feature::QuitApps => "Close several running apps in one go.",

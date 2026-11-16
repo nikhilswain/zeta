@@ -22,9 +22,11 @@ use crate::pages::keep_awake::{
 use crate::pages::monitor::MonitorView;
 use crate::pages::ports::{PortInput, PortRow, port_rows, summary};
 mod cleaner;
+mod displays;
 mod uninstaller;
 mod updates;
 pub use cleaner::{CleanerAction, CleanerNews};
+pub use displays::{DisplayControl, DisplayView, DisplaysAction, DisplaysNews, ListView};
 pub use uninstaller::{AppsAction, AppsNews};
 pub use updates::{UpdatesAction, UpdatesNews};
 
@@ -1883,6 +1885,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Screenshot => "\u{E722}",
         PageId::Recorder => "\u{E714}",
         PageId::AppUpdates => "\u{E895}",
+        PageId::Displays => "\u{E7F4}",
         PageId::Snippets => "\u{E8C8}",
     }
 }
