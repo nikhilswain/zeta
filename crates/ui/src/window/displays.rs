@@ -219,12 +219,17 @@ impl SettingsUi {
     /// True once, the first time the page needs its screens.
     pub fn displays_wants_read(&self) -> bool {
         let mut wants = false;
-        update(true, |s| {
+        // Asked on every refresh: a redraw here would rebuild the rows and
+        // pull a slider out of the hand dragging it.
+        update(false, |s| {
             if !s.listed && !s.loading {
                 s.loading = true;
                 wants = true;
             }
         });
+        if wants {
+            update(true, |_| {});
+        }
         wants
     }
 
@@ -235,6 +240,27 @@ impl SettingsUi {
             s.listed = true;
             s.loading = false;
         });
+    }
+
+    /// `f(monitor, values, value, name)`: the mode `value` of `monitor` gets
+    /// a name ("" takes it away); `f` answers with the labels for `values`.
+    pub fn on_display_rename(&self, f: impl Fn(&str, &[u32], u32, &str) -> Vec<String> + 'static) {
+        self.window
+            .global::<Displays>()
+            .on_rename(move |index, name| {
+                update(true, |s| {
+                    let Some(d) = s.items.get_mut(index.max(0) as usize) else {
+                        return;
+                    };
+                    let Some(value) = d.mode.now.and_then(|at| d.mode.values.get(at)) else {
+                        return;
+                    };
+                    let labels = f(&d.name, &d.mode.values, *value, name.trim());
+                    if labels.len() == d.mode.values.len() {
+                        d.mode.labels = labels;
+                    }
+                });
+            });
     }
 
     pub fn on_displays(&self, f: impl Fn(DisplaysAction) + 'static) {
@@ -277,8 +303,8 @@ impl SettingsUi {
                 return;
             }
             let mut sent = None;
-            // Sliders keep their row; a list or switch redraws nothing either.
-            update(false, |s| {
+            // Sliders keep their row; a new mode shows its name to edit.
+            update(control == DisplayControl::Mode, |s| {
                 s.status.clear();
                 sent = picked(s, index, control, value);
             });

@@ -2,9 +2,10 @@
 //! Displays' work off the UI thread: one worker talks to the monitors, so
 //! slow DDC/CI calls never queue up behind a dragged slider.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, OnceLock, mpsc};
 
+use zeta_settings::DisplaySettings;
 use zeta_ui::flyout::Screen;
 use zeta_ui::window::{DisplayControl, DisplayView, DisplaysAction, DisplaysNews, ListView};
 use zeta_win::displays::{self, Choice, Control, Display};
@@ -45,6 +46,44 @@ fn list(control: Control, choice: &Choice, unknown: &str) -> ListView {
     }
 }
 
+static KNOWN: Mutex<DisplaySettings> = Mutex::new(DisplaySettings {
+    mode_names: BTreeMap::new(),
+    last_mode: BTreeMap::new(),
+});
+
+/// Take the owner's mode names and last picks from the settings.
+pub fn know(settings: &DisplaySettings) {
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if *known != *settings {
+        *known = settings.clone();
+    }
+}
+
+pub fn mode_key(monitor: &str, value: u32) -> String {
+    format!("{monitor}/{value}")
+}
+
+/// What to call each picture mode: the owner's name, else the standard
+/// one, else a number that stays put when others are named.
+pub fn mode_labels(monitor: &str, values: &[u32]) -> Vec<String> {
+    let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut n = 0;
+    values
+        .iter()
+        .map(|v| {
+            let standard = displays::value_name(Control::Mode, *v);
+            if standard.is_none() {
+                n += 1;
+            }
+            match (known.mode_names.get(&mode_key(monitor, *v)), standard) {
+                (Some(name), _) => name.clone(),
+                (None, Some(name)) => name.to_string(),
+                (None, None) => format!("Mode {n}"),
+            }
+        })
+        .collect()
+}
+
 pub fn view(d: &Display) -> DisplayView {
     let level = |l: Option<displays::Level>| l.map(|l| (l.now, l.max));
     DisplayView {
@@ -54,7 +93,18 @@ pub fn view(d: &Display) -> DisplayView {
         contrast: level(d.contrast),
         volume: level(d.volume),
         muted: d.muted,
-        mode: list(Control::Mode, &d.mode, "Mode"),
+        mode: ListView {
+            labels: mode_labels(&d.name, &d.mode.values),
+            values: d.mode.values.clone(),
+            now: d
+                .mode
+                .now
+                .or_else(|| {
+                    let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+                    known.last_mode.get(&d.name).copied()
+                })
+                .and_then(|now| d.mode.values.iter().position(|v| *v == now)),
+        },
         color: list(Control::Color, &d.color, "Preset"),
         input: list(Control::Input, &d.input, "Input"),
     }

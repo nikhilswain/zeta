@@ -91,10 +91,21 @@ pub struct Settings {
     pub command_bar: CommandBarSettings,
     pub screenshot: ScreenshotSettings,
     pub recorder: RecorderSettings,
+    pub displays: DisplaySettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
     pub appearance: Appearance,
+}
+
+/// Displays: the owner's names for a monitor's picture modes
+/// ("<monitor>/<value>"), and the mode last set from here for each monitor,
+/// which many monitors do not report.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DisplaySettings {
+    pub mode_names: BTreeMap<String, String>,
+    pub last_mode: BTreeMap<String, u32>,
 }
 
 /// Command bar: the shortcut that opens it.
@@ -500,6 +511,7 @@ impl Default for Settings {
             command_bar: CommandBarSettings::default(),
             screenshot: ScreenshotSettings::default(),
             recorder: RecorderSettings::default(),
+            displays: DisplaySettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
         }

@@ -1,7 +1,7 @@
 // Displays: each screen's brightness, picture and sound, set from here
 // instead of with the monitor's buttons.
 
-import { Button, ComboBox, Slider, Palette } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, Slider, Palette } from "std-widgets.slint";
 import { CardGroup, InfoBar, OnOffSwitch, SettingCard, Tone } from "../controls.slint";
 
 export struct DisplayData {
@@ -37,6 +37,8 @@ export global Displays {
     /// Screen, control ("brightness", "mode", ...), value or list position.
     callback set(int, string, int);
     callback answer(bool);
+    /// Screen, and the name for the mode it is in.
+    callback rename(int, string);
 }
 
 component LevelCard inherits SettingCard {
@@ -136,6 +138,17 @@ export component DisplaysPage inherits VerticalLayout {
             choices: screen.modes;
             current: screen.mode;
             picked(at) => { Displays.set(i, "mode", at); }
+        }
+        if screen.modes.length > 0 && screen.mode >= 0: SettingCard {
+            nested: true;
+            title: "Name of this mode";
+            description: "Monitors do not say what they call their modes. Type the name from the monitor's own menu and press Enter";
+            LineEdit {
+                width: 200px;
+                text: screen.modes[screen.mode];
+                accessible-label: "Name of this mode";
+                accepted(text) => { Displays.rename(i, text); }
+            }
         }
         if screen.colors.length > 0: ListCard {
             title: "Colour temperature";

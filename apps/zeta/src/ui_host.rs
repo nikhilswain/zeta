@@ -1151,11 +1151,41 @@ impl UiHost {
             }
         });
 
-        let weak = Rc::downgrade(&ui);
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
         ui.on_displays(move |action| {
+            use zeta_ui::window::{DisplayControl, DisplaysAction};
+            // Monitors rarely say which mode they are in: remember the pick.
+            if let DisplaysAction::Set {
+                index,
+                control: DisplayControl::Mode,
+                value,
+            } = action
+                && let Some(d) = crate::displays::last().get(index)
+            {
+                let mut runtime = runtime.borrow_mut();
+                runtime.update(|s| {
+                    s.displays.last_mode.insert(d.name.clone(), value);
+                });
+                crate::displays::know(&runtime.settings().displays);
+            }
             if let Some(ui) = weak.upgrade() {
                 crate::displays::submit(action, ui.displays_sink());
             }
+        });
+
+        let runtime = self.runtime.clone();
+        ui.on_display_rename(move |monitor, values, value, name| {
+            let mut runtime = runtime.borrow_mut();
+            let key = crate::displays::mode_key(monitor, value);
+            runtime.update(|s| {
+                if name.is_empty() {
+                    s.displays.mode_names.remove(&key);
+                } else {
+                    s.displays.mode_names.insert(key, name.to_string());
+                }
+            });
+            crate::displays::know(&runtime.settings().displays);
+            crate::displays::mode_labels(monitor, values)
         });
 
         let weak = Rc::downgrade(&ui);
@@ -1535,6 +1565,7 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
         && runtime.settings().is_installed(Feature::Brightness)
         && ui.displays_wants_read()
     {
+        crate::displays::know(&runtime.settings().displays);
         crate::displays::submit(zeta_ui::window::DisplaysAction::Read, ui.displays_sink());
     }
     if ui.showing(PageId::AppUpdates)
