@@ -27,6 +27,8 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
   "Mode 1", "Mode 2"...
 - Switching input asks first, because the monitor then stops showing the PC.
 - The tray flyout has a brightness slider for each screen.
+- Picture modes can be given names (monitors do not report what they call
+  them); the mode last picked is remembered.
 - Nothing runs in the background: screens are read when the page or the tray flyout opens, or
   on Refresh, and a change is sent only when a control is moved.
 - The feature count is now 39.
