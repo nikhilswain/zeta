@@ -54,7 +54,7 @@ pub struct Config {
 }
 
 /// Pointer travel before a held button counts as a scroll, not a click.
-const SLOP: i32 = 6;
+const SLOP: i32 = 10;
 /// Wheel units per pixel swiped at normal speed (a notch is 120).
 const PER_PIXEL: f32 = 3.0;
 /// Degrees turned per notch at normal speed.
@@ -137,6 +137,8 @@ struct Shared {
     config: Option<Config>,
     phase: Phase,
     tracker: Tracker,
+    /// Whether this hold has scrolled anything yet.
+    sent: bool,
     worker: Option<mpsc::Sender<Out>>,
 }
 
@@ -149,6 +151,7 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
         stroke: (0.0, 0.0),
         heading: None,
     },
+    sent: false,
     worker: None,
 });
 
@@ -322,6 +325,7 @@ fn handle(message: u32, info: &MSLLHOOKSTRUCT) -> bool {
             && let Some(worker) = &shared.worker
         {
             let _ = worker.send(Out::Wheel(v, h));
+            shared.sent = true;
         }
     };
     if message == WM_MOUSEMOVE {
@@ -357,17 +361,18 @@ fn handle(message: u32, info: &MSLLHOOKSTRUCT) -> bool {
     ) {
         (Some(true), _) => {
             shared.phase = Phase::Pending(info.pt.x, info.pt.y);
+            shared.sent = false;
             true
         }
-        (Some(false), Phase::Pending(..)) => {
+        // Released before anything scrolled: a click with an unsteady
+        // hand is still a click.
+        (Some(false), Phase::Pending(..) | Phase::Scrolling) => {
             shared.phase = Phase::Idle;
-            if let Some(worker) = &shared.worker {
+            if !shared.sent
+                && let Some(worker) = &shared.worker
+            {
                 let _ = worker.send(Out::Click(config.trigger));
             }
-            true
-        }
-        (Some(false), Phase::Scrolling) => {
-            shared.phase = Phase::Idle;
             true
         }
         _ => false,
