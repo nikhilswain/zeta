@@ -15,6 +15,11 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
 
 ## To do
 
+### 2026-11-17 · Scroll without a wheel
+- Holding Shift while pressing the trigger button leaves the button to the
+  app, so right-button drags (chess arrows, mouse gestures) still work.
+- A click on the trigger button that moves a little is still a click.
+
 ### 2026-11-16 · Displays (new feature, app id `brightness`)
 - A Displays page (Energy & display) with a card per screen: brightness
   and contrast sliders, picture mode, colour temperature, speaker volume

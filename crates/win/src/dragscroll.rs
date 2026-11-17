@@ -3,7 +3,8 @@
 //! scrolls instead of moving the pointer. Swipe drags the page like a
 //! touchscreen; Circle scrolls down while the mouse turns clockwise and up
 //! while it turns the other way. A trigger button pressed and released
-//! without moving is passed on as the ordinary click it was.
+//! without moving is passed on as the ordinary click it was, and with Shift
+//! held the button is left to the app altogether.
 
 use std::sync::Mutex;
 use std::sync::mpsc;
@@ -16,7 +17,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_MOUSE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_HWHEEL,
     MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
     MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, SendInput, VK_CONTROL,
-    VK_MENU,
+    VK_MENU, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetCursorPos, GetMessageW, LLMHF_INJECTED, MSG,
@@ -288,6 +289,11 @@ fn keys_held() -> bool {
     }
 }
 
+fn shift_held() -> bool {
+    // SAFETY: a pure key state query.
+    unsafe { (GetAsyncKeyState(i32::from(VK_SHIFT.0)) as u16 & 0x8000) != 0 }
+}
+
 /// How far this move would take the pointer from where it is now.
 fn travel(to: POINT) -> (f32, f32) {
     let mut at = POINT::default();
@@ -359,6 +365,11 @@ fn handle(message: u32, info: &MSLLHOOKSTRUCT) -> bool {
         button_edge(config.trigger, message, info.mouseData),
         shared.phase,
     ) {
+        // Shift held: the button is the app's, drag and all.
+        (Some(true), _) if shift_held() => {
+            shared.phase = Phase::Idle;
+            false
+        }
         (Some(true), _) => {
             shared.phase = Phase::Pending(info.pt.x, info.pt.y);
             shared.sent = false;

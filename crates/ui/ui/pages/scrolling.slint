@@ -70,7 +70,7 @@ export component ScrollingPage inherits VerticalLayout {
             title: "Scroll without a wheel";
             description: Wheel.drag-trigger == 3
                 ? "Hold Ctrl and Alt and move the mouse to scroll"
-                : "Hold the button and move the mouse to scroll. A plain click still works as usual";
+                : "Hold the button and move the mouse to scroll. A plain click still works as usual; hold Shift to drag with the button as normal";
             OnOffSwitch {
                 checked <=> Wheel.drag-on;
                 label: "Scroll without a wheel";
