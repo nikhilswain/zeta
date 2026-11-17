@@ -5,6 +5,7 @@
 ## Added
 
 - 20:46 — Scroll without a wheel: with Shift held, the trigger button is left to the app, so its drags work as normal
+- 21:31 — Island: a Grid menu with an Explore view of every section, and round buttons pinned left, right and below the open island (both off by default, set on the Island page)
 
 ## Changed
 

@@ -19,6 +19,43 @@ pub struct IslandView {
     pub border: usize,
     pub border_color: usize,
     pub border_animated: bool,
+    /// Index into [`MENUS`].
+    pub menu: usize,
+    pub quick: bool,
+    /// Left, right and below, three each: 0 for nothing, else one more
+    /// than an index into `island::quick::ACTIONS`.
+    pub quick_slots: [usize; 9],
+}
+
+pub const MENUS: [&str; 2] = ["tabs", "grid"];
+
+/// The slot numbers for a side's keys.
+pub fn quick_slots(keys: &[String]) -> [usize; 3] {
+    let mut slots = [0; 3];
+    for (slot, key) in slots.iter_mut().zip(keys) {
+        *slot = crate::island::quick::ACTIONS
+            .iter()
+            .position(|a| a.0 == key)
+            .map_or(0, |i| i + 1);
+    }
+    slots
+}
+
+/// Put `choice` (as in [`quick_slots`]) at `at` in a side's keys.
+pub fn set_quick_slot(keys: &mut Vec<String>, at: usize, choice: usize) {
+    if at >= 3 {
+        return;
+    }
+    if keys.len() <= at {
+        keys.resize(at + 1, String::new());
+    }
+    keys[at] = choice
+        .checked_sub(1)
+        .and_then(|i| crate::island::quick::ACTIONS.get(i))
+        .map_or(String::new(), |a| a.0.to_string());
+    while keys.last().is_some_and(|k| k.is_empty()) {
+        keys.pop();
+    }
 }
 
 pub const BORDERS: [&str; 3] = ["off", "line", "gradient"];
@@ -68,6 +105,10 @@ pub enum IslandChange {
     Border(usize),
     BorderColor(usize),
     BorderAnimated(bool),
+    Menu(usize),
+    Quick(bool),
+    /// A slot (0..9, left then right then below) and its new choice.
+    QuickSlot(usize, usize),
     ClearShelf,
 }
 
@@ -82,6 +123,22 @@ pub fn shelf_status(count: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_slots_keep_their_places() {
+        let mut keys = vec!["explore".to_string(), "timer".to_string()];
+        assert_eq!(quick_slots(&keys), [1, 7, 0]);
+        // Emptying the first leaves a gap; the second stays second.
+        set_quick_slot(&mut keys, 0, 0);
+        assert_eq!(keys, ["", "timer"]);
+        set_quick_slot(&mut keys, 2, 2);
+        assert_eq!(keys, ["", "timer", "settings"]);
+        set_quick_slot(&mut keys, 2, 0);
+        set_quick_slot(&mut keys, 1, 0);
+        assert!(keys.is_empty());
+        set_quick_slot(&mut keys, 7, 1);
+        assert!(keys.is_empty());
+    }
 
     #[test]
     fn shelf_status_counts_items() {

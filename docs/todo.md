@@ -24,6 +24,9 @@ they land.
 - [x] Drag the island to any of eight spots, as a water drop.
 - [x] Open on hover or on click.
 - [x] Border: line in a colour, or a gradient that can turn.
+- [x] Explore grid of sections, and round buttons pinned around the open island.
+- [ ] Pinned buttons for actions (keep awake, mic, screenshot, record), and
+      on every side when the island sits in a corner.
 - [ ] Gestures on the closed island: scroll for volume, swipe to skip.
 - [ ] Live equalizer bars on the closed pill or drop.
 - [ ] Accessories: a Bluetooth headset's battery when it connects.

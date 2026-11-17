@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Explore (a grid of the island's sections) and the round buttons that
+//! can be pinned around the open island, after Vorssaint's quick access.
+
+/// What a tile or a pinned button opens: (key, name, icon, kind). The kind
+/// is the tab's index, -1 for Explore or -2 for Settings.
+pub const ACTIONS: [(&str, &str, &str, i32); 11] = [
+    ("explore", "Explore", "\u{E8A9}", -1),
+    ("settings", "Settings", "\u{E713}", -2),
+    ("workspace", "Workspace", "\u{E8A1}", 7),
+    ("shelf", "Shelf", "\u{E7B8}", 0),
+    ("clipboard", "Clipboard", "\u{E77F}", 1),
+    ("music", "Music", "\u{E8D6}", 2),
+    ("timer", "Timer", "\u{E916}", 3),
+    ("mixer", "Mixer", "\u{E9E9}", 4),
+    ("system", "System", "\u{E7F4}", 5),
+    ("downloads", "Downloads", "\u{E896}", 6),
+    ("agents", "Agents", "\u{E99A}", 8),
+];
+
+/// A kind no button has: an empty slot keeps its place.
+pub const EMPTY: i32 = -9;
+pub const PER_SIDE: usize = 3;
+
+pub const DIAMETER: f32 = 44.0;
+pub const GAP: f32 = 12.0;
+/// From one button's centre to the next.
+pub const STEP: f32 = 54.0;
+const INSET: f32 = 8.0;
+const EDGE: f32 = 4.0;
+
+pub fn action(key: &str) -> Option<&'static (&'static str, &'static str, &'static str, i32)> {
+    ACTIONS.iter().find(|a| a.0 == key)
+}
+
+/// Explore's tiles are five to a row.
+pub const COLUMNS: usize = 5;
+
+/// The open panel's height with this many Explore tiles.
+pub fn explore_height(tiles: usize) -> f32 {
+    46.0 + tiles.max(1).div_ceil(COLUMNS) as f32 * 86.0 + 6.0
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Box {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+/// Where each side's buttons go around `pill` in a window of `window`:
+/// (centre x, centre y) for left, right and below, or nothing for a side
+/// with no room. The island's own drawing follows the same rule.
+pub fn spots(pill: Box, window: (f32, f32), counts: [usize; 3]) -> [Vec<(f32, f32)>; 3] {
+    let reach = GAP + DIAMETER;
+    let column = |cx: f32, n: usize| -> Vec<(f32, f32)> {
+        (0..n)
+            .map(|i| (cx, pill.y + INSET + DIAMETER / 2.0 + i as f32 * STEP))
+            .collect()
+    };
+    let left = if pill.x >= reach + EDGE {
+        column(pill.x - GAP - DIAMETER / 2.0, counts[0])
+    } else {
+        Vec::new()
+    };
+    let right = if pill.x + pill.w + reach + EDGE <= window.0 {
+        column(pill.x + pill.w + GAP + DIAMETER / 2.0, counts[1])
+    } else {
+        Vec::new()
+    };
+    let below = if pill.y + pill.h + reach + EDGE <= window.1 {
+        let n = counts[2];
+        (0..n)
+            .map(|i| {
+                (
+                    pill.x + pill.w / 2.0 + (i as f32 - (n as f32 - 1.0) / 2.0) * STEP,
+                    pill.y + pill.h + GAP + DIAMETER / 2.0,
+                )
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    [left, right, below]
+}
+
+/// Is the pointer on a button, or in the gap between one and the island?
+/// The gap counts so that crossing it does not close a hovered island.
+pub fn hit(pill: Box, window: (f32, f32), counts: [usize; 3], x: f32, y: f32) -> bool {
+    let r = DIAMETER / 2.0 + 3.0;
+    let [left, right, below] = spots(pill, window, counts);
+    let span = |spots: &[(f32, f32)]| {
+        let (first, last) = (spots.first()?, spots.last()?);
+        Some((first.0 - r, first.1 - r, last.0 + r, last.1 + r))
+    };
+    let within = |(x0, y0, x1, y1): (f32, f32, f32, f32)| x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    span(&left).is_some_and(|(x0, y0, _, y1)| within((x0, y0, pill.x, y1)))
+        || span(&right).is_some_and(|(_, y0, x1, y1)| within((pill.x + pill.w, y0, x1, y1)))
+        || span(&below).is_some_and(|(x0, _, x1, y1)| within((x0, pill.y + pill.h, x1, y1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WINDOW: (f32, f32) = (780.0, 380.0);
+    const PILL: Box = Box {
+        x: 130.0,
+        y: 8.0,
+        w: 520.0,
+        h: 200.0,
+    };
+
+    #[test]
+    fn buttons_sit_beside_and_below_the_island() {
+        let [left, right, below] = spots(PILL, WINDOW, [2, 1, 3]);
+        assert_eq!(left, [(96.0, 38.0), (96.0, 92.0)]);
+        assert_eq!(right, [(684.0, 38.0)]);
+        assert_eq!(below, [(336.0, 242.0), (390.0, 242.0), (444.0, 242.0)]);
+    }
+
+    #[test]
+    fn a_side_with_no_room_has_no_buttons() {
+        // The Workspace is nearly as wide and as tall as the window.
+        let wide = Box {
+            x: 30.0,
+            y: 8.0,
+            w: 720.0,
+            h: 340.0,
+        };
+        let [left, right, below] = spots(wide, WINDOW, [3, 3, 3]);
+        assert!(left.is_empty() && right.is_empty() && below.is_empty());
+        assert!(!hit(wide, WINDOW, [3, 3, 3], 10.0, 40.0));
+    }
+
+    #[test]
+    fn the_gap_to_the_island_counts_as_the_button() {
+        let counts = [2, 1, 1];
+        assert!(hit(PILL, WINDOW, counts, 96.0, 38.0));
+        assert!(hit(PILL, WINDOW, counts, 125.0, 60.0), "gap on the left");
+        assert!(hit(PILL, WINDOW, counts, 655.0, 38.0), "gap on the right");
+        assert!(hit(PILL, WINDOW, counts, 390.0, 214.0), "gap below");
+        assert!(
+            !hit(PILL, WINDOW, counts, 96.0, 180.0),
+            "under the last one"
+        );
+        assert!(!hit(PILL, WINDOW, counts, 684.0, 120.0));
+        assert!(!hit(PILL, WINDOW, [0, 0, 0], 96.0, 38.0));
+    }
+
+    #[test]
+    fn explore_grows_a_row_at_a_time() {
+        assert_eq!(explore_height(4), explore_height(5));
+        assert_eq!(explore_height(6), explore_height(5) + 86.0);
+        assert_eq!(action("timer").map(|a| a.3), Some(3));
+        assert!(action("nope").is_none());
+    }
+}

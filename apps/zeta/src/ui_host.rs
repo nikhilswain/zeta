@@ -1324,6 +1324,17 @@ impl UiHost {
                 IslandChange::BorderAnimated(on) => {
                     runtime.update(|s| s.island.border_animated = on)
                 }
+                IslandChange::Menu(i) => runtime
+                    .update(|s| s.island.menu = zeta_ui::pages::island::MENUS[i.min(1)].into()),
+                IslandChange::Quick(on) => runtime.update(|s| s.island.quick = on),
+                IslandChange::QuickSlot(slot, choice) => runtime.update(|s| {
+                    let side = match slot / 3 {
+                        0 => &mut s.island.quick_left,
+                        1 => &mut s.island.quick_right,
+                        _ => &mut s.island.quick_bottom,
+                    };
+                    zeta_ui::pages::island::set_quick_slot(side, slot % 3, choice);
+                }),
                 IslandChange::Look(i) => runtime
                     .update(|s| s.island.look = zeta_ui::pages::island::LOOKS[i.min(2)].into()),
                 IslandChange::ClearShelf => {
@@ -1803,6 +1814,26 @@ fn island_view(runtime: &Runtime) -> IslandView {
             .position(|c| c.0 == settings.island.border_color)
             .unwrap_or(0),
         border_animated: settings.island.border_animated,
+        menu: zeta_ui::pages::island::index_of(
+            &zeta_ui::pages::island::MENUS,
+            &settings.island.menu,
+        ),
+        quick: settings.island.quick,
+        quick_slots: {
+            use zeta_ui::pages::island::quick_slots;
+            let mut slots = [0; 9];
+            for (side, keys) in [
+                &settings.island.quick_left,
+                &settings.island.quick_right,
+                &settings.island.quick_bottom,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                slots[side * 3..side * 3 + 3].copy_from_slice(&quick_slots(keys));
+            }
+            slots
+        },
     }
 }
 

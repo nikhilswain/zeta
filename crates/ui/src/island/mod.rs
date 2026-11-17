@@ -10,6 +10,7 @@ pub mod goo;
 pub mod motion;
 pub mod music;
 pub mod presence;
+pub mod quick;
 pub mod system;
 pub mod today;
 pub mod workspace;
@@ -471,6 +472,9 @@ pub struct IslandUi {
     notes: Rc<VecModel<crate::NoteTileData>>,
     shown_notes: RefCell<Vec<workspace::NoteTileView>>,
     slots: Rc<VecModel<crate::TileSlotData>>,
+    /// The tabs Explore shows, and the pinned buttons, as last drawn.
+    explore_shown: RefCell<Vec<i32>>,
+    quick_shown: RefCell<Option<[Vec<String>; 3]>>,
 }
 
 impl IslandUi {
@@ -501,6 +505,8 @@ impl IslandUi {
             notes,
             shown_notes: RefCell::default(),
             slots,
+            explore_shown: RefCell::default(),
+            quick_shown: RefCell::default(),
         })
     }
 
@@ -1419,6 +1425,107 @@ impl IslandUi {
     /// The shaken-open shelf is only for dropping: no Links or Music tabs.
     pub fn set_tabs_shown(&self, shown: bool) {
         self.window.set_tabs(shown);
+    }
+
+    /// The header shows an Explore button instead of the row of tabs.
+    pub fn set_menu_grid(&self, grid: bool) {
+        if self.window.get_menu_grid() != grid {
+            self.window.set_menu_grid(grid);
+        }
+    }
+
+    /// Bring Explore's tiles up to date with the sections on offer; how
+    /// many there are.
+    pub fn explore_count(&self) -> usize {
+        let w = &self.window;
+        let offered = [
+            (7, w.get_today_on()),
+            (0, true),
+            (1, true),
+            (2, true),
+            (3, w.get_timer_on()),
+            (4, w.get_mixer_on()),
+            (5, w.get_system_on()),
+            (6, w.get_downloads_on()),
+            (8, w.get_agents_on()),
+        ];
+        let tabs: Vec<i32> = offered
+            .iter()
+            .filter(|(_, on)| *on)
+            .map(|(tab, _)| *tab)
+            .collect();
+        if *self.explore_shown.borrow() != tabs {
+            let tiles: Vec<crate::ExploreTile> = tabs
+                .iter()
+                .filter_map(|tab| quick::ACTIONS.iter().find(|a| a.3 == *tab))
+                .map(|a| crate::ExploreTile {
+                    tab: a.3,
+                    label: a.1.into(),
+                    icon: a.2.into(),
+                })
+                .collect();
+            w.set_explore(Rc::new(VecModel::from(tiles)).into());
+            *self.explore_shown.borrow_mut() = tabs.clone();
+        }
+        tabs.len()
+    }
+
+    /// The buttons pinned left, right and below; `None` for none.
+    pub fn set_quick(&self, sides: Option<[Vec<String>; 3]>) {
+        if *self.quick_shown.borrow() == sides {
+            return;
+        }
+        let list = |keys: Option<&Vec<String>>| {
+            let rows: Vec<crate::QuickData> = keys
+                .map(|keys| keys.as_slice())
+                .unwrap_or_default()
+                .iter()
+                .take(quick::PER_SIDE)
+                .map(|key| match quick::action(key) {
+                    Some(a) => crate::QuickData {
+                        kind: a.3,
+                        label: a.1.into(),
+                        icon: a.2.into(),
+                    },
+                    None => crate::QuickData {
+                        kind: quick::EMPTY,
+                        label: "".into(),
+                        icon: "".into(),
+                    },
+                })
+                .collect();
+            slint::ModelRc::from(Rc::new(VecModel::from(rows)))
+        };
+        let side = |i: usize| sides.as_ref().map(|s| &s[i]);
+        self.window.set_quick_left(list(side(0)));
+        self.window.set_quick_right(list(side(1)));
+        self.window.set_quick_bottom(list(side(2)));
+        *self.quick_shown.borrow_mut() = sides;
+    }
+
+    /// Is this point of the window on a pinned button or in its gap?
+    pub fn quick_hit(&self, x: f32, y: f32) -> bool {
+        let w = &self.window;
+        let shown = self.quick_shown.borrow();
+        let Some(sides) = shown.as_ref() else {
+            return false;
+        };
+        if !w.get_tabs() || w.get_content() < 0.5 {
+            return false;
+        }
+        let size = w.window().size().to_logical(w.window().scale_factor());
+        quick::hit(
+            quick::Box {
+                x: w.get_pill_x(),
+                y: w.get_pill_y(),
+                w: w.get_pill_w(),
+                h: w.get_pill_h(),
+            },
+            (size.width, size.height),
+            [0, 1, 2].map(|i| sides[i].len().min(quick::PER_SIDE)),
+            x,
+            y,
+        )
     }
 
     pub fn tab(&self) -> music::Tab {

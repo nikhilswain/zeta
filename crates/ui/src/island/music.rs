@@ -13,6 +13,8 @@ pub enum Tab {
     Downloads,
     Workspace,
     Agents,
+    /// The grid of every section; not a tab in the header.
+    Explore,
 }
 
 impl Tab {
@@ -27,6 +29,7 @@ impl Tab {
             Tab::Downloads => 6,
             Tab::Workspace => 7,
             Tab::Agents => 8,
+            Tab::Explore => 9,
         }
     }
 
@@ -40,6 +43,7 @@ impl Tab {
             6 => Tab::Downloads,
             7 => Tab::Workspace,
             8 => Tab::Agents,
+            9 => Tab::Explore,
             _ => Tab::Shelf,
         }
     }
@@ -59,6 +63,7 @@ pub fn panel_height(tab: Tab, shelf: usize, clips: usize) -> f32 {
         Tab::Downloads => downloads_height(ROWS_SHOWN),
         Tab::Workspace => WORKSPACE_SIZE.1,
         Tab::Agents => AGENTS_HEIGHT,
+        Tab::Explore => super::quick::explore_height(10),
     }
 }
 
@@ -163,7 +168,8 @@ mod tests {
         ] {
             assert_eq!(Tab::from_index(tab.index()), tab);
         }
-        assert_eq!(Tab::from_index(9), Tab::Shelf);
+        assert_eq!(Tab::from_index(9), Tab::Explore);
+        assert_eq!(Tab::from_index(10), Tab::Shelf);
         assert!(panel_height(Tab::Workspace, 0, 0) <= goo::HEIGHT - goo::TOP - 4.0);
     }
 

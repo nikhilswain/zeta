@@ -1239,6 +1239,15 @@ impl SettingsUi {
         notch.set_border(view.border as i32);
         notch.set_border_color(view.border_color as i32);
         notch.set_border_animated(view.border_animated);
+        notch.set_menu(view.menu as i32);
+        notch.set_quick(view.quick);
+        notch.set_quick_slots(model(view.quick_slots.iter().map(|s| *s as i32).collect()));
+        notch.set_quick_names(model(
+            std::iter::once("None")
+                .chain(crate::island::quick::ACTIONS.iter().map(|a| a.1))
+                .map(Into::into)
+                .collect(),
+        ));
     }
 
     pub fn on_island(&self, f: impl Fn(IslandChange) + 'static) {
@@ -1254,6 +1263,16 @@ impl SettingsUi {
         notch.on_lyrics_online_toggled(send(IslandChange::LyricsOnline));
         notch.on_follow_toggled(send(IslandChange::FollowApp));
         notch.on_border_animated_toggled(send(IslandChange::BorderAnimated));
+        notch.on_quick_toggled(send(IslandChange::Quick));
+        let g = f.clone();
+        notch.on_menu_picked(move |i| g(IslandChange::Menu(i.max(0) as usize)));
+        let g = f.clone();
+        notch.on_quick_picked(move |slot, choice| {
+            g(IslandChange::QuickSlot(
+                slot.max(0) as usize,
+                choice.max(0) as usize,
+            ))
+        });
         let g = f.clone();
         notch.on_border_picked(move |i| g(IslandChange::Border(i.max(0) as usize)));
         let g = f.clone();
@@ -1913,6 +1932,9 @@ mod tests {
             border: 2,
             border_color: 3,
             border_animated: true,
+            menu: 1,
+            quick: true,
+            quick_slots: [1, 0, 0, 0, 0, 0, 0, 0, 0],
         });
         let notch = ui.window.global::<Notch>();
         assert!(notch.get_lyrics_online());

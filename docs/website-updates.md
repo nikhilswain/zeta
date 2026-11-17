@@ -15,6 +15,18 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
 
 ## To do
 
+### 2026-11-17 · Island: Explore grid and buttons around the island
+- New "Menu" choice on the Island page: Tabs (as before) or Grid. With
+  Grid, the header shows an Explore button; Explore lists every section
+  (Workspace, Shelf, Clipboard, Music, Timer, Mixer, System, Downloads,
+  Agents) as tiles, five to a row, with a tick on the one last open.
+- New "Buttons around the island" switch: round buttons to the left, the
+  right and below the open island, up to three a side, each opening
+  Explore, Settings or a section. Chosen per slot on the Island page.
+  Defaults: Explore and Timer on the left, Settings and Mixer on the right,
+  Music below. A side with no room on screen shows none.
+- Both are off by default.
+
 ### 2026-11-17 · Scroll without a wheel
 - Holding Shift while pressing the trigger button leaves the button to the
   app, so right-button drags (chess arrows, mouse gestures) still work.

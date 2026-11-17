@@ -220,6 +220,112 @@ component TabChip inherits Rectangle {
     }
 }
 
+export struct ExploreTile {
+    tab: int,
+    label: string,
+    icon: string,
+}
+
+/// A round button pinned beside the island: a tab's index, -1 for
+/// Explore, -2 for Settings, or an empty slot.
+export struct QuickData {
+    kind: int,
+    label: string,
+    icon: string,
+}
+
+/// One section in Explore.
+component ExploreCard inherits Rectangle {
+    in property <ExploreTile> tile;
+    /// The section the island was showing.
+    in property <bool> current;
+    callback clicked;
+    width: 88px;
+    height: 78px;
+    border-radius: 14px;
+    background: touch.has-hover ? #ffffff24 : #ffffff0f;
+    border-width: 1px;
+    border-color: touch.has-hover ? #ffffff40 : #ffffff1a;
+    animate background { duration: Motion.fast; }
+    accessible-role: button;
+    accessible-label: root.tile.label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        x: 0;
+        y: 14px;
+        width: parent.width;
+        height: 26px;
+        text: root.tile.icon;
+        font-size: 20px;
+        color: root.tile.tab == 2 ? #ff375f : root.tile.tab == 3 ? #ff9f0a : #ffffffd9;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 4px;
+        y: 46px;
+        width: parent.width - 8px;
+        height: 18px;
+        text: root.tile.label;
+        font-size: 12px;
+        font-weight: 600;
+        color: white;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.current: Rectangle {
+        x: parent.width - 20px;
+        y: 6px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: #ffffffb3;
+        Icon {
+            text: "\u{E73E}";
+            font-size: 8px;
+            color: black;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// A round button pinned beside the open island.
+component QuickButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> lit;
+    callback clicked;
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background: touch.has-hover ? #262626 : black;
+    border-width: 1px;
+    border-color: root.lit ? #ffffff99 : #ffffff38;
+    animate background { duration: Motion.fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        text: root.icon;
+        font-size: 17px;
+        color: white;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TipTouch {
+        tip: root.label;
+        tip-window: "island";
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 /// A round icon button for the music controls.
 component RoundButton inherits Rectangle {
     in property <string> icon;
@@ -1326,6 +1432,43 @@ export component Island inherits Window {
     in property <MusicData> music;
     /// Off for the shaken-open shelf, which is only for dropping.
     in property <bool> tabs: true;
+    /// The header shows an Explore button, not a row of tabs.
+    in property <bool> menu-grid;
+    /// The sections Explore (tab 9) shows.
+    in property <[ExploreTile]> explore;
+    in property <[QuickData]> quick-left;
+    in property <[QuickData]> quick-right;
+    in property <[QuickData]> quick-bottom;
+    /// The tab to go back to from Explore.
+    property <int> last-tab;
+    property <bool> chips: root.tabs && !root.menu-grid && root.tab != 9;
+    /// The pinned buttons come in once the panel is mostly open.
+    property <float> quick-show: root.tabs ? clamp(root.content * 2.5 - 1.5, 0, 1) : 0;
+    property <bool> quick-room-left: root.pill-x >= 60px;
+    property <bool> quick-room-right: root.pill-x + root.pill-w + 60px <= root.width;
+    property <bool> quick-room-below: root.pill-y + root.pill-h + 60px <= root.height;
+    pure function tab-name(tab: int) -> string {
+        tab == 9 ? "Explore" : tab == 0 ? "Shelf" : tab == 1 ? "Clipboard" : tab == 2 ? "Music" : tab == 3 ? "Timer" : tab == 4 ? "Mixer" : tab == 5 ? "System" : tab == 6 ? "Downloads" : tab == 8 ? "Agents" : "Workspace"
+    }
+    /// The section a pinned button opens is on offer.
+    pure function quick-ok(kind: int) -> bool {
+        kind == -1 || kind == -2 || (kind >= 0 && kind <= 2) || (kind == 3 && root.timer-on) || (kind == 4 && root.mixer-on) || (kind == 5 && root.system-on) || (kind == 6 && root.downloads-on) || (kind == 7 && root.today-on) || (kind == 8 && root.agents-on)
+    }
+    function go(tab: int) {
+        if tab == 5 {
+            root.system-detail = -1;
+        }
+        root.tab = tab;
+    }
+    function quick-act(kind: int) {
+        if kind == -1 {
+            root.tab = root.tab == 9 ? root.last-tab : 9;
+        } else if kind == -2 {
+            root.open-settings();
+        } else {
+            root.go(kind);
+        }
+    }
     /// The timer is installed.
     in property <bool> timer-on;
     /// The mixer is installed.
@@ -1522,6 +1665,9 @@ export component Island inherits Window {
     callback lyrics-allow();
     callback lyrics-retry();
     changed tab => {
+        if root.tab != 9 {
+            root.last-tab = root.tab;
+        }
         root.outputs-open = false;
         root.clip-confirm = false;
     }
@@ -1777,6 +1923,25 @@ export component Island inherits Window {
             width: parent.width - 40px;
             height: 26px;
             spacing: 4px;
+            if root.tabs && root.tab == 9: IslandButton {
+                icon: "\u{E72B}";
+                label: "Back";
+                compact: true;
+                clicked => { root.tab = root.last-tab; }
+            }
+            if root.tabs && root.menu-grid && root.tab != 9: IslandButton {
+                icon: "\u{E8A9}";
+                label: "Explore";
+                compact: true;
+                clicked => { root.tab = 9; }
+            }
+            if root.tabs && (root.tab == 9 || (root.menu-grid && root.tab != 7)): Text {
+                text: root.tab-name(root.tab);
+                font-size: 13px;
+                font-weight: 600;
+                color: white;
+                vertical-alignment: center;
+            }
             if !root.tabs: Text {
                 text: root.count > 0 ? "Shelf · " + root.count : "Shelf";
                 font-size: 13px;
@@ -1787,21 +1952,21 @@ export component Island inherits Window {
             if root.tabs && root.today-on && root.tab == 7: ViewSwitch {
                 view <=> root.ws-view;
             }
-            if root.tabs && root.today-on && root.tab != 7: TabChip {
+            if root.chips && root.today-on && root.tab != 7: TabChip {
                 label: "Workspace";
                 icon: "\u{E8A1}";
                 full-width: 84px;
                 compact: root.many-tabs;
                 clicked => { root.tab = 7; }
             }
-            if root.tabs: TabChip {
+            if root.chips: TabChip {
                 label: root.count > 0 ? "Shelf " + root.count : "Shelf";
                 icon: "\u{E7B8}";
                 compact: root.many-tabs || root.tab == 7;
                 selected: root.tab == 0;
                 clicked => { root.tab = 0; }
             }
-            if root.tabs: TabChip {
+            if root.chips: TabChip {
                 label: "Clipboard";
                 icon: "\u{E77F}";
                 full-width: 78px;
@@ -1809,28 +1974,28 @@ export component Island inherits Window {
                 selected: root.tab == 1;
                 clicked => { root.tab = 1; }
             }
-            if root.tabs: TabChip {
+            if root.chips: TabChip {
                 label: "Music";
                 icon: "\u{E8D6}";
                 compact: root.many-tabs || root.tab == 7;
                 selected: root.tab == 2;
                 clicked => { root.tab = 2; }
             }
-            if root.tabs && root.timer-on: TabChip {
+            if root.chips && root.timer-on: TabChip {
                 label: "Timer";
                 icon: "\u{E916}";
                 compact: root.many-tabs || root.tab == 7;
                 selected: root.tab == 3;
                 clicked => { root.tab = 3; }
             }
-            if root.tabs && root.mixer-on: TabChip {
+            if root.chips && root.mixer-on: TabChip {
                 label: "Mixer";
                 icon: "\u{E9E9}";
                 compact: root.many-tabs || root.tab == 7;
                 selected: root.tab == 4;
                 clicked => { root.tab = 4; }
             }
-            if root.tabs && root.system-on: TabChip {
+            if root.chips && root.system-on: TabChip {
                 label: "System";
                 icon: "\u{E7F4}";
                 compact: root.many-tabs || root.tab == 7;
@@ -1840,7 +2005,7 @@ export component Island inherits Window {
                     root.system-detail = -1;
                 }
             }
-            if root.tabs && root.downloads-on: TabChip {
+            if root.chips && root.downloads-on: TabChip {
                 full-width: 78px;
                 label: "Downloads";
                 icon: "\u{E896}";
@@ -1848,7 +2013,7 @@ export component Island inherits Window {
                 selected: root.tab == 6;
                 clicked => { root.tab = 6; }
             }
-            if root.tabs && root.agents-on: TabChip {
+            if root.chips && root.agents-on: TabChip {
                 label: "Agents";
                 icon: "\u{E99A}";
                 compact: root.many-tabs || root.tab == 7;
@@ -1917,6 +2082,21 @@ export component Island inherits Window {
                 label: "Clear";
                 compact: root.crowded;
                 clicked => { root.clear(); }
+            }
+        }
+
+        // Explore: every section as a tile, five to a row.
+        if root.tab == 9: Rectangle {
+            x: (parent.width - 472px) / 2;
+            y: 46px;
+            width: 472px;
+            height: parent.height - 46px;
+            for tile[i] in root.explore: ExploreCard {
+                x: Math.mod(i, 5) * 96px;
+                y: Math.floor(i / 5) * 86px;
+                tile: tile;
+                current: tile.tab == root.last-tab;
+                clicked => { root.go(tile.tab); }
             }
         }
 
@@ -2948,5 +3128,36 @@ export component Island inherits Window {
         dark: true;
         width: root.width;
         height: root.height;
+    }
+    // Buttons pinned around the open island; a side with no room has none.
+    for q[i] in root.quick-left: QuickButton {
+        x: root.pill-x - 56px;
+        y: root.pill-y + 8px + i * 54px;
+        visible: root.quick-show > 0 && root.quick-room-left && root.quick-ok(q.kind);
+        opacity: root.quick-show;
+        icon: q.kind == -1 && root.tab == 9 ? "\u{E7A7}" : q.icon;
+        label: q.kind == -1 && root.tab == 9 ? "Back" : q.label;
+        lit: q.kind == root.tab;
+        clicked => { root.quick-act(q.kind); }
+    }
+    for q[i] in root.quick-right: QuickButton {
+        x: root.pill-x + root.pill-w + 12px;
+        y: root.pill-y + 8px + i * 54px;
+        visible: root.quick-show > 0 && root.quick-room-right && root.quick-ok(q.kind);
+        opacity: root.quick-show;
+        icon: q.kind == -1 && root.tab == 9 ? "\u{E7A7}" : q.icon;
+        label: q.kind == -1 && root.tab == 9 ? "Back" : q.label;
+        lit: q.kind == root.tab;
+        clicked => { root.quick-act(q.kind); }
+    }
+    for q[i] in root.quick-bottom: QuickButton {
+        x: root.pill-x + root.pill-w / 2 + (i - (root.quick-bottom.length - 1) / 2) * 54px - 22px;
+        y: root.pill-y + root.pill-h + 12px;
+        visible: root.quick-show > 0 && root.quick-room-below && root.quick-ok(q.kind);
+        opacity: root.quick-show;
+        icon: q.kind == -1 && root.tab == 9 ? "\u{E7A7}" : q.icon;
+        label: q.kind == -1 && root.tab == 9 ? "Back" : q.label;
+        lit: q.kind == root.tab;
+        clicked => { root.quick-act(q.kind); }
     }
 }

@@ -26,11 +26,36 @@ export global Notch {
     callback border-picked(int);
     callback border-color-picked(int);
     callback border-animated-toggled(bool);
+    in-out property <int> menu;
+    callback menu-picked(int);
+    in-out property <bool> quick;
+    callback quick-toggled(bool);
+    /// Left, right and below, three each: 0 for nothing.
+    in property <[int]> quick-slots;
+    in property <[string]> quick-names;
+    /// Slot and choice.
+    callback quick-picked(int, int);
     callback on-toggled(bool);
     callback lyrics-online-toggled(bool);
     callback hide-fullscreen-toggled(bool);
     callback shake-toggled(bool);
     callback clear-shelf();
+}
+
+component QuickSide inherits SettingCard {
+    /// The first of this side's three slots.
+    in property <int> first;
+    nested: true;
+    HorizontalLayout {
+        spacing: 6px;
+        for n in 3: ComboBox {
+            width: 112px;
+            model: Notch.quick-names;
+            current-index: Notch.quick-slots[root.first + n];
+            accessible-label: root.title + ", button " + (n + 1);
+            selected => { Notch.quick-picked(root.first + n, self.current-index); }
+        }
+    }
 }
 
 component Heading inherits Text {
@@ -105,6 +130,39 @@ export component IslandPage inherits VerticalLayout {
                 label: "Animate the gradient";
                 toggled(on) => { Notch.border-animated-toggled(on); }
             }
+        }
+        SettingCard {
+            nested: true;
+            title: "Menu";
+            description: "Tabs along the top, or an Explore button that shows every section as a grid";
+            ComboBox {
+                width: 160px;
+                model: ["Tabs", "Grid"];
+                current-index <=> Notch.menu;
+                selected => { Notch.menu-picked(self.current-index); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Buttons around the island";
+            description: "Round buttons beside and below the open island, for the sections you use most. A side with no room on screen shows none";
+            OnOffSwitch {
+                checked <=> Notch.quick;
+                label: "Buttons around the island";
+                toggled(on) => { Notch.quick-toggled(on); }
+            }
+        }
+        if Notch.quick: QuickSide {
+            title: "Left";
+            first: 0;
+        }
+        if Notch.quick: QuickSide {
+            title: "Right";
+            first: 3;
+        }
+        if Notch.quick: QuickSide {
+            title: "Below";
+            first: 6;
         }
         SettingCard {
             nested: true;

@@ -329,6 +329,15 @@ pub struct IslandSettings {
     pub open_on_click: bool,
     /// pill, drop, or auto (the pill on an edge, the drop in a corner).
     pub look: String,
+    /// tabs (a row of tabs in the header) or grid (an Explore button that
+    /// opens a grid of the sections).
+    pub menu: String,
+    /// Round buttons around the open island.
+    pub quick: bool,
+    /// What each side's buttons open, up to three a side; "" leaves a gap.
+    pub quick_left: Vec<String>,
+    pub quick_right: Vec<String>,
+    pub quick_bottom: Vec<String>,
 }
 
 impl Default for IslandSettings {
@@ -346,6 +355,11 @@ impl Default for IslandSettings {
             border_animated: false,
             open_on_click: false,
             look: "auto".into(),
+            menu: "tabs".into(),
+            quick: false,
+            quick_left: vec!["explore".into(), "timer".into()],
+            quick_right: vec!["settings".into(), "mixer".into()],
+            quick_bottom: vec!["music".into()],
         }
     }
 }

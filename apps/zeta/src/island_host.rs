@@ -1270,6 +1270,20 @@ impl Inner {
                 },
             )
         };
+        let (menu_grid, quick) = {
+            let runtime = self.runtime.borrow();
+            let island = &runtime.settings().island;
+            (
+                island.menu == "grid",
+                island.quick.then(|| {
+                    [
+                        island.quick_left.clone(),
+                        island.quick_right.clone(),
+                        island.quick_bottom.clone(),
+                    ]
+                }),
+            )
+        };
         self.watch_music();
         self.take_seek(now);
         self.thumbs
@@ -1408,8 +1422,12 @@ impl Inner {
                 }
                 let (x, y) = top.local(cursor);
                 // While a field is typed in, the pointer may wander off.
-                let inside = top.goo.hit(x, y) || typing;
+                let inside = top.goo.hit(x, y) || typing || top.ui.quick_hit(x, y);
                 let size = match top.ui.tab() {
+                    Tab::Explore => (
+                        goo::OPEN_WIDTH,
+                        zeta_ui::island::quick::explore_height(top.ui.explore_count()),
+                    ),
                     Tab::Timer if timing => (goo::OPEN_WIDTH, music::TIMER_RUNNING_HEIGHT),
                     Tab::Music => (
                         goo::OPEN_WIDTH,
@@ -1432,6 +1450,8 @@ impl Inner {
                     top.presence.open_now(t_ms);
                 }
                 top.presence.click_mode(open_on_click);
+                top.ui.set_menu_grid(menu_grid);
+                top.ui.set_quick(quick.clone());
                 if top.goo.set_border(border) {
                     top.dirty = true;
                 }
@@ -3556,6 +3576,12 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ("downloads", Pose::open(music::downloads_height(5)), false),
         ("rest-downloading", Pose::Rest { wide: true }, false),
         ("agents", Pose::open(music::AGENTS_HEIGHT), false),
+        (
+            "explore",
+            Pose::open(zeta_ui::island::quick::explore_height(9)),
+            false,
+        ),
+        ("quick", Pose::open(panel_height(Tab::Music, 0, 0)), false),
         ("workspace", workspace_pose(), false),
         ("rest-reminder", Pose::Rest { wide: true }, true),
         ("rest-evening", Pose::Rest { wide: true }, true),
@@ -3858,6 +3884,24 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                     channel("system", "System sounds", 1.0, true, 0.0),
                 ],
             );
+        }
+        "explore" | "quick" => {
+            ui.set_system_on(true);
+            ui.set_mixer_on(true);
+            ui.set_downloads_on(true);
+            ui.set_agents_on(true);
+            ui.set_menu_grid(true);
+            ui.set_quick(Some([
+                vec!["explore".into(), "timer".into()],
+                vec!["settings".into(), "mixer".into()],
+                vec!["music".into()],
+            ]));
+            ui.explore_count();
+            ui.set_tab(if name == "explore" {
+                Tab::Explore
+            } else {
+                Tab::Music
+            });
         }
         "agents" => {
             ui.set_system_on(true);
