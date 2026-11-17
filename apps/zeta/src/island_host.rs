@@ -1270,10 +1270,11 @@ impl Inner {
                 },
             )
         };
-        let (menu_grid, quick) = {
+        let (sections, menu_grid, quick) = {
             let runtime = self.runtime.borrow();
             let island = &runtime.settings().island;
             (
+                zeta_ui::island::quick::shown(&island.sections, &island.hidden_sections),
                 island.menu == "grid",
                 island.quick.then(|| {
                     [
@@ -1420,6 +1421,7 @@ impl Inner {
                 if top.file_over.get() {
                     top.ui.set_tab(Tab::Shelf);
                 }
+                top.ui.set_sections(&sections);
                 let (x, y) = top.local(cursor);
                 // While a field is typed in, the pointer may wander off.
                 let inside = top.goo.hit(x, y) || typing || top.ui.quick_hit(x, y);
@@ -3782,6 +3784,8 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
         timer.progress = 0.25;
     }
     ui.set_timer((name.contains("timer") || name.starts_with("workspace")).then_some(&timer));
+    ui.set_menu_grid(false);
+    ui.set_quick(None);
     match name {
         "clipboard" => ui.set_tab(Tab::Clipboard),
         "timer" | "timer-running" => ui.set_tab(Tab::Timer),
@@ -4062,6 +4066,7 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
             ui.set_music(None);
         }
     }
+    ui.explore_count();
 }
 
 /// Drop the samples on the window's own drop target and wait for winit to

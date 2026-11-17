@@ -1248,6 +1248,19 @@ impl SettingsUi {
                 .map(Into::into)
                 .collect(),
         ));
+        let rows: Vec<crate::SectionRow> = view
+            .sections
+            .iter()
+            .map(|s| crate::SectionRow {
+                name: s.name.into(),
+                icon: s.icon.into(),
+                shown: s.shown,
+                installed: s.installed,
+            })
+            .collect();
+        if let Some(fresh) = in_place(notch.get_sections(), rows) {
+            notch.set_sections(fresh);
+        }
     }
 
     pub fn on_island(&self, f: impl Fn(IslandChange) + 'static) {
@@ -1273,6 +1286,12 @@ impl SettingsUi {
                 choice.max(0) as usize,
             ))
         });
+        let g = f.clone();
+        notch.on_section_toggled(move |at, on| {
+            g(IslandChange::SectionShown(at.max(0) as usize, on))
+        });
+        let g = f.clone();
+        notch.on_section_moved(move |at, up| g(IslandChange::SectionMove(at.max(0) as usize, up)));
         let g = f.clone();
         notch.on_border_picked(move |i| g(IslandChange::Border(i.max(0) as usize)));
         let g = f.clone();
@@ -1935,7 +1954,15 @@ mod tests {
             menu: 1,
             quick: true,
             quick_slots: [1, 0, 0, 0, 0, 0, 0, 0, 0],
+            sections: crate::pages::island::sections(&[], &["timer".to_string()], |key| {
+                key != "agents"
+            }),
         });
+        let rows = ui.window.global::<Notch>().get_sections();
+        assert_eq!(rows.row_count(), 9);
+        let timer = rows.row_data(4).expect("timer");
+        assert!(timer.name == "Timer" && !timer.shown && timer.installed);
+        assert!(!rows.row_data(8).expect("agents").installed);
         let notch = ui.window.global::<Notch>();
         assert!(notch.get_lyrics_online());
         assert!(notch.get_island_installed() && notch.get_on());

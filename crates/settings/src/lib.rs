@@ -338,6 +338,11 @@ pub struct IslandSettings {
     pub quick_left: Vec<String>,
     pub quick_right: Vec<String>,
     pub quick_bottom: Vec<String>,
+    /// The sections in the owner's order; any not named follow in the
+    /// usual order.
+    pub sections: Vec<String>,
+    /// Sections kept out of the island.
+    pub hidden_sections: Vec<String>,
 }
 
 impl Default for IslandSettings {
@@ -360,6 +365,8 @@ impl Default for IslandSettings {
             quick_left: vec!["explore".into(), "timer".into()],
             quick_right: vec!["settings".into(), "mixer".into()],
             quick_bottom: vec!["music".into()],
+            sections: Vec::new(),
+            hidden_sections: Vec::new(),
         }
     }
 }

@@ -1692,9 +1692,9 @@ export component Island inherits Window {
     /// Something downloads: it takes the resting pill after a timer.
     property <bool> fetching: root.downloads-on && root.downloads-pill != "" && !root.timing;
     /// Every tab is offered: the shelf buttons show only their icons.
-    property <bool> crowded: (root.timer-on ? 1 : 0) + (root.mixer-on ? 1 : 0) + (root.system-on ? 1 : 0) + (root.downloads-on ? 1 : 0) + (root.today-on ? 1 : 0) + (root.agents-on ? 1 : 0) >= 3;
+    property <bool> crowded: root.explore.length >= 6;
     /// So many tabs that only the selected one shows its name.
-    property <bool> many-tabs: (root.timer-on ? 1 : 0) + (root.mixer-on ? 1 : 0) + (root.system-on ? 1 : 0) + (root.downloads-on ? 1 : 0) + (root.today-on ? 1 : 0) + (root.agents-on ? 1 : 0) >= 4;
+    property <bool> many-tabs: root.explore.length >= 7;
 
     Image {
         x: 0;
@@ -1952,73 +1952,19 @@ export component Island inherits Window {
             if root.tabs && root.today-on && root.tab == 7: ViewSwitch {
                 view <=> root.ws-view;
             }
-            if root.chips && root.today-on && root.tab != 7: TabChip {
-                label: "Workspace";
-                icon: "\u{E8A1}";
-                full-width: 84px;
-                compact: root.many-tabs;
-                clicked => { root.tab = 7; }
-            }
-            if root.chips: TabChip {
-                label: root.count > 0 ? "Shelf " + root.count : "Shelf";
-                icon: "\u{E7B8}";
-                compact: root.many-tabs || root.tab == 7;
-                selected: root.tab == 0;
-                clicked => { root.tab = 0; }
-            }
-            if root.chips: TabChip {
-                label: "Clipboard";
-                icon: "\u{E77F}";
-                full-width: 78px;
-                compact: root.many-tabs || root.tab == 7;
-                selected: root.tab == 1;
-                clicked => { root.tab = 1; }
-            }
-            if root.chips: TabChip {
-                label: "Music";
-                icon: "\u{E8D6}";
-                compact: root.many-tabs || root.tab == 7;
-                selected: root.tab == 2;
-                clicked => { root.tab = 2; }
-            }
-            if root.chips && root.timer-on: TabChip {
-                label: "Timer";
-                icon: "\u{E916}";
-                compact: root.many-tabs || root.tab == 7;
-                selected: root.tab == 3;
-                clicked => { root.tab = 3; }
-            }
-            if root.chips && root.mixer-on: TabChip {
-                label: "Mixer";
-                icon: "\u{E9E9}";
-                compact: root.many-tabs || root.tab == 7;
-                selected: root.tab == 4;
-                clicked => { root.tab = 4; }
-            }
-            if root.chips && root.system-on: TabChip {
-                label: "System";
-                icon: "\u{E7F4}";
-                compact: root.many-tabs || root.tab == 7;
-                selected: root.tab == 5;
-                clicked => {
-                    root.tab = 5;
-                    root.system-detail = -1;
+            if root.chips: HorizontalLayout {
+                spacing: 4px;
+                for s in root.explore: TabChip {
+                    // The Workspace's own switch stands in for its tab.
+                    property <bool> gone: s.tab == 7 && root.tab == 7;
+                    visible: !self.gone;
+                    label: s.tab == 0 && root.count > 0 ? "Shelf " + root.count : s.label;
+                    icon: s.icon;
+                    full-width: self.gone ? 0px : s.tab == 7 ? 84px : s.tab == 1 || s.tab == 6 ? 78px : 60px;
+                    compact: root.many-tabs || (root.tab == 7 && s.tab != 7);
+                    selected: root.tab == s.tab;
+                    clicked => { root.go(s.tab); }
                 }
-            }
-            if root.chips && root.downloads-on: TabChip {
-                full-width: 78px;
-                label: "Downloads";
-                icon: "\u{E896}";
-                compact: root.many-tabs || root.tab == 7;
-                selected: root.tab == 6;
-                clicked => { root.tab = 6; }
-            }
-            if root.chips && root.agents-on: TabChip {
-                label: "Agents";
-                icon: "\u{E99A}";
-                compact: root.many-tabs || root.tab == 7;
-                selected: root.tab == 8;
-                clicked => { root.tab = 8; }
             }
             Rectangle { horizontal-stretch: 1; }
             if root.tab == 7 && root.today-on: IslandButton {

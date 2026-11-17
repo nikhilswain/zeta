@@ -474,6 +474,10 @@ pub struct IslandUi {
     slots: Rc<VecModel<crate::TileSlotData>>,
     /// The tabs Explore shows, and the pinned buttons, as last drawn.
     explore_shown: RefCell<Vec<i32>>,
+    /// The tabs the owner wants, in order.
+    sections: RefCell<Vec<i32>>,
+    /// The pinned buttons need redrawing: the sections on offer changed.
+    quick_stale: std::cell::Cell<bool>,
     quick_shown: RefCell<Option<[Vec<String>; 3]>>,
 }
 
@@ -495,7 +499,7 @@ impl IslandUi {
         let slots = Rc::new(VecModel::default());
         window.set_ws_slots(slots.clone().into());
         window.set_grain(grain());
-        Ok(Self {
+        let ui = Self {
             window,
             mixer_apps,
             cards,
@@ -506,8 +510,12 @@ impl IslandUi {
             shown_notes: RefCell::default(),
             slots,
             explore_shown: RefCell::default(),
+            sections: RefCell::new(quick::shown(&[], &[])),
+            quick_stale: std::cell::Cell::new(false),
             quick_shown: RefCell::default(),
-        })
+        };
+        ui.explore_count();
+        Ok(ui)
     }
 
     pub fn window(&self) -> &slint::Window {
@@ -651,6 +659,7 @@ impl IslandUi {
     /// Offer the Mixer tab; without it an open Mixer tab goes back to Music.
     pub fn set_mixer_on(&self, on: bool) {
         self.window.set_mixer_on(on);
+        self.explore_count();
         if !on && self.tab() == music::Tab::Mixer {
             self.set_tab(music::Tab::Music);
         }
@@ -683,6 +692,7 @@ impl IslandUi {
     /// Offer the System tab; without it an open System tab goes back to Music.
     pub fn set_system_on(&self, on: bool) {
         self.window.set_system_on(on);
+        self.explore_count();
         if !on && self.tab() == music::Tab::System {
             self.set_tab(music::Tab::Music);
             self.window.set_system_detail(-1);
@@ -732,6 +742,7 @@ impl IslandUi {
     /// to the shelf.
     pub fn set_downloads_on(&self, on: bool) {
         self.window.set_downloads_on(on);
+        self.explore_count();
         if !on {
             self.window.set_downloads_pill("".into());
             if self.tab() == music::Tab::Downloads {
@@ -769,6 +780,7 @@ impl IslandUi {
     /// shelf.
     pub fn set_agents_on(&self, on: bool) {
         self.window.set_agents_on(on);
+        self.explore_count();
         if !on && self.tab() == music::Tab::Agents {
             self.set_tab(music::Tab::Shelf);
         }
@@ -813,6 +825,7 @@ impl IslandUi {
     /// shelf.
     pub fn set_today_on(&self, on: bool) {
         self.window.set_today_on(on);
+        self.explore_count();
         if !on && self.tab() == music::Tab::Workspace {
             self.set_tab(music::Tab::Shelf);
         }
@@ -1369,6 +1382,7 @@ impl IslandUi {
     pub fn set_timer(&self, timer: Option<&TimerView>) {
         let Some(t) = timer else {
             self.window.set_timer_on(false);
+            self.explore_count();
             if self.tab() == music::Tab::Timer {
                 self.set_tab(music::Tab::Shelf);
             }
@@ -1393,6 +1407,7 @@ impl IslandUi {
             next_label: t.next_label.as_str().into(),
         });
         self.window.set_timer_on(true);
+        self.explore_count();
     }
 
     pub fn on_timer_action(&self, f: impl Fn(TimerAction) + 'static) {
@@ -1434,27 +1449,46 @@ impl IslandUi {
         }
     }
 
-    /// Bring Explore's tiles up to date with the sections on offer; how
-    /// many there are.
+    /// The tabs the owner wants in the island, in order.
+    pub fn set_sections(&self, tabs: &[i32]) {
+        if *self.sections.borrow() == tabs {
+            return;
+        }
+        *self.sections.borrow_mut() = tabs.to_vec();
+        self.explore_count();
+        // A section just hidden is not left open.
+        let (tab, shown) = (self.window.get_tab(), self.explore_shown.borrow());
+        if tab != 9 && !shown.contains(&tab) {
+            let to = if shown.contains(&2) { 2 } else { shown[0] };
+            self.window.set_tab(to);
+        }
+    }
+
+    /// Bring the header's tabs and Explore's tiles up to date with the
+    /// sections on offer; how many there are.
     pub fn explore_count(&self) -> usize {
         let w = &self.window;
-        let offered = [
-            (7, w.get_today_on()),
-            (0, true),
-            (1, true),
-            (2, true),
-            (3, w.get_timer_on()),
-            (4, w.get_mixer_on()),
-            (5, w.get_system_on()),
-            (6, w.get_downloads_on()),
-            (8, w.get_agents_on()),
-        ];
-        let tabs: Vec<i32> = offered
+        let on = |tab: i32| match tab {
+            3 => w.get_timer_on(),
+            4 => w.get_mixer_on(),
+            5 => w.get_system_on(),
+            6 => w.get_downloads_on(),
+            7 => w.get_today_on(),
+            8 => w.get_agents_on(),
+            _ => true,
+        };
+        let mut tabs: Vec<i32> = self
+            .sections
+            .borrow()
             .iter()
-            .filter(|(_, on)| *on)
-            .map(|(tab, _)| *tab)
+            .copied()
+            .filter(|tab| on(*tab))
             .collect();
+        if tabs.is_empty() {
+            tabs.push(0);
+        }
         if *self.explore_shown.borrow() != tabs {
+            self.quick_stale.set(true);
             let tiles: Vec<crate::ExploreTile> = tabs
                 .iter()
                 .filter_map(|tab| quick::ACTIONS.iter().find(|a| a.3 == *tab))
@@ -1472,27 +1506,30 @@ impl IslandUi {
 
     /// The buttons pinned left, right and below; `None` for none.
     pub fn set_quick(&self, sides: Option<[Vec<String>; 3]>) {
-        if *self.quick_shown.borrow() == sides {
+        if !self.quick_stale.take() && *self.quick_shown.borrow() == sides {
             return;
         }
+        let offered = self.explore_shown.borrow();
         let list = |keys: Option<&Vec<String>>| {
             let rows: Vec<crate::QuickData> = keys
                 .map(|keys| keys.as_slice())
                 .unwrap_or_default()
                 .iter()
                 .take(quick::PER_SIDE)
-                .map(|key| match quick::action(key) {
-                    Some(a) => crate::QuickData {
-                        kind: a.3,
-                        label: a.1.into(),
-                        icon: a.2.into(),
+                .map(
+                    |key| match quick::action(key).filter(|a| a.3 < 0 || offered.contains(&a.3)) {
+                        Some(a) => crate::QuickData {
+                            kind: a.3,
+                            label: a.1.into(),
+                            icon: a.2.into(),
+                        },
+                        None => crate::QuickData {
+                            kind: quick::EMPTY,
+                            label: "".into(),
+                            icon: "".into(),
+                        },
                     },
-                    None => crate::QuickData {
-                        kind: quick::EMPTY,
-                        label: "".into(),
-                        icon: "".into(),
-                    },
-                })
+                )
                 .collect();
             slint::ModelRc::from(Rc::new(VecModel::from(rows)))
         };
@@ -1500,6 +1537,7 @@ impl IslandUi {
         self.window.set_quick_left(list(side(0)));
         self.window.set_quick_right(list(side(1)));
         self.window.set_quick_bottom(list(side(2)));
+        drop(offered);
         *self.quick_shown.borrow_mut() = sides;
     }
 

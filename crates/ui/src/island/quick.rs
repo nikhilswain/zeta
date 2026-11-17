@@ -18,6 +18,59 @@ pub const ACTIONS: [(&str, &str, &str, i32); 11] = [
     ("agents", "Agents", "\u{E99A}", 8),
 ];
 
+/// The island's sections, in their usual order.
+pub const SECTIONS: [&str; 9] = [
+    "workspace",
+    "shelf",
+    "clipboard",
+    "music",
+    "timer",
+    "mixer",
+    "system",
+    "downloads",
+    "agents",
+];
+
+/// Every section: those in `order` first, then the rest as usual.
+pub fn ordered(order: &[String]) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for key in order.iter().map(String::as_str).chain(SECTIONS) {
+        if let Some(known) = SECTIONS.iter().find(|s| **s == key)
+            && !out.contains(known)
+        {
+            out.push(known);
+        }
+    }
+    out
+}
+
+/// The tabs the island offers, in order, without the hidden ones.
+pub fn shown(order: &[String], hidden: &[String]) -> Vec<i32> {
+    ordered(order)
+        .into_iter()
+        .filter(|key| !hidden.iter().any(|h| h == key))
+        .filter_map(|key| action(key).map(|a| a.3))
+        .collect()
+}
+
+/// Move the section at `at` (as [`ordered`] lists them) one place.
+pub fn move_section(order: &mut Vec<String>, at: usize, up: bool) {
+    let mut all = ordered(order);
+    let to = if up { at.checked_sub(1) } else { Some(at + 1) };
+    if let Some(to) = to.filter(|to| at < all.len() && *to < all.len()) {
+        all.swap(at, to);
+    }
+    *order = all.into_iter().map(Into::into).collect();
+}
+
+/// Hide or show a section. The last one on show stays.
+pub fn set_hidden(hidden: &mut Vec<String>, key: &str, hide: bool) {
+    hidden.retain(|h| h != key && SECTIONS.contains(&h.as_str()));
+    if hide && SECTIONS.contains(&key) && hidden.len() + 1 < SECTIONS.len() {
+        hidden.push(key.into());
+    }
+}
+
 /// A kind no button has: an empty slot keeps its place.
 pub const EMPTY: i32 = -9;
 pub const PER_SIDE: usize = 3;
@@ -147,6 +200,32 @@ mod tests {
         );
         assert!(!hit(PILL, WINDOW, counts, 684.0, 120.0));
         assert!(!hit(PILL, WINDOW, [0, 0, 0], 96.0, 38.0));
+    }
+
+    #[test]
+    fn sections_follow_the_owners_order_and_leave_out_hidden_ones() {
+        assert_eq!(shown(&[], &[]), [7, 0, 1, 2, 3, 4, 5, 6, 8]);
+        let mut order = vec!["music".to_string(), "nope".into(), "music".into()];
+        assert_eq!(ordered(&order)[..3], ["music", "workspace", "shelf"]);
+        move_section(&mut order, 0, false);
+        assert_eq!(order[..3], ["workspace", "music", "shelf"]);
+        move_section(&mut order, 0, true);
+        move_section(&mut order, 8, false);
+        assert_eq!(order[..3], ["workspace", "music", "shelf"]);
+        assert_eq!(order.len(), 9);
+
+        let mut hidden = Vec::new();
+        set_hidden(&mut hidden, "shelf", true);
+        set_hidden(&mut hidden, "shelf", true);
+        set_hidden(&mut hidden, "nope", true);
+        assert_eq!(hidden, ["shelf"]);
+        assert_eq!(shown(&order, &hidden), [7, 2, 1, 3, 4, 5, 6, 8]);
+        for key in SECTIONS {
+            set_hidden(&mut hidden, key, true);
+        }
+        assert_eq!(hidden.len(), 8, "one stays");
+        set_hidden(&mut hidden, "shelf", false);
+        assert!(!hidden.contains(&"shelf".to_string()));
     }
 
     #[test]

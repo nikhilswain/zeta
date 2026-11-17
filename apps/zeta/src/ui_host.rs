@@ -1335,6 +1335,15 @@ impl UiHost {
                     };
                     zeta_ui::pages::island::set_quick_slot(side, slot % 3, choice);
                 }),
+                IslandChange::SectionShown(at, on) => runtime.update(|s| {
+                    use zeta_ui::island::quick;
+                    if let Some(key) = quick::ordered(&s.island.sections).get(at) {
+                        quick::set_hidden(&mut s.island.hidden_sections, key, !on);
+                    }
+                }),
+                IslandChange::SectionMove(at, up) => runtime.update(|s| {
+                    zeta_ui::island::quick::move_section(&mut s.island.sections, at, up)
+                }),
                 IslandChange::Look(i) => runtime
                     .update(|s| s.island.look = zeta_ui::pages::island::LOOKS[i.min(2)].into()),
                 IslandChange::ClearShelf => {
@@ -1834,6 +1843,19 @@ fn island_view(runtime: &Runtime) -> IslandView {
             }
             slots
         },
+        sections: zeta_ui::pages::island::sections(
+            &settings.island.sections,
+            &settings.island.hidden_sections,
+            |key| match key {
+                "workspace" => settings.is_installed(Feature::Scratchpad),
+                "timer" => settings.is_installed(Feature::NotchTimer),
+                "mixer" => settings.is_installed(Feature::Mixer),
+                "system" => runtime.measures().iter().any(|on| *on),
+                "downloads" => settings.is_installed(Feature::NotchDownloads),
+                "agents" => settings.is_installed(Feature::NotchAgents),
+                _ => true,
+            },
+        ),
     }
 }
 

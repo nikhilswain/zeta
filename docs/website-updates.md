@@ -15,6 +15,13 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
 
 ## To do
 
+### 2026-11-18 · Island: choose and order its sections
+- The Island page has a Sections list: every section (Workspace, Shelf,
+  Clipboard, Music, Timer, Mixer, System, Downloads, Agents) with a switch
+  to show it and arrows to move it up or down. The island's tabs, the
+  Explore grid and the round buttons follow it. A hidden section keeps
+  working; it only loses its tab, tile and button.
+
 ### 2026-11-17 · Island: Explore grid and buttons around the island
 - New "Menu" choice on the Island page: Tabs (as before) or Grid. With
   Grid, the header shows an Explore button; Explore lists every section

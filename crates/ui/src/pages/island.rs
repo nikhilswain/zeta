@@ -25,6 +25,37 @@ pub struct IslandView {
     /// Left, right and below, three each: 0 for nothing, else one more
     /// than an index into `island::quick::ACTIONS`.
     pub quick_slots: [usize; 9],
+    /// Every section, in the island's order.
+    pub sections: Vec<SectionView>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SectionView {
+    pub name: &'static str,
+    pub icon: &'static str,
+    pub shown: bool,
+    /// The feature behind it is installed.
+    pub installed: bool,
+}
+
+/// The page's list of sections; `installed` answers for a section's key.
+pub fn sections(
+    order: &[String],
+    hidden: &[String],
+    installed: impl Fn(&str) -> bool,
+) -> Vec<SectionView> {
+    crate::island::quick::ordered(order)
+        .into_iter()
+        .filter_map(|key| {
+            let action = crate::island::quick::action(key)?;
+            Some(SectionView {
+                name: action.1,
+                icon: action.2,
+                shown: !hidden.iter().any(|h| h == key),
+                installed: installed(key),
+            })
+        })
+        .collect()
 }
 
 pub const MENUS: [&str; 2] = ["tabs", "grid"];
@@ -109,6 +140,10 @@ pub enum IslandChange {
     Quick(bool),
     /// A slot (0..9, left then right then below) and its new choice.
     QuickSlot(usize, usize),
+    /// A section, by its place in the list, shown or hidden.
+    SectionShown(usize, bool),
+    /// A section, by its place in the list, moved up (true) or down.
+    SectionMove(usize, bool),
     ClearShelf,
 }
 

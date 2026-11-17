@@ -3,6 +3,13 @@
 import { Button, ComboBox, Palette } from "std-widgets.slint";
 import { SettingCard, CardGroup, OnOffSwitch } from "../controls.slint";
 
+export struct SectionRow {
+    name: string,
+    icon: string,
+    shown: bool,
+    installed: bool,
+}
+
 export global Notch {
     in property <bool> island-installed;
     in-out property <bool> on;
@@ -35,6 +42,12 @@ export global Notch {
     in property <[string]> quick-names;
     /// Slot and choice.
     callback quick-picked(int, int);
+    /// Every section, in the island's order.
+    in property <[SectionRow]> sections;
+    /// Place in the list, and shown or not.
+    callback section-toggled(int, bool);
+    /// Place in the list, and up (true) or down.
+    callback section-moved(int, bool);
     callback on-toggled(bool);
     callback lyrics-online-toggled(bool);
     callback hide-fullscreen-toggled(bool);
@@ -203,6 +216,46 @@ export component IslandPage inherits VerticalLayout {
                 checked <=> Notch.lyrics-online;
                 label: "Look up lyrics online";
                 toggled(on) => { Notch.lyrics-online-toggled(on); }
+            }
+        }
+    }
+
+    if Notch.island-installed: VerticalLayout {
+        spacing: 4px;
+        Rectangle { height: 12px; }
+        Heading { text: "Sections"; }
+        Text {
+            text: "What the island offers, and in which order. A hidden section keeps working; it just has no tab, tile or button";
+            font-size: 12px;
+            color: Palette.foreground.transparentize(0.35);
+            wrap: word-wrap;
+        }
+        Rectangle { height: 4px; }
+        for row[i] in Notch.sections: SettingCard {
+            icon: row.icon;
+            title: row.name;
+            description: row.installed ? "" : "Not installed";
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    width: 34px;
+                    text: "\u{2191}";
+                    enabled: i > 0;
+                    accessible-label: "Move " + row.name + " up";
+                    clicked => { Notch.section-moved(i, true); }
+                }
+                Button {
+                    width: 34px;
+                    text: "\u{2193}";
+                    enabled: i + 1 < Notch.sections.length;
+                    accessible-label: "Move " + row.name + " down";
+                    clicked => { Notch.section-moved(i, false); }
+                }
+                OnOffSwitch {
+                    checked: row.shown;
+                    label: "Show " + row.name;
+                    toggled(on) => { Notch.section-toggled(i, on); }
+                }
             }
         }
     }
