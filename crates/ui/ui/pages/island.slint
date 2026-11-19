@@ -56,6 +56,9 @@ export global Notch {
     callback section-picked(int);
     /// The open island as these settings make it.
     in property <image> preview;
+    /// The room the picture has, so it can be drawn at that size.
+    in-out property <length> preview-width;
+    in-out property <length> preview-height;
     /// Only the sections (a smoke shot).
     in property <bool> sections-only;
     callback on-toggled(bool);
@@ -267,7 +270,13 @@ component PreviewCard inherits Rectangle {
     border-color: Tone.card-border;
     background: Tone.card;
     clip: true;
-    Image {
+    init => {
+        Notch.preview-width = picture.width;
+        Notch.preview-height = picture.height;
+    }
+    changed width => { Notch.preview-width = picture.width; }
+    changed height => { Notch.preview-height = picture.height; }
+    picture := Image {
         x: 10px;
         y: 12px;
         width: parent.width - 20px;
@@ -458,7 +467,7 @@ export component IslandPage inherits VerticalLayout {
             spacing: 12px;
             VerticalLayout {
                 alignment: start;
-                SectionList { width: 260px; }
+                SectionList { width: 240px; }
             }
             PreviewCard { }
         }

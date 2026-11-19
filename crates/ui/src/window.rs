@@ -1277,6 +1277,19 @@ impl SettingsUi {
         self.window.global::<Notch>().set_preview(image);
     }
 
+    /// The room the picture has on the page, in pixels.
+    pub fn island_preview_room(&self) -> (u32, u32) {
+        let (notch, scale) = (
+            self.window.global::<Notch>(),
+            self.window.window().scale_factor(),
+        );
+        let px = |v: f32| (v * scale).floor().max(0.0) as u32;
+        (
+            px(notch.get_preview_width()),
+            px(notch.get_preview_height()),
+        )
+    }
+
     /// Another section was chosen in the list.
     pub fn on_island_section(&self, f: impl Fn() + 'static) {
         self.window

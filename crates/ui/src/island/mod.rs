@@ -1492,10 +1492,14 @@ impl IslandUi {
             let tiles: Vec<crate::ExploreTile> = tabs
                 .iter()
                 .filter_map(|tab| quick::ACTIONS.iter().find(|a| a.3 == *tab))
-                .map(|a| crate::ExploreTile {
-                    tab: a.3,
-                    label: a.1.into(),
-                    icon: a.2.into(),
+                .map(|a| {
+                    let [r, g, b] = quick::tint(a.0);
+                    crate::ExploreTile {
+                        tab: a.3,
+                        label: a.1.into(),
+                        icon: a.2.into(),
+                        tint: slint::Color::from_rgb_u8(r, g, b),
+                    }
                 })
                 .collect();
             w.set_explore(Rc::new(VecModel::from(tiles)).into());
@@ -1681,6 +1685,11 @@ impl IslandUi {
     /// The system volume to set, 0..1.
     pub fn on_volume(&self, f: impl Fn(f32) + 'static) {
         self.window.on_volume(move |level| f(level.clamp(0.0, 1.0)));
+    }
+
+    /// A tile in Explore was dragged onto another's place: both tabs.
+    pub fn on_explore_moved(&self, f: impl Fn(i32, i32) + 'static) {
+        self.window.on_explore_moved(f);
     }
 
     /// Mouse wheel notches over the volume, up positive.

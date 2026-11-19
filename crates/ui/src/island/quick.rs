@@ -31,6 +31,26 @@ pub const SECTIONS: [&str; 9] = [
     "agents",
 ];
 
+/// A colour per section, the same in Settings and in the island.
+const TINTS: [(&str, [u8; 3]); 9] = [
+    ("workspace", [214, 158, 20]),
+    ("shelf", [50, 173, 230]),
+    ("clipboard", [162, 132, 94]),
+    ("music", [255, 55, 95]),
+    ("timer", [48, 176, 160]),
+    ("mixer", [175, 82, 222]),
+    ("system", [52, 199, 89]),
+    ("downloads", [10, 132, 255]),
+    ("agents", [217, 120, 87]),
+];
+
+pub fn tint(key: &str) -> [u8; 3] {
+    TINTS
+        .iter()
+        .find(|t| t.0 == key)
+        .map_or([128, 128, 128], |t| t.1)
+}
+
 /// Every section: those in `order` first, then the rest as usual.
 pub fn ordered(order: &[String]) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
@@ -61,6 +81,19 @@ pub fn move_section(order: &mut Vec<String>, from: usize, to: usize) {
         all.insert(to, key);
     }
     *order = all.into_iter().map(Into::into).collect();
+}
+
+/// Move the section behind one tab to where another's is: a tile dragged
+/// onto another in Explore.
+pub fn move_tab(order: &mut Vec<String>, from: i32, to: i32) {
+    let all = ordered(order);
+    let place = |tab: i32| {
+        all.iter()
+            .position(|key| action(key).is_some_and(|a| a.3 == tab))
+    };
+    if let (Some(from), Some(to)) = (place(from), place(to)) {
+        move_section(order, from, to);
+    }
 }
 
 /// Where the row at `at` ends up when the one at `from` moves to `to`.
@@ -227,6 +260,13 @@ mod tests {
         move_section(&mut order, 2, 0);
         assert_eq!(order[..3], ["shelf", "workspace", "music"]);
         assert_eq!(order.len(), 9);
+        // Timer's tile dropped on Shelf's, though hidden ones sit between.
+        let mut by_tab = Vec::new();
+        move_tab(&mut by_tab, 3, 0);
+        assert_eq!(by_tab[..3], ["workspace", "timer", "shelf"]);
+        move_tab(&mut by_tab, 3, 42);
+        assert_eq!(by_tab[..3], ["workspace", "timer", "shelf"]);
+        assert_eq!(tint("music"), [255, 55, 95]);
         // The chosen row stays chosen wherever the move leaves it.
         assert_eq!([0, 1, 2, 3].map(|at| follow(at, 2, 0)), [1, 2, 0, 3]);
         assert_eq!([0, 1, 2, 3].map(|at| follow(at, 0, 2)), [2, 0, 1, 3]);

@@ -224,6 +224,7 @@ export struct ExploreTile {
     tab: int,
     label: string,
     icon: string,
+    tint: color,
 }
 
 /// A round button pinned beside the island: a tab's index, -1 for
@@ -239,27 +240,38 @@ component ExploreCard inherits Rectangle {
     in property <ExploreTile> tile;
     /// The section the island was showing.
     in property <bool> current;
+    /// Being dragged to another place.
+    in property <bool> held;
     callback clicked;
+    callback drag-start;
+    /// How much further the pointer has gone since the last one.
+    callback drag-move(length, length);
+    callback drag-end;
+    property <bool> was-drag;
     width: 88px;
     height: 78px;
     border-radius: 14px;
-    background: touch.has-hover ? #ffffff24 : #ffffff0f;
+    background: touch.has-hover || root.held ? #ffffff24 : #ffffff0f;
     border-width: 1px;
     border-color: touch.has-hover ? #ffffff40 : #ffffff1a;
     animate background { duration: Motion.fast; }
     accessible-role: button;
     accessible-label: root.tile.label;
     accessible-action-default => { root.clicked(); }
-    Icon {
-        x: 0;
-        y: 14px;
-        width: parent.width;
-        height: 26px;
-        text: root.tile.icon;
-        font-size: 20px;
-        color: root.tile.tab == 2 ? #ff375f : root.tile.tab == 3 ? #ff9f0a : #ffffffd9;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    Rectangle {
+        x: (parent.width - 30px) / 2;
+        y: 11px;
+        width: 30px;
+        height: 30px;
+        border-radius: 9px;
+        background: root.tile.tint;
+        Icon {
+            text: root.tile.icon;
+            font-size: 16px;
+            color: white;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
     Text {
         x: 4px;
@@ -291,7 +303,33 @@ component ExploreCard inherits Rectangle {
     }
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        moved => {
+            if self.pressed {
+                if !root.was-drag
+                    && (abs(self.mouse-x - self.pressed-x) > 5px || abs(self.mouse-y - self.pressed-y) > 5px) {
+                    root.was-drag = true;
+                    root.drag-start();
+                }
+                if root.was-drag {
+                    // The tile moves under the pointer, so what is left
+                    // between them is how much further it has to go.
+                    root.drag-move(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+                }
+            }
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.was-drag = false;
+            }
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && root.was-drag {
+                root.drag-end();
+            }
+        }
+        clicked => {
+            if !root.was-drag {
+                root.clicked();
+            }
+        }
     }
 }
 
@@ -1678,6 +1716,7 @@ export component Island inherits Window {
     }
     /// Wheel notches over the volume, up positive.
     callback volume-wheel(int);
+    callback explore-moved(int, int);
     /// 0 start, 1 pause, 2 resume, 3 reset, 4 move on from a finished phase.
     callback timer-action(int);
     /// 0 timer, 1 focus, 2 stopwatch.
@@ -2031,18 +2070,52 @@ export component Island inherits Window {
             }
         }
 
-        // Explore: every section as a tile, five to a row.
+        // Explore: every section as a tile, five to a row. A tile drags
+        // to another place, which reorders the sections.
         if root.tab == 9: Rectangle {
+            /// The tile being dragged and where it would land; -1 for none.
+            property <int> from: -1;
+            property <int> to: -1;
+            property <length> dx;
+            property <length> dy;
+            property <int> last: root.explore.length - 1;
             x: (parent.width - 472px) / 2;
             y: 46px;
             width: 472px;
             height: parent.height - 46px;
             for tile[i] in root.explore: ExploreCard {
-                x: Math.mod(i, 5) * 96px;
-                y: Math.floor(i / 5) * 86px;
+                property <int> slot: self.held || parent.from < 0 ? i : parent.from < i && i <= parent.to ? i - 1 : parent.to <= i && i < parent.from ? i + 1 : i;
+                x: Math.mod(self.slot, 5) * 96px + (self.held ? parent.dx : 0px);
+                y: Math.floor(self.slot / 5) * 86px + (self.held ? parent.dy : 0px);
+                z: self.held ? 1 : 0;
+                opacity: self.held ? 0.75 : 1;
                 tile: tile;
+                held: parent.from == i;
                 current: tile.tab == root.last-tab;
+                animate x, y {
+                    duration: parent.from >= 0 && !self.held ? 140ms : 0ms;
+                    easing: ease-out;
+                }
                 clicked => { root.go(tile.tab); }
+                drag-start => {
+                    parent.from = i;
+                    parent.to = i;
+                    parent.dx = 0px;
+                    parent.dy = 0px;
+                }
+                drag-move(mx, my) => {
+                    if parent.from == i {
+                        parent.dx = max(-Math.mod(i, 5) * 96px, min((4 - Math.mod(i, 5)) * 96px, parent.dx + mx));
+                        parent.dy = max(-Math.floor(i / 5) * 86px, min((Math.floor(parent.last / 5) - Math.floor(i / 5)) * 86px, parent.dy + my));
+                        parent.to = min(parent.last, Math.round((Math.floor(i / 5) * 86px + parent.dy) / 86px) * 5 + Math.round((Math.mod(i, 5) * 96px + parent.dx) / 96px));
+                    }
+                }
+                drag-end => {
+                    if parent.from == i && parent.to != i {
+                        root.explore-moved(tile.tab, root.explore[parent.to].tab);
+                    }
+                    parent.from = -1;
+                }
             }
         }
 

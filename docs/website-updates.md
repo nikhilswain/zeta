@@ -27,6 +27,11 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
   menu style, border, section order and round buttons, using sample
   content. A hidden or not-installed section shows dimmed. Good material
   for a site screenshot of the Island page.
+- 2026-11-19: tiles in the island's Explore grid drag to reorder the
+  sections (same order as the list in Settings). Explore tiles now carry
+  the same coloured icons as the Settings list, so older Explore
+  screenshots are out of date. The animated gradient border turns once
+  every three seconds (was eight).
 
 ### 2026-11-17 · Island: Explore grid and buttons around the island
 - New "Menu" choice on the Island page: Tabs (as before) or Grid. With

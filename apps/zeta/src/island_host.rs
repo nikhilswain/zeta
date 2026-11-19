@@ -874,6 +874,16 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
     });
     let (rt, keys, weak) = (runtime.clone(), extras.clone(), Rc::downgrade(ui));
     ui.on_clip(move |event| clip_event(&weak, &rt, &keys, event));
+    let (rt, weak) = (runtime.clone(), Rc::downgrade(ui));
+    ui.on_explore_moved(move |from, to| {
+        use zeta_ui::island::quick;
+        let mut runtime = rt.borrow_mut();
+        runtime.update(|s| quick::move_tab(&mut s.island.sections, from, to));
+        let island = &runtime.settings().island;
+        if let Some(ui) = weak.upgrade() {
+            ui.set_sections(&quick::shown(&island.sections, &island.hidden_sections));
+        }
+    });
     let mixer = extras.clone();
     ui.on_volume(move |level| {
         if let Some(media) = mixer.media.borrow().as_ref() {
@@ -1260,9 +1270,9 @@ impl Inner {
                     kind => Some(goo::Border {
                         rgb: zeta_ui::pages::island::border_rgb(&settings.island.border_color),
                         gradient: kind == "gradient",
-                        // One turn in eight seconds, redrawn 30 times a second.
+                        // One turn in three seconds, redrawn 30 times a second.
                         phase: if kind == "gradient" && settings.island.border_animated {
-                            ((t_ms / 33) % 240) as f32 / 240.0
+                            ((t_ms / 33) % 90) as f32 / 90.0
                         } else {
                             0.0
                         },
@@ -3473,6 +3483,8 @@ pub struct PreviewAsk {
     pub tab: Tab,
     /// Timer, mixer, system, downloads, workspace and agents are installed.
     pub on: [bool; 6],
+    /// The room the picture has on the page, in pixels; nothing for as it comes.
+    pub room: (u32, u32),
     pub shelf: Vec<Item>,
 }
 
@@ -3596,7 +3608,7 @@ impl Preview {
             goo::TOP + height + side(&island.quick_bottom),
         );
         // Long enough for the tabs to settle into their widths.
-        let (ui, mut done) = (ui.clone(), Some(done));
+        let (ui, mut done, room) = (ui.clone(), Some(done), ask.room);
         self.wait.start(
             slint::TimerMode::SingleShot,
             Duration::from_millis(220),
@@ -3607,7 +3619,10 @@ impl Preview {
                 match ui.window().take_snapshot() {
                     Ok(shot) => {
                         if let Some(done) = done.take() {
-                            done(Image::from_rgba8_premultiplied(cropped(&shot, cut)));
+                            done(Image::from_rgba8_premultiplied(fitted(
+                                &cropped(&shot, cut),
+                                room,
+                            )));
                         }
                     }
                     Err(err) => elog!("island preview: {err}"),
@@ -3639,6 +3654,75 @@ fn cropped(
     for (y, line) in out.make_mut_slice().chunks_exact_mut(row).enumerate() {
         let start = (y0 as usize + y) * shot.width() as usize + x0 as usize;
         line.copy_from_slice(&from[start..start + row]);
+    }
+    out
+}
+
+/// A picture made smaller to fit `room`, centred at its top; never larger.
+/// Each pixel is the average of the ones it covers, which keeps small text
+/// readable where a plain shrink smears it.
+fn fitted(
+    shot: &slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+    room: (u32, u32),
+) -> slint::SharedPixelBuffer<slint::Rgba8Pixel> {
+    let (w, h) = (shot.width(), shot.height());
+    if room.0 == 0 || room.1 == 0 || w == 0 || h == 0 {
+        return shot.clone();
+    }
+    let scale = (room.0 as f32 / w as f32)
+        .min(room.1 as f32 / h as f32)
+        .min(1.0);
+    let (tw, th) = (
+        ((w as f32 * scale) as u32).clamp(1, room.0),
+        ((h as f32 * scale) as u32).clamp(1, room.1),
+    );
+    // For each new pixel along one side: the old ones under it and how much of each.
+    let spans = |from: u32, to: u32| -> Vec<Vec<(usize, f32)>> {
+        let step = from as f32 / to as f32;
+        (0..to)
+            .map(|i| {
+                let (a, b) = (i as f32 * step, ((i + 1) as f32 * step).min(from as f32));
+                (a as usize..(b.ceil() as usize).min(from as usize))
+                    .map(|s| (s, (b.min(s as f32 + 1.0) - a.max(s as f32)).max(0.0)))
+                    .filter(|(_, part)| *part > 0.0)
+                    .collect()
+            })
+            .collect()
+    };
+    let (across, down) = (spans(w, tw), spans(h, th));
+    let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(room.0, th);
+    let (from, left) = (shot.as_slice(), ((room.0 - tw) / 2) as usize);
+    for (y, line) in out
+        .make_mut_slice()
+        .chunks_exact_mut(room.0 as usize)
+        .enumerate()
+    {
+        line.fill(slint::Rgba8Pixel {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 0,
+        });
+        for (x, cols) in across.iter().enumerate() {
+            let (mut sum, mut weight) = ([0.0f32; 4], 0.0f32);
+            for (sy, py) in &down[y] {
+                for (sx, px) in cols {
+                    let p = from[sy * w as usize + sx];
+                    let part = py * px;
+                    for (acc, v) in sum.iter_mut().zip([p.r, p.g, p.b, p.a]) {
+                        *acc += f32::from(v) * part;
+                    }
+                    weight += part;
+                }
+            }
+            let v = sum.map(|s| (s / weight.max(1e-6)).round().clamp(0.0, 255.0) as u8);
+            line[left + x] = slint::Rgba8Pixel {
+                r: v[0],
+                g: v[1],
+                b: v[2],
+                a: v[3],
+            };
+        }
     }
     out
 }
@@ -3905,6 +3989,7 @@ fn smoke_preview(
         island,
         tab,
         on: [true, true, true, false, true, false],
+        room: if turn == 0 { (0, 0) } else { (460, 280) },
         shelf: Vec::new(),
     };
     let keep = preview.clone();

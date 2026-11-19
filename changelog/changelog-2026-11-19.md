@@ -5,3 +5,7 @@
 ## Added
 
 - 15:48 — Island page: sections drag to reorder, and a live preview of the open island beside the list (a second, off-screen island drawn with sample content)
+
+## Changed
+
+- 18:56 — Island: drag a tile in Explore to reorder the sections; section icons use the same colours in Settings and in the island; the Island page preview is drawn at the size it is shown, so it is sharp; the animated gradient border turns once every three seconds instead of eight

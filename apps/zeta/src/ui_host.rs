@@ -113,6 +113,7 @@ fn sync_preview(ui: &Rc<SettingsUi>, runtime: &Runtime, state: &PreviewState) {
             "agents",
         ]
         .map(|key| section_installed(runtime, key)),
+        room: ui.island_preview_room(),
         shelf: runtime
             .shelf()
             .map(|shelf| shelf.items.clone())
