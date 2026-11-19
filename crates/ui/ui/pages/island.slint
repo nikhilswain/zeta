@@ -1,13 +1,14 @@
 // Island: the liquid shelf at the top of the screen.
 
 import { Button, ComboBox, Palette } from "std-widgets.slint";
-import { SettingCard, CardGroup, OnOffSwitch } from "../controls.slint";
+import { SettingCard, CardGroup, OnOffSwitch, Icon, Tone } from "../controls.slint";
 
 export struct SectionRow {
     name: string,
     icon: string,
     shown: bool,
     installed: bool,
+    tint: color,
 }
 
 export global Notch {
@@ -48,6 +49,15 @@ export global Notch {
     callback section-toggled(int, bool);
     /// Place in the list, and up (true) or down.
     callback section-moved(int, bool);
+    /// A row dragged from one place to another.
+    callback section-dropped(int, int);
+    /// The row chosen: the picture shows its section.
+    in-out property <int> section;
+    callback section-picked(int);
+    /// The open island as these settings make it.
+    in property <image> preview;
+    /// Only the sections (a smoke shot).
+    in property <bool> sections-only;
     callback on-toggled(bool);
     callback lyrics-online-toggled(bool);
     callback hide-fullscreen-toggled(bool);
@@ -77,10 +87,223 @@ component Heading inherits Text {
     color: Palette.foreground;
 }
 
+component MoveButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    background: touch.has-hover && root.enabled ? Tone.subtle-selected : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { touch.clicked(); }
+    Icon {
+        text: root.glyph;
+        font-size: 10px;
+        opacity: root.enabled ? 0.8 : 0.25;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// Every section, in the island's order: a box that shows it in the island,
+/// its icon and its name. A row drags to a new place; a click chooses it.
+component SectionList inherits Rectangle {
+    /// The row being dragged and where it would land; -1 for none.
+    property <int> from: -1;
+    property <int> to: -1;
+    /// How far the dragged row is from its own place.
+    property <length> lift;
+    property <length> pitch: 36px;
+    height: Notch.sections.length * root.pitch + 8px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Tone.card-border;
+    background: Tone.card;
+    for row[i] in Notch.sections: Rectangle {
+        property <bool> dragged: root.from == i;
+        // The rows between make room for the dragged one.
+        property <int> slot: self.dragged || root.from < 0 ? i : root.from < i && i <= root.to ? i - 1 : root.to <= i && i < root.from ? i + 1 : i;
+        x: 4px;
+        y: 4px + self.slot * root.pitch + (self.dragged ? root.lift : 0px);
+        width: parent.width - 8px;
+        height: root.pitch - 2px;
+        border-radius: 5px;
+        opacity: self.dragged ? 0.6 : 1;
+        background: Notch.section == i ? Tone.highlight : touch.has-hover || self.dragged ? Tone.subtle-hover : transparent;
+        animate y {
+            duration: root.from >= 0 && !self.dragged ? 120ms : 0ms;
+            easing: ease-out;
+        }
+        accessible-role: list-item;
+        accessible-label: row.name;
+        accessible-item-selected: Notch.section == i;
+        touch := TouchArea {
+            property <bool> was-drag;
+            moved => {
+                if self.pressed {
+                    if root.from < 0 && abs(self.mouse-y - self.pressed-y) > 4px {
+                        root.from = i;
+                        root.to = i;
+                        root.lift = 0px;
+                        self.was-drag = true;
+                    }
+                    if root.from == i {
+                        // The row moves under the pointer, so what is left
+                        // between them is how much further it has to go.
+                        root.lift = max(-i * root.pitch, min((Notch.sections.length - 1 - i) * root.pitch, root.lift + self.mouse-y - self.pressed-y));
+                        root.to = Math.round((i * root.pitch + root.lift) / root.pitch);
+                    }
+                }
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    self.was-drag = false;
+                }
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && root.from == i {
+                    if root.to != i {
+                        Notch.section-dropped(i, root.to);
+                    }
+                    root.from = -1;
+                    root.lift = 0px;
+                }
+            }
+            clicked => {
+                if !self.was-drag {
+                    Notch.section = i;
+                    Notch.section-picked(i);
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 6px;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 4px;
+                    border-width: row.shown && row.installed ? 0px : 1px;
+                    border-color: Tone.secondary-text;
+                    background: row.shown && row.installed ? Palette.accent-background : transparent;
+                    opacity: row.installed ? 1 : 0.4;
+                    accessible-role: checkbox;
+                    accessible-label: "Show " + row.name;
+                    accessible-checked: row.shown && row.installed;
+                    accessible-action-default => { Notch.section-toggled(i, !row.shown); }
+                    if row.shown && row.installed: Icon {
+                        text: "\u{E73E}";
+                        font-size: 10px;
+                        color: Palette.accent-foreground;
+                    }
+                    TouchArea {
+                        x: -5px;
+                        y: -5px;
+                        width: 26px;
+                        height: 26px;
+                        enabled: row.installed;
+                        clicked => { Notch.section-toggled(i, !row.shown); }
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    border-radius: 6px;
+                    background: row.shown && row.installed ? row.tint : Tone.subtle-selected;
+                    Icon {
+                        text: row.icon;
+                        font-size: 12px;
+                        color: row.shown && row.installed ? white : Tone.secondary-text;
+                    }
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: row.installed ? row.name : row.name + " · not installed";
+                font-size: 13px;
+                font-weight: Notch.section == i ? 600 : 400;
+                color: row.installed ? Palette.foreground : Tone.secondary-text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                MoveButton {
+                    glyph: "\u{E70E}";
+                    label: "Move " + row.name + " up";
+                    enabled: i > 0;
+                    clicked => { Notch.section-moved(i, true); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                MoveButton {
+                    glyph: "\u{E70D}";
+                    label: "Move " + row.name + " down";
+                    enabled: i + 1 < Notch.sections.length;
+                    clicked => { Notch.section-moved(i, false); }
+                }
+            }
+        }
+    }
+}
+
+/// The open island on the chosen section, as these settings make it.
+component PreviewCard inherits Rectangle {
+    property <SectionRow> chosen: Notch.sections[Notch.section];
+    property <bool> off: !self.chosen.shown || !self.chosen.installed;
+    min-height: 200px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Tone.card-border;
+    background: Tone.card;
+    clip: true;
+    Image {
+        x: 10px;
+        y: 12px;
+        width: parent.width - 20px;
+        height: parent.height - 12px - 40px;
+        source: Notch.preview;
+        image-fit: contain;
+        vertical-alignment: top;
+        opacity: root.off ? 0.4 : 1;
+        animate opacity { duration: 150ms; }
+        accessible-role: none;
+    }
+    HorizontalLayout {
+        x: 12px;
+        y: parent.height - 30px;
+        height: 20px;
+        width: parent.width - 24px;
+        alignment: start;
+        spacing: 6px;
+        Icon {
+            text: root.off ? "\u{ED1A}" : "\u{E7B3}";
+            font-size: 12px;
+            color: Tone.secondary-text;
+        }
+        Text {
+            text: !root.chosen.installed ? "Not installed, so not in the island" : !root.chosen.shown ? "Hidden in the island" : "Preview, with sample content";
+            font-size: 12px;
+            color: Tone.secondary-text;
+            vertical-alignment: center;
+        }
+    }
+}
+
 export component IslandPage inherits VerticalLayout {
     spacing: 4px;
 
-    if Notch.island-installed: CardGroup {
+    if Notch.island-installed && !Notch.sections-only: CardGroup {
         SettingCard {
             icon: "\u{E8BD}";
             title: "Island";
@@ -225,42 +448,23 @@ export component IslandPage inherits VerticalLayout {
         Rectangle { height: 12px; }
         Heading { text: "Sections"; }
         Text {
-            text: "What the island offers, and in which order. A hidden section keeps working; it just has no tab, tile or button";
+            text: "Drag to reorder. Untick a section to keep it out of the island; it keeps working. Click one to see it";
             font-size: 12px;
-            color: Palette.foreground.transparentize(0.35);
+            color: Tone.secondary-text;
             wrap: word-wrap;
         }
         Rectangle { height: 4px; }
-        for row[i] in Notch.sections: SettingCard {
-            icon: row.icon;
-            title: row.name;
-            description: row.installed ? "" : "Not installed";
-            HorizontalLayout {
-                spacing: 6px;
-                Button {
-                    width: 34px;
-                    text: "\u{2191}";
-                    enabled: i > 0;
-                    accessible-label: "Move " + row.name + " up";
-                    clicked => { Notch.section-moved(i, true); }
-                }
-                Button {
-                    width: 34px;
-                    text: "\u{2193}";
-                    enabled: i + 1 < Notch.sections.length;
-                    accessible-label: "Move " + row.name + " down";
-                    clicked => { Notch.section-moved(i, false); }
-                }
-                OnOffSwitch {
-                    checked: row.shown;
-                    label: "Show " + row.name;
-                    toggled(on) => { Notch.section-toggled(i, on); }
-                }
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                alignment: start;
+                SectionList { width: 260px; }
             }
+            PreviewCard { }
         }
     }
 
-    if Notch.shelf-installed: VerticalLayout {
+    if Notch.shelf-installed && !Notch.sections-only: VerticalLayout {
         spacing: 4px;
         Rectangle { height: 12px; }
         Heading { text: "Shelf"; }

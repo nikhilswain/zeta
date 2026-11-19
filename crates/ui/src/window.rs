@@ -1256,11 +1256,40 @@ impl SettingsUi {
                 icon: s.icon.into(),
                 shown: s.shown,
                 installed: s.installed,
+                tint: slint::Color::from_rgb_u8(s.tint[0], s.tint[1], s.tint[2]),
             })
             .collect();
         if let Some(fresh) = in_place(notch.get_sections(), rows) {
             notch.set_sections(fresh);
         }
+        if notch.get_section() >= view.sections.len() as i32 {
+            notch.set_section(0);
+        }
+    }
+
+    /// The row chosen in the Island page's list of sections.
+    pub fn island_section(&self) -> usize {
+        self.window.global::<Notch>().get_section().max(0) as usize
+    }
+
+    /// The picture of the open island beside the list.
+    pub fn set_island_preview(&self, image: slint::Image) {
+        self.window.global::<Notch>().set_preview(image);
+    }
+
+    /// Another section was chosen in the list.
+    pub fn on_island_section(&self, f: impl Fn() + 'static) {
+        self.window
+            .global::<Notch>()
+            .on_section_picked(move |_| f());
+    }
+
+    /// Only the list of sections and its preview, with `row` chosen (a
+    /// smoke shot).
+    pub fn smoke_island_sections(&self, row: usize) {
+        let notch = self.window.global::<Notch>();
+        notch.set_sections_only(true);
+        notch.set_section(row as i32);
     }
 
     pub fn on_island(&self, f: impl Fn(IslandChange) + 'static) {
@@ -1290,8 +1319,25 @@ impl SettingsUi {
         notch.on_section_toggled(move |at, on| {
             g(IslandChange::SectionShown(at.max(0) as usize, on))
         });
-        let g = f.clone();
-        notch.on_section_moved(move |at, up| g(IslandChange::SectionMove(at.max(0) as usize, up)));
+        // The chosen row stays chosen wherever a move leaves it.
+        let moved = {
+            let (g, weak) = (f.clone(), self.window.as_weak());
+            move |from: i32, to: i32| {
+                let Some(window) = weak.upgrade() else { return };
+                let notch = window.global::<Notch>();
+                let rows = notch.get_sections().row_count() as i32;
+                if from < 0 || to < 0 || from >= rows || to >= rows || from == to {
+                    return;
+                }
+                let (from, to) = (from as usize, to as usize);
+                let chosen = notch.get_section().max(0) as usize;
+                notch.set_section(crate::island::quick::follow(chosen, from, to) as i32);
+                g(IslandChange::SectionDrop(from, to));
+            }
+        };
+        let g = moved.clone();
+        notch.on_section_moved(move |at, up| g(at, if up { at - 1 } else { at + 1 }));
+        notch.on_section_dropped(moved);
         let g = f.clone();
         notch.on_border_picked(move |i| g(IslandChange::Border(i.max(0) as usize)));
         let g = f.clone();

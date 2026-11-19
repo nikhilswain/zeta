@@ -1574,7 +1574,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 32] = [
+const SMOKE_PAGES: [&str; 33] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1589,6 +1589,7 @@ const SMOKE_PAGES: [&str; 32] = [
     "scrolling",
     "dynamicIsland",
     "island",
+    "island-sections",
     "monitor",
     "sound",
     "tools",
@@ -1635,7 +1636,15 @@ fn smoke_step(
         let _ = slint::quit_event_loop();
         return;
     };
-    if *page == "scratchpad-calendars" {
+    if *page == "island-sections" {
+        // Two pictures, so the preview's island is seen to come back.
+        host.borrow_mut().show_quietly("island");
+        host.borrow().smoke_island_sections(3);
+        let again = host.clone();
+        slint::Timer::single_shot(Duration::from_millis(450), move || {
+            again.borrow().smoke_island_sections(5);
+        });
+    } else if *page == "scratchpad-calendars" {
         host.borrow_mut().show_quietly("scratchpad");
         host.borrow().smoke_calendars();
     } else {
@@ -1656,7 +1665,12 @@ fn smoke_step(
             host.borrow().smoke_displays();
         }
     }
-    slint::Timer::single_shot(Duration::from_millis(400), move || {
+    let wait = if *page == "island-sections" {
+        1100
+    } else {
+        400
+    };
+    slint::Timer::single_shot(Duration::from_millis(wait), move || {
         let path = dir.join(format!("{:02}-{page}.png", index + 1));
         let saved = host
             .borrow()

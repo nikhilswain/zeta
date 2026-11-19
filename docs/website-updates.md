@@ -21,6 +21,12 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
   to show it and arrows to move it up or down. The island's tabs, the
   Explore grid and the round buttons follow it. A hidden section keeps
   working; it only loses its tab, tile and button.
+- 2026-11-19: the list is now compact rows with a tick box, a coloured icon
+  and arrows; rows also drag to reorder. Beside it is a live preview: a
+  picture of the open island on the section you click, drawn with your
+  menu style, border, section order and round buttons, using sample
+  content. A hidden or not-installed section shows dimmed. Good material
+  for a site screenshot of the Island page.
 
 ### 2026-11-17 · Island: Explore grid and buttons around the island
 - New "Menu" choice on the Island page: Tabs (as before) or Grid. With

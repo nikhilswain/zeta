@@ -3466,6 +3466,183 @@ fn smoke_editor(ui: &IslandUi, every_mark: bool) {
     ui.set_editor(Some((&view, 0)), row, None);
 }
 
+/// What the Island page's picture of the island shows.
+#[derive(Clone, PartialEq)]
+pub struct PreviewAsk {
+    pub island: zeta_settings::IslandSettings,
+    pub tab: Tab,
+    /// Timer, mixer, system, downloads, workspace and agents are installed.
+    pub on: [bool; 6],
+    pub shelf: Vec<Item>,
+}
+
+/// A second island, kept off-screen and filled with sample content, so the
+/// Island page can show how a section will look. Nothing in it is wired,
+/// and it is on show only for the moment a picture is taken.
+pub struct Preview {
+    ui: Rc<IslandUi>,
+    wait: slint::Timer,
+}
+
+impl Preview {
+    pub fn new() -> Option<Self> {
+        CREATING_OVERLAY.store(true, Ordering::Relaxed);
+        let ui = IslandUi::new();
+        CREATING_OVERLAY.store(false, Ordering::Relaxed);
+        match ui {
+            Ok(ui) => Some(Self {
+                ui: Rc::new(ui),
+                wait: slint::Timer::default(),
+            }),
+            Err(err) => {
+                elog!("island preview failed: {err}");
+                None
+            }
+        }
+    }
+
+    /// Draw the island as `ask` describes it and hand the picture to `done`.
+    pub fn draw(&self, ask: &PreviewAsk, done: impl FnOnce(Image) + 'static) {
+        use zeta_ui::island::quick;
+        let (ui, tab, island) = (&self.ui, ask.tab, &ask.island);
+        let [timer, mixer, system, downloads, workspace, agents] = ask.on;
+        ui.set_sections(&quick::shown(&island.sections, &island.hidden_sections));
+        ui.set_tiles(&tiles(&ask.shelf), |_| None);
+        let scene = match tab {
+            Tab::Clipboard => "clipboard",
+            Tab::Music => "music",
+            Tab::Timer => "timer",
+            Tab::Mixer => "mixer",
+            Tab::System => "system",
+            Tab::Downloads => "downloads",
+            Tab::Workspace => "workspace",
+            Tab::Agents => "agents",
+            Tab::Shelf | Tab::Explore => "open",
+        };
+        smoke_tab(ui, scene, &[]);
+        if timer && tab != Tab::Timer {
+            ui.set_timer(Some(&TimerView {
+                state: TimerState::Idle,
+                mode: TimerMode::Timer,
+                minutes: 25,
+                label: "Timer".into(),
+                clock: "25:00".into(),
+                progress: 0.0,
+                next_label: "Done".into(),
+            }));
+        }
+        // The other sections' tabs are there only when they are installed.
+        ui.set_mixer_on(mixer || tab == Tab::Mixer);
+        ui.set_system_on(system || tab == Tab::System);
+        ui.set_downloads_on(downloads || tab == Tab::Downloads);
+        ui.set_agents_on(agents || tab == Tab::Agents);
+        ui.set_today_on(workspace || tab == Tab::Workspace);
+        ui.set_tab(tab);
+        ui.set_menu_grid(island.menu == "grid");
+        ui.explore_count();
+        ui.set_quick(island.quick.then(|| {
+            [
+                island.quick_left.clone(),
+                island.quick_right.clone(),
+                island.quick_bottom.clone(),
+            ]
+        }));
+        let (width, height) = match tab {
+            Tab::Shelf => (
+                goo::OPEN_WIDTH,
+                zeta_ui::island::open_height(ask.shelf.len()),
+            ),
+            Tab::Clipboard => music::panel_size(tab, 0, 4),
+            Tab::Downloads => (goo::OPEN_WIDTH, music::downloads_height(5)),
+            tab => music::panel_size(tab, 0, 0),
+        };
+        let mut shape = Goo::new(Pose::Open { width, height });
+        shape.snap();
+        shape.set_border(match island.border.as_str() {
+            "off" => None,
+            kind => Some(goo::Border {
+                rgb: zeta_ui::pages::island::border_rgb(&island.border_color),
+                gradient: kind == "gradient",
+                phase: 0.0,
+            }),
+        });
+        ui.set_frame(&shape);
+
+        let window = ui.window();
+        window.set_position(slint::PhysicalPosition::new(-4000, -4000));
+        CREATING_OVERLAY.store(true, Ordering::Relaxed);
+        let shown = window.show();
+        CREATING_OVERLAY.store(false, Ordering::Relaxed);
+        if let Err(err) = shown {
+            elog!("island preview: {err}");
+            return;
+        }
+        if let Some(hwnd) = hwnd_of(window) {
+            fluent::make_overlay(hwnd);
+        }
+        // The picture is cut down to the island and the buttons around it.
+        let side = |keys: &[String]| {
+            if island.quick && !keys.is_empty() {
+                quick::GAP + quick::DIAMETER + 8.0
+            } else {
+                8.0
+            }
+        };
+        let beside = side(&island.quick_left).max(side(&island.quick_right));
+        let cut = (
+            (goo::WIDTH - width) / 2.0 - beside,
+            0.0,
+            width + beside * 2.0,
+            goo::TOP + height + side(&island.quick_bottom),
+        );
+        // Long enough for the tabs to settle into their widths.
+        let (ui, mut done) = (ui.clone(), Some(done));
+        self.wait.start(
+            slint::TimerMode::SingleShot,
+            Duration::from_millis(220),
+            move || {
+                if let Some(hwnd) = hwnd_of(ui.window()) {
+                    fluent::make_overlay(hwnd);
+                }
+                match ui.window().take_snapshot() {
+                    Ok(shot) => {
+                        if let Some(done) = done.take() {
+                            done(Image::from_rgba8_premultiplied(cropped(&shot, cut)));
+                        }
+                    }
+                    Err(err) => elog!("island preview: {err}"),
+                }
+                let _ = ui.window().hide();
+            },
+        );
+    }
+}
+
+/// The part of a picture of the island window inside `cut`: x, y, width
+/// and height in the units the window is laid out in.
+fn cropped(
+    shot: &slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+    cut: (f32, f32, f32, f32),
+) -> slint::SharedPixelBuffer<slint::Rgba8Pixel> {
+    let scale = shot.width() as f32 / goo::WIDTH;
+    let px = |v: f32, most: u32| ((v * scale).round().max(0.0) as u32).min(most);
+    let (x0, y0) = (px(cut.0, shot.width()), px(cut.1, shot.height()));
+    let (x1, y1) = (
+        px(cut.0 + cut.2, shot.width()),
+        px(cut.1 + cut.3, shot.height()),
+    );
+    if x1 <= x0 || y1 <= y0 {
+        return shot.clone();
+    }
+    let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(x1 - x0, y1 - y0);
+    let (from, row) = (shot.as_slice(), (x1 - x0) as usize);
+    for (y, line) in out.make_mut_slice().chunks_exact_mut(row).enumerate() {
+        let start = (y0 as usize + y) * shot.width() as usize + x0 as usize;
+        line.copy_from_slice(&from[start..start + row]);
+    }
+    out
+}
+
 /// `zeta --island-smoke`: draw the island in each pose off-screen, with a
 /// sample shelf, and save a PNG of each under `<data>\ui-smoke`. Never
 /// touches the real shelf and never takes focus.
@@ -3635,7 +3812,7 @@ fn smoke_step(
     check: Rc<dyn Fn(Rc<IslandUi>)>,
 ) {
     let Some(&(name, pose, filled)) = steps.get(index) else {
-        check(ui);
+        smoke_preview(dir, failed, 0, None, Rc::new(move || check(ui.clone())));
         return;
     };
     let shown: &[Item] = if filled { &items } else { &[] };
@@ -3689,6 +3866,65 @@ fn smoke_step(
             }
         }
         smoke_step(ui, items, dir, steps, index + 1, failed, check);
+    });
+}
+
+/// The Island page's picture, drawn twice: its island is hidden between
+/// pictures and has to come back for the second.
+fn smoke_preview(
+    dir: Rc<PathBuf>,
+    failed: Rc<Cell<bool>>,
+    turn: usize,
+    preview: Option<Rc<Preview>>,
+    then: Rc<dyn Fn()>,
+) {
+    let Some(preview) = preview.or_else(|| Preview::new().map(Rc::new)) else {
+        failed.set(true);
+        then();
+        return;
+    };
+    let mut island = zeta_settings::IslandSettings::default();
+    let (name, tab) = match turn {
+        0 => {
+            island.quick = true;
+            island.menu = "grid".into();
+            ("music", Tab::Music)
+        }
+        1 => {
+            island.sections = vec!["system".into(), "music".into()];
+            island.hidden_sections = vec!["clipboard".into()];
+            island.border = "gradient".into();
+            ("system", Tab::System)
+        }
+        _ => {
+            then();
+            return;
+        }
+    };
+    let ask = PreviewAsk {
+        island,
+        tab,
+        on: [true, true, true, false, true, false],
+        shelf: Vec::new(),
+    };
+    let keep = preview.clone();
+    preview.draw(&ask, move |image| {
+        let path = dir.join(format!("island-preview-{name}.png"));
+        let saved = image
+            .to_rgba8()
+            .ok_or_else(|| "no pixels".to_string())
+            .and_then(|shot| crate::save_png(&path, &shot));
+        match saved {
+            Ok(()) => out!("island-smoke: {}", path.display()),
+            Err(err) => {
+                elog!("island-smoke preview {name}: {err}");
+                failed.set(true);
+            }
+        }
+        // The next picture waits for this one's island to be hidden.
+        slint::Timer::single_shot(Duration::from_millis(50), move || {
+            smoke_preview(dir, failed, turn + 1, Some(keep), then);
+        });
     });
 }
 

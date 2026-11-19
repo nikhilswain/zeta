@@ -26,6 +26,7 @@ they land.
 - [x] Border: line in a colour, or a gradient that can turn.
 - [x] Explore grid of sections, and round buttons pinned around the open island.
 - [x] Island page: show, hide and reorder the island's sections.
+- [x] Island page: drag to reorder sections, and a live preview of the open island.
 - [ ] Pinned buttons for actions (keep awake, mic, screenshot, record), and
       on every side when the island sits in a corner.
 - [ ] Gestures on the closed island: scroll for volume, swipe to skip.

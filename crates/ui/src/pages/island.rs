@@ -36,7 +36,22 @@ pub struct SectionView {
     pub shown: bool,
     /// The feature behind it is installed.
     pub installed: bool,
+    /// Its colour in the list.
+    pub tint: [u8; 3],
 }
+
+/// A colour per section, so the list can be scanned by eye.
+const TINTS: [(&str, [u8; 3]); 9] = [
+    ("workspace", [214, 158, 20]),
+    ("shelf", [50, 173, 230]),
+    ("clipboard", [162, 132, 94]),
+    ("music", [255, 55, 95]),
+    ("timer", [48, 176, 160]),
+    ("mixer", [175, 82, 222]),
+    ("system", [52, 199, 89]),
+    ("downloads", [10, 132, 255]),
+    ("agents", [217, 120, 87]),
+];
 
 /// The page's list of sections; `installed` answers for a section's key.
 pub fn sections(
@@ -53,6 +68,10 @@ pub fn sections(
                 icon: action.2,
                 shown: !hidden.iter().any(|h| h == key),
                 installed: installed(key),
+                tint: TINTS
+                    .iter()
+                    .find(|t| t.0 == key)
+                    .map_or([128, 128, 128], |t| t.1),
             })
         })
         .collect()
@@ -142,8 +161,8 @@ pub enum IslandChange {
     QuickSlot(usize, usize),
     /// A section, by its place in the list, shown or hidden.
     SectionShown(usize, bool),
-    /// A section, by its place in the list, moved up (true) or down.
-    SectionMove(usize, bool),
+    /// A section moved from one place in the list to another.
+    SectionDrop(usize, usize),
     ClearShelf,
 }
 

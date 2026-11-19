@@ -53,14 +53,27 @@ pub fn shown(order: &[String], hidden: &[String]) -> Vec<i32> {
         .collect()
 }
 
-/// Move the section at `at` (as [`ordered`] lists them) one place.
-pub fn move_section(order: &mut Vec<String>, at: usize, up: bool) {
+/// Move the section at `from` (as [`ordered`] lists them) to `to`.
+pub fn move_section(order: &mut Vec<String>, from: usize, to: usize) {
     let mut all = ordered(order);
-    let to = if up { at.checked_sub(1) } else { Some(at + 1) };
-    if let Some(to) = to.filter(|to| at < all.len() && *to < all.len()) {
-        all.swap(at, to);
+    if from < all.len() && to < all.len() {
+        let key = all.remove(from);
+        all.insert(to, key);
     }
     *order = all.into_iter().map(Into::into).collect();
+}
+
+/// Where the row at `at` ends up when the one at `from` moves to `to`.
+pub fn follow(at: usize, from: usize, to: usize) -> usize {
+    if at == from {
+        to
+    } else if from < at && at <= to {
+        at - 1
+    } else if to <= at && at < from {
+        at + 1
+    } else {
+        at
+    }
 }
 
 /// Hide or show a section. The last one on show stays.
@@ -207,12 +220,16 @@ mod tests {
         assert_eq!(shown(&[], &[]), [7, 0, 1, 2, 3, 4, 5, 6, 8]);
         let mut order = vec!["music".to_string(), "nope".into(), "music".into()];
         assert_eq!(ordered(&order)[..3], ["music", "workspace", "shelf"]);
-        move_section(&mut order, 0, false);
+        move_section(&mut order, 0, 1);
         assert_eq!(order[..3], ["workspace", "music", "shelf"]);
-        move_section(&mut order, 0, true);
-        move_section(&mut order, 8, false);
+        move_section(&mut order, 8, 9);
         assert_eq!(order[..3], ["workspace", "music", "shelf"]);
+        move_section(&mut order, 2, 0);
+        assert_eq!(order[..3], ["shelf", "workspace", "music"]);
         assert_eq!(order.len(), 9);
+        // The chosen row stays chosen wherever the move leaves it.
+        assert_eq!([0, 1, 2, 3].map(|at| follow(at, 2, 0)), [1, 2, 0, 3]);
+        assert_eq!([0, 1, 2, 3].map(|at| follow(at, 0, 2)), [2, 0, 1, 3]);
 
         let mut hidden = Vec::new();
         set_hidden(&mut hidden, "shelf", true);

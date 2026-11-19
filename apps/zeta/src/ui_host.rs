@@ -65,6 +65,76 @@ pub struct UiHost {
     flyout_armed: Rc<Cell<bool>>,
     /// `--ui-smoke`: show off-screen and never take focus.
     quiet: bool,
+    preview: Rc<PreviewState>,
+}
+
+/// The Island page's picture of the island: the island that draws it, made
+/// the first time the page shows, and what it last drew.
+#[derive(Default)]
+struct PreviewState {
+    island: RefCell<Option<crate::island_host::Preview>>,
+    drawn: RefCell<Option<crate::island_host::PreviewAsk>>,
+}
+
+/// Is the feature behind one of the island's sections installed?
+fn section_installed(runtime: &Runtime, key: &str) -> bool {
+    let settings = runtime.settings();
+    match key {
+        "workspace" => settings.is_installed(Feature::Scratchpad),
+        "timer" => settings.is_installed(Feature::NotchTimer),
+        "mixer" => settings.is_installed(Feature::Mixer),
+        "system" => runtime.measures().iter().any(|on| *on),
+        "downloads" => settings.is_installed(Feature::NotchDownloads),
+        "agents" => settings.is_installed(Feature::NotchAgents),
+        _ => true,
+    }
+}
+
+/// Redraw the Island page's picture when what it shows has changed.
+fn sync_preview(ui: &Rc<SettingsUi>, runtime: &Runtime, state: &PreviewState) {
+    use zeta_ui::island::{music::Tab, quick};
+    let settings = runtime.settings();
+    if !ui.showing(PageId::Island) || !settings.is_installed(Feature::Notch) {
+        return;
+    }
+    let order = quick::ordered(&settings.island.sections);
+    let Some(key) = order.get(ui.island_section()) else {
+        return;
+    };
+    let ask = crate::island_host::PreviewAsk {
+        island: settings.island.clone(),
+        tab: quick::action(key).map_or(Tab::Shelf, |a| Tab::from_index(a.3)),
+        on: [
+            "timer",
+            "mixer",
+            "system",
+            "downloads",
+            "workspace",
+            "agents",
+        ]
+        .map(|key| section_installed(runtime, key)),
+        shelf: runtime
+            .shelf()
+            .map(|shelf| shelf.items.clone())
+            .unwrap_or_default(),
+    };
+    if state.drawn.borrow().as_ref() == Some(&ask) {
+        return;
+    }
+    let mut island = state.island.borrow_mut();
+    if island.is_none() {
+        *island = crate::island_host::Preview::new();
+    }
+    let Some(preview) = island.as_ref() else {
+        return;
+    };
+    let weak = Rc::downgrade(ui);
+    preview.draw(&ask, move |image| {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_island_preview(image);
+        }
+    });
+    *state.drawn.borrow_mut() = Some(ask);
 }
 
 impl UiHost {
@@ -78,6 +148,7 @@ impl UiHost {
             flyout_closed: Rc::default(),
             flyout_armed: Rc::default(),
             quiet: false,
+            preview: Rc::default(),
         }
     }
 
@@ -101,6 +172,7 @@ impl UiHost {
         // the wrong one keep some of its colours.
         ui.set_dark(is_dark(self.runtime.borrow().settings().appearance));
         ui.show(page);
+        sync_preview(&ui, &self.runtime.borrow(), &self.preview);
         if !self.quiet {
             ui.window().with_winit_window(|window| {
                 window.set_minimized(false);
@@ -335,6 +407,14 @@ impl UiHost {
         }
     }
 
+    /// The Island page's sections alone, with `row` chosen.
+    pub fn smoke_island_sections(&self, row: usize) {
+        if let Some(ui) = &self.ui {
+            ui.smoke_island_sections(row);
+            sync_preview(ui, &self.runtime.borrow(), &self.preview);
+        }
+    }
+
     /// What the settings window shows right now.
     pub fn snapshot(&self) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String> {
         let ui = self.ui.as_ref().ok_or("the settings window is not open")?;
@@ -524,6 +604,7 @@ impl UiHost {
             return;
         }
         ui.refresh_unchanged(|| refresh(ui, &self.runtime.borrow()));
+        sync_preview(ui, &self.runtime.borrow(), &self.preview);
         let appearance = self.runtime.borrow().settings().appearance;
         apply_look(ui, &self.look, appearance, false);
     }
@@ -1301,9 +1382,33 @@ impl UiHost {
             refresh(&ui, &runtime.borrow());
         });
 
-        let runtime = self.runtime.clone();
+        let (weak, runtime, preview) = (
+            Rc::downgrade(&ui),
+            self.runtime.clone(),
+            self.preview.clone(),
+        );
+        ui.on_island_section(move || {
+            if let Some(ui) = weak.upgrade() {
+                sync_preview(&ui, &runtime.borrow(), &preview);
+            }
+        });
+        let (weak, runtime, preview) = (
+            Rc::downgrade(&ui),
+            self.runtime.clone(),
+            self.preview.clone(),
+        );
+        ui.on_navigate(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                sync_preview(&ui, &runtime.borrow(), &preview);
+            }
+        });
+        let (weak, shared, preview) = (
+            Rc::downgrade(&ui),
+            self.runtime.clone(),
+            self.preview.clone(),
+        );
         ui.on_island(move |change| {
-            let mut runtime = runtime.borrow_mut();
+            let mut runtime = shared.borrow_mut();
             match change {
                 IslandChange::On(on) => runtime.update(|s| s.island.enabled = on),
                 IslandChange::HideFullscreen(on) => {
@@ -1341,8 +1446,8 @@ impl UiHost {
                         quick::set_hidden(&mut s.island.hidden_sections, key, !on);
                     }
                 }),
-                IslandChange::SectionMove(at, up) => runtime.update(|s| {
-                    zeta_ui::island::quick::move_section(&mut s.island.sections, at, up)
+                IslandChange::SectionDrop(from, to) => runtime.update(|s| {
+                    zeta_ui::island::quick::move_section(&mut s.island.sections, from, to)
                 }),
                 IslandChange::Look(i) => runtime
                     .update(|s| s.island.look = zeta_ui::pages::island::LOOKS[i.min(2)].into()),
@@ -1353,6 +1458,12 @@ impl UiHost {
                         had
                     });
                 }
+            }
+            drop(runtime);
+            // The list and the picture follow the change at once.
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &shared.borrow());
+                sync_preview(&ui, &shared.borrow(), &preview);
             }
         });
 
@@ -1846,15 +1957,7 @@ fn island_view(runtime: &Runtime) -> IslandView {
         sections: zeta_ui::pages::island::sections(
             &settings.island.sections,
             &settings.island.hidden_sections,
-            |key| match key {
-                "workspace" => settings.is_installed(Feature::Scratchpad),
-                "timer" => settings.is_installed(Feature::NotchTimer),
-                "mixer" => settings.is_installed(Feature::Mixer),
-                "system" => runtime.measures().iter().any(|on| *on),
-                "downloads" => settings.is_installed(Feature::NotchDownloads),
-                "agents" => settings.is_installed(Feature::NotchAgents),
-                _ => true,
-            },
+            |key| section_installed(runtime, key),
         ),
     }
 }
