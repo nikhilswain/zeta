@@ -478,6 +478,7 @@ pub struct IslandUi {
     sections: RefCell<Vec<i32>>,
     /// The pinned buttons need redrawing: the sections on offer changed.
     quick_stale: std::cell::Cell<bool>,
+    quick_names: RefCell<std::collections::BTreeMap<String, String>>,
     quick_shown: RefCell<Option<[Vec<String>; 3]>>,
 }
 
@@ -512,6 +513,7 @@ impl IslandUi {
             explore_shown: RefCell::default(),
             sections: RefCell::new(quick::shown(&[], &[])),
             quick_stale: std::cell::Cell::new(false),
+            quick_names: RefCell::default(),
             quick_shown: RefCell::default(),
         };
         ui.explore_count();
@@ -1514,6 +1516,7 @@ impl IslandUi {
             return;
         }
         let offered = self.explore_shown.borrow();
+        let names = self.quick_names.borrow();
         let list = |keys: Option<&Vec<String>>| {
             let rows: Vec<crate::QuickData> = keys
                 .map(|keys| keys.as_slice())
@@ -1524,7 +1527,12 @@ impl IslandUi {
                     |key| match quick::action(key).filter(|a| a.3 < 0 || offered.contains(&a.3)) {
                         Some(a) => crate::QuickData {
                             kind: a.3,
-                            label: a.1.into(),
+                            label: names
+                                .get(a.0)
+                                .map(|name| name.trim())
+                                .filter(|name| !name.is_empty())
+                                .unwrap_or(a.1)
+                                .into(),
                             icon: a.2.into(),
                         },
                         None => crate::QuickData {
@@ -1542,7 +1550,34 @@ impl IslandUi {
         self.window.set_quick_right(list(side(1)));
         self.window.set_quick_bottom(list(side(2)));
         drop(offered);
+        drop(names);
         *self.quick_shown.borrow_mut() = sides;
+    }
+
+    /// The owner's names for the buttons, by what they open.
+    pub fn set_quick_names(&self, names: &std::collections::BTreeMap<String, String>) {
+        if *self.quick_names.borrow() != *names {
+            *self.quick_names.borrow_mut() = names.clone();
+            self.quick_stale.set(true);
+        }
+    }
+
+    /// Which switches are on (pinned, awake, microphone muted, recording)
+    /// and which are there to use (keep awake, microphone, recorder).
+    pub fn set_quick_state(&self, lit: [bool; 4], on: [bool; 3]) {
+        let w = &self.window;
+        w.set_q_pinned(lit[0]);
+        w.set_q_awake(lit[1]);
+        w.set_q_muted(lit[2]);
+        w.set_q_recording(lit[3]);
+        w.set_q_awake_on(on[0]);
+        w.set_q_mic_on(on[1]);
+        w.set_q_record_on(on[2]);
+    }
+
+    /// A switch button was pressed: one of `quick::PIN` and the rest.
+    pub fn on_quick_action(&self, f: impl Fn(i32) + 'static) {
+        self.window.on_quick_action(f);
     }
 
     /// Is this point of the window on a pinned button or in its gap?

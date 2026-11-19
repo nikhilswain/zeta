@@ -134,6 +134,8 @@ struct Extras {
     /// The capture line opened over the Workspace already open: closing
     /// it goes back there instead of closing the island.
     capture_stays: Cell<bool>,
+    /// The pin button holds the island open.
+    pinned: Cell<bool>,
     /// Open the island on the Workspace on the next beat.
     open_island: Cell<bool>,
     /// What the resting pill's message is: 0 a task due, 1 the evening
@@ -884,6 +886,45 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
             ui.set_sections(&quick::shown(&island.sections, &island.hidden_sections));
         }
     });
+    let (rt, keep) = (runtime.clone(), extras.clone());
+    ui.on_quick_action(move |kind| {
+        use zeta_ui::island::quick;
+        match kind {
+            quick::PIN => keep.pinned.set(!keep.pinned.get()),
+            quick::AWAKE => {
+                let mut runtime = rt.borrow_mut();
+                let on = matches!(
+                    Runtime::status(&runtime, Feature::KeepAwake),
+                    zeta_ui::home::FeatureStatus::Running
+                );
+                runtime.set_enabled(Feature::KeepAwake, !on);
+            }
+            quick::MIC => {
+                let mut runtime = rt.borrow_mut();
+                let muting = runtime.mic_muting();
+                runtime.set_mic_muting(!muting);
+            }
+            quick::RECORD => {
+                let settings = rt.borrow().settings().clone();
+                if !settings.is_installed(Feature::ScreenRecorder) {
+                    return;
+                }
+                let dark = crate::ui_host::is_dark(settings.appearance);
+                if crate::recorder::active() {
+                    crate::recorder::toggle(&settings, dark);
+                    return;
+                }
+                // The island gets out of the picture before the screen is
+                // shown for choosing what to record.
+                keep.pinned.set(false);
+                keep.close_island.set(true);
+                slint::Timer::single_shot(Duration::from_millis(350), move || {
+                    crate::recorder::toggle(&settings, dark);
+                });
+            }
+            _ => {}
+        }
+    });
     let mixer = extras.clone();
     ui.on_volume(move |level| {
         if let Some(media) = mixer.media.borrow().as_ref() {
@@ -1280,9 +1321,14 @@ impl Inner {
                 },
             )
         };
-        let (sections, menu_grid, quick) = {
+        let (sections, menu_grid, quick, quick_names, open_width, switches) = {
             let runtime = self.runtime.borrow();
-            let island = &runtime.settings().island;
+            let settings = runtime.settings();
+            let island = &settings.island;
+            let awake = matches!(
+                Runtime::status(&runtime, Feature::KeepAwake),
+                zeta_ui::home::FeatureStatus::Running
+            );
             (
                 zeta_ui::island::quick::shown(&island.sections, &island.hidden_sections),
                 island.menu == "grid",
@@ -1293,6 +1339,21 @@ impl Inner {
                         island.quick_bottom.clone(),
                     ]
                 }),
+                island.quick_names.clone(),
+                open_width(island),
+                (
+                    [
+                        self.extras.pinned.get(),
+                        awake,
+                        runtime.mic_muting(),
+                        crate::recorder::active(),
+                    ],
+                    [
+                        settings.is_installed(Feature::KeepAwake),
+                        settings.is_installed(Feature::MicMute),
+                        settings.is_installed(Feature::ScreenRecorder),
+                    ],
+                ),
             )
         };
         self.watch_music();
@@ -1434,7 +1495,10 @@ impl Inner {
                 top.ui.set_sections(&sections);
                 let (x, y) = top.local(cursor);
                 // While a field is typed in, the pointer may wander off.
-                let inside = top.goo.hit(x, y) || typing || top.ui.quick_hit(x, y);
+                let inside = top.goo.hit(x, y)
+                    || typing
+                    || top.ui.quick_hit(x, y)
+                    || (self.extras.pinned.get() && top.presence.is_open());
                 let size = match top.ui.tab() {
                     Tab::Explore => (
                         goo::OPEN_WIDTH,
@@ -1451,6 +1515,7 @@ impl Inner {
                     ),
                     tab => music::panel_size(tab, items.len(), self.clip_views.len()),
                 };
+                let size = widened(size, open_width);
                 let wide =
                     !items.is_empty() || playing || timing || mic_muted || fetching || reminding;
                 if self.extras.close_island.take() {
@@ -1463,7 +1528,9 @@ impl Inner {
                 }
                 top.presence.click_mode(open_on_click);
                 top.ui.set_menu_grid(menu_grid);
+                top.ui.set_quick_names(&quick_names);
                 top.ui.set_quick(quick.clone());
+                top.ui.set_quick_state(switches.0, switches.1);
                 if top.goo.set_border(border) {
                     top.dirty = true;
                 }
@@ -3476,6 +3543,21 @@ fn smoke_editor(ui: &IslandUi, every_mark: bool) {
     ui.set_editor(Some((&view, 0)), row, None);
 }
 
+/// How wide the owner wants the open island.
+fn open_width(island: &zeta_settings::IslandSettings) -> f32 {
+    let (least, most) = zeta_ui::island::quick::WIDTHS;
+    (island.width as f32).clamp(least, most)
+}
+
+/// A panel of the usual width takes the owner's; the Workspace keeps its own.
+fn widened(size: (f32, f32), width: f32) -> (f32, f32) {
+    if size.0 == goo::OPEN_WIDTH {
+        (width, size.1)
+    } else {
+        size
+    }
+}
+
 /// What the Island page's picture of the island shows.
 #[derive(Clone, PartialEq)]
 pub struct PreviewAsk {
@@ -3563,6 +3645,7 @@ impl Preview {
             Tab::Downloads => (goo::OPEN_WIDTH, music::downloads_height(5)),
             tab => music::panel_size(tab, 0, 0),
         };
+        let (width, height) = widened((width, height), open_width(island));
         let mut shape = Goo::new(Pose::Open { width, height });
         shape.snap();
         shape.set_border(match island.border.as_str() {
@@ -3953,12 +4036,14 @@ fn smoke_preview(
         0 => {
             island.quick = true;
             island.menu = "grid".into();
+            island.width = 600;
             ("music", Tab::Music)
         }
         1 => {
             island.sections = vec!["system".into(), "music".into()];
             island.hidden_sections = vec!["clipboard".into()];
             island.border = "gradient".into();
+            island.width = 660;
             ("system", Tab::System)
         }
         _ => {
@@ -4200,8 +4285,9 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
             ui.set_quick(Some([
                 vec!["explore".into(), "timer".into()],
                 vec!["settings".into(), "mixer".into()],
-                vec!["music".into()],
+                vec!["music".into(), "pin".into(), "awake".into()],
             ]));
+            ui.set_quick_state([true, false, false, false], [true, false, false]);
             ui.explore_count();
             ui.set_tab(if name == "explore" {
                 Tab::Explore

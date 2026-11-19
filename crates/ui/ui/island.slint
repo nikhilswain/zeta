@@ -1477,6 +1477,15 @@ export component Island inherits Window {
     in property <[QuickData]> quick-left;
     in property <[QuickData]> quick-right;
     in property <[QuickData]> quick-bottom;
+    /// The switches a button can be: on now, and there to use at all.
+    in property <bool> q-pinned;
+    in property <bool> q-awake;
+    in property <bool> q-muted;
+    in property <bool> q-recording;
+    in property <bool> q-awake-on;
+    in property <bool> q-mic-on;
+    in property <bool> q-record-on;
+    callback quick-action(int);
     /// The tab to go back to from Explore.
     property <int> last-tab;
     property <bool> chips: root.tabs && !root.menu-grid && root.tab != 9;
@@ -1490,7 +1499,10 @@ export component Island inherits Window {
     }
     /// The section a pinned button opens is on offer.
     pure function quick-ok(kind: int) -> bool {
-        kind == -1 || kind == -2 || (kind >= 0 && kind <= 2) || (kind == 3 && root.timer-on) || (kind == 4 && root.mixer-on) || (kind == 5 && root.system-on) || (kind == 6 && root.downloads-on) || (kind == 7 && root.today-on) || (kind == 8 && root.agents-on)
+        kind == -1 || kind == -2 || (kind >= 0 && kind <= 2) || (kind == 3 && root.timer-on) || (kind == 4 && root.mixer-on) || (kind == 5 && root.system-on) || (kind == 6 && root.downloads-on) || (kind == 7 && root.today-on) || (kind == 8 && root.agents-on) || kind == -3 || (kind == -4 && root.q-awake-on) || (kind == -5 && root.q-mic-on) || (kind == -6 && root.q-record-on)
+    }
+    pure function quick-lit(kind: int) -> bool {
+        kind == root.tab || (kind == -3 && root.q-pinned) || (kind == -4 && root.q-awake) || (kind == -5 && root.q-muted) || (kind == -6 && root.q-recording)
     }
     function go(tab: int) {
         if tab == 5 {
@@ -1503,6 +1515,8 @@ export component Island inherits Window {
             root.tab = root.tab == 9 ? root.last-tab : 9;
         } else if kind == -2 {
             root.open-settings();
+        } else if kind < -2 {
+            root.quick-action(kind);
         } else {
             root.go(kind);
         }
@@ -2916,9 +2930,9 @@ export component Island inherits Window {
             }
             if root.system-detail < 0: Rectangle {
                 for card[i] in root.cards: Gauge {
-                    x: mod(i, 3) * 164px;
+                    x: mod(i, 3) * (parent.width + 12px) / 3;
                     y: floor(i / 3) * 84px;
-                    width: 152px;
+                    width: (parent.width - 24px) / 3;
                     height: 74px;
                     card: card;
                     clicked => { root.system-detail = card.opens; }
@@ -3156,7 +3170,7 @@ export component Island inherits Window {
         opacity: root.quick-show;
         icon: q.kind == -1 && root.tab == 9 ? "\u{E7A7}" : q.icon;
         label: q.kind == -1 && root.tab == 9 ? "Back" : q.label;
-        lit: q.kind == root.tab;
+        lit: root.quick-lit(q.kind);
         clicked => { root.quick-act(q.kind); }
     }
     for q[i] in root.quick-right: QuickButton {
@@ -3166,7 +3180,7 @@ export component Island inherits Window {
         opacity: root.quick-show;
         icon: q.kind == -1 && root.tab == 9 ? "\u{E7A7}" : q.icon;
         label: q.kind == -1 && root.tab == 9 ? "Back" : q.label;
-        lit: q.kind == root.tab;
+        lit: root.quick-lit(q.kind);
         clicked => { root.quick-act(q.kind); }
     }
     for q[i] in root.quick-bottom: QuickButton {
@@ -3176,7 +3190,7 @@ export component Island inherits Window {
         opacity: root.quick-show;
         icon: q.kind == -1 && root.tab == 9 ? "\u{E7A7}" : q.icon;
         label: q.kind == -1 && root.tab == 9 ? "Back" : q.label;
-        lit: q.kind == root.tab;
+        lit: root.quick-lit(q.kind);
         clicked => { root.quick-act(q.kind); }
     }
 }

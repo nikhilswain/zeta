@@ -5,6 +5,7 @@
 ## Added
 
 - 15:48 — Island page: sections drag to reorder, and a live preview of the open island beside the list (a second, off-screen island drawn with sample content)
+- 22:31 — Island: the buttons around it can also pin the island open, keep the PC awake, mute the microphone and start or stop a screen recording, and each button can be given its own name. The open island can be made wider (520 to 660), with a slider or the handle on the preview
 
 ## Changed
 

@@ -338,6 +338,10 @@ pub struct IslandSettings {
     pub quick_left: Vec<String>,
     pub quick_right: Vec<String>,
     pub quick_bottom: Vec<String>,
+    /// The owner's own names for buttons, by what they open.
+    pub quick_names: BTreeMap<String, String>,
+    /// How wide the open island is, 520 to 660.
+    pub width: u32,
     /// The sections in the owner's order; any not named follow in the
     /// usual order.
     pub sections: Vec<String>,
@@ -365,6 +369,8 @@ impl Default for IslandSettings {
             quick_left: vec!["explore".into(), "timer".into()],
             quick_right: vec!["settings".into(), "mixer".into()],
             quick_bottom: vec!["music".into()],
+            quick_names: BTreeMap::new(),
+            width: 520,
             sections: Vec::new(),
             hidden_sections: Vec::new(),
         }

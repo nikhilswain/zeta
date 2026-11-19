@@ -82,6 +82,11 @@ pub fn folder() -> String {
     zeta_win::captures_folder().map_or_else(String::new, |f| f.display().to_string())
 }
 
+/// A recording is under way.
+pub fn active() -> bool {
+    ACTIVE.with(|a| a.borrow().is_some())
+}
+
 /// The shortcut: stop a recording under way, cancel a pick, or start one.
 pub fn toggle(settings: &Settings, dark: bool) {
     if ACTIVE.with(|a| a.borrow().is_some()) {

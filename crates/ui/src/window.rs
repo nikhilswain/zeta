@@ -1242,6 +1242,8 @@ impl SettingsUi {
         notch.set_menu(view.menu as i32);
         notch.set_quick(view.quick);
         notch.set_quick_slots(model(view.quick_slots.iter().map(|s| *s as i32).collect()));
+        notch.set_quick_labels(model(view.quick_labels.iter().map(Into::into).collect()));
+        notch.set_island_width(view.width as f32);
         notch.set_quick_names(model(
             std::iter::once("Remove")
                 .chain(crate::island::quick::ACTIONS.iter().map(|a| a.1))
@@ -1368,6 +1370,33 @@ impl SettingsUi {
             notch.set_quick_chosen((side * 3 + at) as i32);
             if side * 3 + at != slot {
                 g(IslandChange::QuickMove(slot, side, at));
+            }
+        });
+        let g = f.clone();
+        notch.on_quick_named(move |slot, name| {
+            g(IslandChange::QuickName(
+                slot.max(0) as usize,
+                name.trim().to_string(),
+            ))
+        });
+        let g = f.clone();
+        notch.on_width_picked(move |width| g(IslandChange::Width(width.round().max(0.0) as u32)));
+        // The handle on the picture was dragged this far, as the page measures.
+        let (g, weak) = (f.clone(), self.window.as_weak());
+        notch.on_width_dragged(move |by| {
+            let Some(window) = weak.upgrade() else { return };
+            let notch = window.global::<Notch>();
+            let (width, drawn) = (notch.get_island_width(), notch.get_picture_width());
+            if width <= 0.0 || drawn <= 0.0 {
+                return;
+            }
+            // The island grows on both sides, so the edge moves half as far.
+            let (least, most) = crate::island::quick::WIDTHS;
+            let wanted = (width + 2.0 * by * (width + 6.0) / drawn).clamp(least, most);
+            let wanted = (wanted / 10.0).round() * 10.0;
+            if wanted != width {
+                notch.set_island_width(wanted);
+                g(IslandChange::Width(wanted as u32));
             }
         });
         let (g, weak) = (f.clone(), self.window.as_weak());
@@ -2066,6 +2095,8 @@ mod tests {
             menu: 1,
             quick: true,
             quick_slots: [1, 0, 0, 0, 0, 0, 0, 0, 0],
+            quick_labels: Default::default(),
+            width: 520,
             sections: crate::pages::island::sections(&[], &["timer".to_string()], |key| {
                 key != "agents"
             }),

@@ -36,6 +36,13 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
   Island page's preview: drag a button to the left, right or below, add
   one with the plus on a side, click one to change what it opens or
   remove it. The nine dropdowns are gone.
+- 2026-11-19: buttons around the island can also be switches: Pin open
+  (the island stays open until unpinned), Keep awake, Mute mic and Record
+  (start or stop a screen recording); the last three show only when their
+  feature is installed, and a switch that is on has a brighter ring. Each
+  button can be given its own name (its tooltip). The open island's width
+  is adjustable from 520 to 660, by a slider on the Island page or the
+  handle on the preview; the Workspace keeps its own width.
 
 ### 2026-11-17 · Island: Explore grid and buttons around the island
 - New "Menu" choice on the Island page: Tabs (as before) or Grid. With

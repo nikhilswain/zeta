@@ -1,6 +1,6 @@
 // Island: the liquid shelf at the top of the screen.
 
-import { Button, ComboBox, Palette } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, Palette, Slider } from "std-widgets.slint";
 import { SettingCard, CardGroup, OnOffSwitch, Icon, Tone } from "../controls.slint";
 
 export struct SectionRow {
@@ -50,6 +50,15 @@ export global Notch {
     callback quick-moved(int, int, int);
     /// A new button on a side.
     callback quick-added(int);
+    /// The owner's name for each slot's button; empty for the usual one.
+    in property <[string]> quick-labels;
+    /// Slot and name.
+    callback quick-named(int, string);
+    /// How wide the open island is.
+    in-out property <float> island-width;
+    callback width-picked(float);
+    /// The handle on the picture, dragged this far.
+    callback width-dragged(length);
     /// The slot whose button is being changed; -1 for none.
     in-out property <int> quick-chosen: -1;
     /// The picture's size on the page.
@@ -374,6 +383,37 @@ component PreviewCard inherits Rectangle {
             }
         }
     }
+    // The Workspace keeps its own width; the rest are as wide as this makes them.
+    if root.chosen.name != "Workspace": Rectangle {
+        property <length> by;
+        x: root.fx + root.fw - 4px + self.by;
+        y: root.fy + root.fh - 44px;
+        width: 8px;
+        height: 32px;
+        border-radius: 4px;
+        background: grip.has-hover || grip.pressed ? Palette.accent-background : Tone.card;
+        border-width: 1px;
+        border-color: Palette.accent-background;
+        accessible-role: none;
+        grip := TouchArea {
+            x: -6px;
+            width: 20px;
+            mouse-cursor: ew-resize;
+            moved => {
+                if self.pressed {
+                    parent.by = max(-60px, min(60px, parent.by + self.mouse-x - self.pressed-x));
+                }
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    if parent.by != 0px {
+                        Notch.width-dragged(parent.by);
+                    }
+                    parent.by = 0px;
+                }
+            }
+        }
+    }
     // A side with room has a place for one more.
     for side in 3: Rectangle {
         visible: Notch.quick && root.count(side) < 3 && root.held < 0;
@@ -411,7 +451,7 @@ component PreviewCard inherits Rectangle {
             color: Tone.secondary-text;
         }
         Text {
-            text: !root.chosen.installed ? "Not installed, so not in the island" : !root.chosen.shown ? "Hidden in the island" : Notch.quick ? "Sample content. Drag a button to move it, click it to change it" : "Preview, with sample content";
+            text: !root.chosen.installed ? "Not installed, so not in the island" : !root.chosen.shown ? "Hidden in the island" : Notch.quick ? "Drag a button to move it, click it to change it" : "Preview, with sample content";
             font-size: 12px;
             color: Tone.secondary-text;
             vertical-alignment: center;
@@ -423,7 +463,30 @@ component PreviewCard inherits Rectangle {
 /// What the chosen button opens: every choice, and taking it away.
 component ButtonChoices inherits Rectangle {
     property <int> current: Notch.quick-slots[Notch.quick-chosen];
-    height: 2 * 32px + 8px;
+    property <int> slot: Notch.quick-chosen;
+    height: 40px + Math.ceil(Notch.quick-names.length / 6) * 32px + 8px;
+    changed slot => { label.text = Notch.quick-labels[self.slot]; }
+    changed current => { label.text = Notch.quick-labels[self.slot]; }
+    Text {
+        x: 12px;
+        y: 6px;
+        height: 32px;
+        text: "Name";
+        font-size: 12px;
+        color: Tone.secondary-text;
+        vertical-alignment: center;
+    }
+    label := LineEdit {
+        x: 60px;
+        y: 6px;
+        width: min(240px, parent.width - 72px);
+        height: 32px;
+        font-size: 13px;
+        text: Notch.quick-labels[Notch.quick-chosen];
+        placeholder-text: Notch.quick-names[root.current];
+        accessible-label: "Name for this button";
+        edited(text) => { Notch.quick-named(Notch.quick-chosen, text); }
+    }
     border-radius: 6px;
     border-width: 1px;
     border-color: Tone.card-border;
@@ -432,7 +495,7 @@ component ButtonChoices inherits Rectangle {
         // Taking it away comes last.
         property <int> place: k == 0 ? Notch.quick-names.length - 1 : k - 1;
         x: 4px + Math.mod(self.place, 6) * (parent.width - 8px) / 6;
-        y: 4px + Math.floor(self.place / 6) * 32px;
+        y: 42px + Math.floor(self.place / 6) * 32px;
         width: (parent.width - 8px) / 6 - 2px;
         height: 30px;
         border-radius: 5px;
@@ -553,6 +616,19 @@ export component IslandPage inherits VerticalLayout {
                 checked <=> Notch.quick;
                 label: "Buttons around the island";
                 toggled(on) => { Notch.quick-toggled(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Width";
+            description: "How wide the open island is. The Workspace keeps its own width";
+            Slider {
+                width: 160px;
+                minimum: 520;
+                maximum: 660;
+                value <=> Notch.island-width;
+                accessible-label: "Width";
+                released(value) => { Notch.width-picked(value); }
             }
         }
         SettingCard {

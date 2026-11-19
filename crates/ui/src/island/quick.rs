@@ -2,9 +2,10 @@
 //! Explore (a grid of the island's sections) and the round buttons that
 //! can be pinned around the open island, after Vorssaint's quick access.
 
-/// What a tile or a pinned button opens: (key, name, icon, kind). The kind
-/// is the tab's index, -1 for Explore or -2 for Settings.
-pub const ACTIONS: [(&str, &str, &str, i32); 11] = [
+/// What a tile or a pinned button does: (key, name, icon, kind). The kind
+/// is the tab's index, -1 for Explore, -2 for Settings, or one of the
+/// switches below.
+pub const ACTIONS: [(&str, &str, &str, i32); 15] = [
     ("explore", "Explore", "\u{E8A9}", -1),
     ("settings", "Settings", "\u{E713}", -2),
     ("workspace", "Workspace", "\u{E8A1}", 7),
@@ -16,7 +17,21 @@ pub const ACTIONS: [(&str, &str, &str, i32); 11] = [
     ("system", "System", "\u{E7F4}", 5),
     ("downloads", "Downloads", "\u{E896}", 6),
     ("agents", "Agents", "\u{E99A}", 8),
+    ("pin", "Pin open", "\u{E718}", PIN),
+    ("awake", "Keep awake", "\u{E708}", AWAKE),
+    ("mic", "Mute mic", "\u{E720}", MIC),
+    ("record", "Record", "\u{E714}", RECORD),
 ];
+
+/// Keep the island open; keep the PC awake; mute the microphone; start or
+/// stop a screen recording.
+pub const PIN: i32 = -3;
+pub const AWAKE: i32 = -4;
+pub const MIC: i32 = -5;
+pub const RECORD: i32 = -6;
+
+/// How wide the open island may be made.
+pub const WIDTHS: (f32, f32) = (520.0, 660.0);
 
 /// The island's sections, in their usual order.
 pub const SECTIONS: [&str; 9] = [

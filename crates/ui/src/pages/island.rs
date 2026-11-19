@@ -25,6 +25,10 @@ pub struct IslandView {
     /// Left, right and below, three each: 0 for nothing, else one more
     /// than an index into `island::quick::ACTIONS`.
     pub quick_slots: [usize; 9],
+    /// The owner's name for each slot's button; empty for the usual one.
+    pub quick_labels: [String; 9],
+    /// How wide the open island is.
+    pub width: u32,
     /// Every section, in the island's order.
     pub sections: Vec<SectionView>,
 }
@@ -173,7 +177,7 @@ pub fn index_of(list: &[&str], key: &str) -> usize {
     list.iter().position(|k| *k == key).unwrap_or(0)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IslandChange {
     On(bool),
     HideFullscreen(bool),
@@ -194,6 +198,10 @@ pub enum IslandChange {
     QuickMove(usize, usize, usize),
     /// A new button on a side.
     QuickAdd(usize),
+    /// A slot's button and the owner's name for it; empty for the usual one.
+    QuickName(usize, String),
+    /// How wide the open island is.
+    Width(u32),
     /// A section, by its place in the list, shown or hidden.
     SectionShown(usize, bool),
     /// A section moved from one place in the list to another.

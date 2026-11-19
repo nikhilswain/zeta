@@ -90,6 +90,22 @@ fn section_installed(runtime: &Runtime, key: &str) -> bool {
     }
 }
 
+/// What each of the nine places around the island holds: left, right, below.
+fn quick_slots(island: &zeta_settings::IslandSettings) -> [usize; 9] {
+    let mut slots = [0; 9];
+    for (side, keys) in [
+        &island.quick_left,
+        &island.quick_right,
+        &island.quick_bottom,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        slots[side * 3..side * 3 + 3].copy_from_slice(&zeta_ui::pages::island::quick_slots(keys));
+    }
+    slots
+}
+
 /// Change the buttons around the island: left, right and below.
 fn quick_edit(
     island: &mut zeta_settings::IslandSettings,
@@ -1459,6 +1475,25 @@ impl UiHost {
                         zeta_ui::pages::island::quick_move(sides, slot, side, at)
                     })
                 }),
+                IslandChange::QuickName(slot, name) => runtime.update(|s| {
+                    let key = quick_slots(&s.island)
+                        .get(slot)
+                        .and_then(|choice| choice.checked_sub(1))
+                        .and_then(|i| zeta_ui::island::quick::ACTIONS.get(i))
+                        .map(|a| a.0);
+                    if let Some(key) = key {
+                        if name.is_empty() {
+                            s.island.quick_names.remove(key);
+                        } else {
+                            let name = name.chars().take(40).collect();
+                            s.island.quick_names.insert(key.into(), name);
+                        }
+                    }
+                }),
+                IslandChange::Width(width) => runtime.update(|s| {
+                    let (least, most) = zeta_ui::island::quick::WIDTHS;
+                    s.island.width = width.clamp(least as u32, most as u32);
+                }),
                 IslandChange::QuickAdd(side) => runtime.update(|s| {
                     quick_edit(&mut s.island, |sides| {
                         zeta_ui::pages::island::quick_add(sides, side)
@@ -1963,21 +1998,16 @@ fn island_view(runtime: &Runtime) -> IslandView {
             &settings.island.menu,
         ),
         quick: settings.island.quick,
-        quick_slots: {
-            use zeta_ui::pages::island::quick_slots;
-            let mut slots = [0; 9];
-            for (side, keys) in [
-                &settings.island.quick_left,
-                &settings.island.quick_right,
-                &settings.island.quick_bottom,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                slots[side * 3..side * 3 + 3].copy_from_slice(&quick_slots(keys));
-            }
-            slots
-        },
+        quick_slots: quick_slots(&settings.island),
+        quick_labels: quick_slots(&settings.island).map(|choice| {
+            choice
+                .checked_sub(1)
+                .and_then(|i| zeta_ui::island::quick::ACTIONS.get(i))
+                .and_then(|a| settings.island.quick_names.get(a.0))
+                .cloned()
+                .unwrap_or_default()
+        }),
+        width: settings.island.width,
         sections: zeta_ui::pages::island::sections(
             &settings.island.sections,
             &settings.island.hidden_sections,
