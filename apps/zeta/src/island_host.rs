@@ -3552,13 +3552,8 @@ impl Preview {
         ui.set_tab(tab);
         ui.set_menu_grid(island.menu == "grid");
         ui.explore_count();
-        ui.set_quick(island.quick.then(|| {
-            [
-                island.quick_left.clone(),
-                island.quick_right.clone(),
-                island.quick_bottom.clone(),
-            ]
-        }));
+        // The page draws the buttons round the picture itself, to be moved.
+        ui.set_quick(None);
         let (width, height) = match tab {
             Tab::Shelf => (
                 goo::OPEN_WIDTH,
@@ -3592,20 +3587,12 @@ impl Preview {
         if let Some(hwnd) = hwnd_of(window) {
             fluent::make_overlay(hwnd);
         }
-        // The picture is cut down to the island and the buttons around it.
-        let side = |keys: &[String]| {
-            if island.quick && !keys.is_empty() {
-                quick::GAP + quick::DIAMETER + 8.0
-            } else {
-                8.0
-            }
-        };
-        let beside = side(&island.quick_left).max(side(&island.quick_right));
+        // The picture is cut down to the island.
         let cut = (
-            (goo::WIDTH - width) / 2.0 - beside,
-            0.0,
-            width + beside * 2.0,
-            goo::TOP + height + side(&island.quick_bottom),
+            (goo::WIDTH - width) / 2.0 - 3.0,
+            (goo::TOP - 3.0).max(0.0),
+            width + 6.0,
+            height + 6.0,
         );
         // Long enough for the tabs to settle into their widths.
         let (ui, mut done, room) = (ui.clone(), Some(done), ask.room);
@@ -3658,7 +3645,7 @@ fn cropped(
     out
 }
 
-/// A picture made smaller to fit `room`, centred at its top; never larger.
+/// A picture made smaller to fit `room`; never larger.
 /// Each pixel is the average of the ones it covers, which keeps small text
 /// readable where a plain shrink smears it.
 fn fitted(
@@ -3690,19 +3677,13 @@ fn fitted(
             .collect()
     };
     let (across, down) = (spans(w, tw), spans(h, th));
-    let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(room.0, th);
-    let (from, left) = (shot.as_slice(), ((room.0 - tw) / 2) as usize);
+    let mut out = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(tw, th);
+    let from = shot.as_slice();
     for (y, line) in out
         .make_mut_slice()
-        .chunks_exact_mut(room.0 as usize)
+        .chunks_exact_mut(tw as usize)
         .enumerate()
     {
-        line.fill(slint::Rgba8Pixel {
-            r: 0,
-            g: 0,
-            b: 0,
-            a: 0,
-        });
         for (x, cols) in across.iter().enumerate() {
             let (mut sum, mut weight) = ([0.0f32; 4], 0.0f32);
             for (sy, py) in &down[y] {
@@ -3716,7 +3697,7 @@ fn fitted(
                 }
             }
             let v = sum.map(|s| (s / weight.max(1e-6)).round().clamp(0.0, 255.0) as u8);
-            line[left + x] = slint::Rgba8Pixel {
+            line[x] = slint::Rgba8Pixel {
                 r: v[0],
                 g: v[1],
                 b: v[2],

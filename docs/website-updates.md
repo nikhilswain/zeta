@@ -32,6 +32,10 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
   the same coloured icons as the Settings list, so older Explore
   screenshots are out of date. The animated gradient border turns once
   every three seconds (was eight).
+- 2026-11-19: the round buttons around the island are now arranged on the
+  Island page's preview: drag a button to the left, right or below, add
+  one with the plus on a side, click one to change what it opens or
+  remove it. The nine dropdowns are gone.
 
 ### 2026-11-17 · Island: Explore grid and buttons around the island
 - New "Menu" choice on the Island page: Tabs (as before) or Grid. With

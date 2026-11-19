@@ -63,33 +63,80 @@ pub fn sections(
 
 pub const MENUS: [&str; 2] = ["tabs", "grid"];
 
-/// The slot numbers for a side's keys.
+/// The slot numbers for a side's buttons: 0 for none, else one more than
+/// an index into `island::quick::ACTIONS`. Buttons sit together from the
+/// first slot.
 pub fn quick_slots(keys: &[String]) -> [usize; 3] {
     let mut slots = [0; 3];
-    for (slot, key) in slots.iter_mut().zip(keys) {
-        *slot = crate::island::quick::ACTIONS
+    let known = keys.iter().filter_map(|key| {
+        crate::island::quick::ACTIONS
             .iter()
             .position(|a| a.0 == key)
-            .map_or(0, |i| i + 1);
+    });
+    for (slot, i) in slots.iter_mut().zip(known) {
+        *slot = i + 1;
     }
     slots
 }
 
-/// Put `choice` (as in [`quick_slots`]) at `at` in a side's keys.
-pub fn set_quick_slot(keys: &mut Vec<String>, at: usize, choice: usize) {
-    if at >= 3 {
+/// Left, right and below: only known buttons, three a side at most.
+fn tidy(sides: &mut [Vec<String>; 3]) {
+    for side in sides {
+        side.retain(|key| crate::island::quick::action(key).is_some());
+        side.truncate(crate::island::quick::PER_SIDE);
+    }
+}
+
+/// Change what the button in `slot` (0..9, left then right then below)
+/// opens; choice 0 takes it away.
+pub fn quick_set(sides: &mut [Vec<String>; 3], slot: usize, choice: usize) {
+    tidy(sides);
+    let Some(side) = sides.get_mut(slot / 3) else {
+        return;
+    };
+    let at = slot % 3;
+    if at >= side.len() {
         return;
     }
-    if keys.len() <= at {
-        keys.resize(at + 1, String::new());
-    }
-    keys[at] = choice
+    match choice
         .checked_sub(1)
         .and_then(|i| crate::island::quick::ACTIONS.get(i))
-        .map_or(String::new(), |a| a.0.to_string());
-    while keys.last().is_some_and(|k| k.is_empty()) {
-        keys.pop();
+    {
+        Some(a) => side[at] = a.0.into(),
+        None => {
+            side.remove(at);
+        }
     }
+}
+
+/// Move the button in `slot` to place `at` on `side`. A full side takes
+/// no more.
+pub fn quick_move(sides: &mut [Vec<String>; 3], slot: usize, side: usize, at: usize) {
+    tidy(sides);
+    let (from, i) = (slot / 3, slot % 3);
+    if from > 2 || side > 2 || i >= sides[from].len() {
+        return;
+    }
+    if side != from && sides[side].len() >= crate::island::quick::PER_SIDE {
+        return;
+    }
+    let key = sides[from].remove(i);
+    let at = at.min(sides[side].len());
+    sides[side].insert(at, key);
+}
+
+/// Add a button to `side`: the first thing no button opens yet.
+pub fn quick_add(sides: &mut [Vec<String>; 3], side: usize) {
+    tidy(sides);
+    if side > 2 || sides[side].len() >= crate::island::quick::PER_SIDE {
+        return;
+    }
+    let key = crate::island::quick::ACTIONS
+        .iter()
+        .map(|a| a.0)
+        .find(|key| !sides.iter().flatten().any(|used| used == key))
+        .unwrap_or("explore");
+    sides[side].push(key.into());
 }
 
 pub const BORDERS: [&str; 3] = ["off", "line", "gradient"];
@@ -143,6 +190,10 @@ pub enum IslandChange {
     Quick(bool),
     /// A slot (0..9, left then right then below) and its new choice.
     QuickSlot(usize, usize),
+    /// A slot's button, moved to a side (0..3) and a place on it.
+    QuickMove(usize, usize, usize),
+    /// A new button on a side.
+    QuickAdd(usize),
     /// A section, by its place in the list, shown or hidden.
     SectionShown(usize, bool),
     /// A section moved from one place in the list to another.
@@ -163,19 +214,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn quick_slots_keep_their_places() {
-        let mut keys = vec!["explore".to_string(), "timer".to_string()];
-        assert_eq!(quick_slots(&keys), [1, 7, 0]);
-        // Emptying the first leaves a gap; the second stays second.
-        set_quick_slot(&mut keys, 0, 0);
-        assert_eq!(keys, ["", "timer"]);
-        set_quick_slot(&mut keys, 2, 2);
-        assert_eq!(keys, ["", "timer", "settings"]);
-        set_quick_slot(&mut keys, 2, 0);
-        set_quick_slot(&mut keys, 1, 0);
-        assert!(keys.is_empty());
-        set_quick_slot(&mut keys, 7, 1);
-        assert!(keys.is_empty());
+    fn buttons_move_between_sides_and_stay_together() {
+        let s = |keys: &[&str]| keys.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+        let mut sides = [s(&["explore", "", "timer"]), s(&["settings"]), s(&[])];
+        assert_eq!(quick_slots(&sides[0]), [1, 7, 0]);
+        // Timer, second on the left once the gap is gone, goes below.
+        quick_move(&mut sides, 1, 2, 5);
+        assert_eq!(sides, [s(&["explore"]), s(&["settings"]), s(&["timer"])]);
+        quick_add(&mut sides, 2);
+        quick_add(&mut sides, 2);
+        assert_eq!(sides[2], s(&["timer", "workspace", "shelf"]));
+        // A full side takes no more, by adding or by moving.
+        quick_add(&mut sides, 2);
+        quick_move(&mut sides, 0, 2, 0);
+        assert_eq!(sides[0], s(&["explore"]));
+        assert_eq!(sides[2].len(), 3);
+        // Within a side, to the front.
+        quick_move(&mut sides, 8, 2, 0);
+        assert_eq!(sides[2], s(&["shelf", "timer", "workspace"]));
+        quick_set(&mut sides, 6, 6);
+        assert_eq!(sides[2][0], "music");
+        quick_set(&mut sides, 7, 0);
+        assert_eq!(sides[2], s(&["music", "workspace"]));
+        quick_set(&mut sides, 2, 1);
+        quick_move(&mut sides, 5, 0, 0);
+        assert_eq!(sides[0], s(&["explore"]));
     }
 
     #[test]

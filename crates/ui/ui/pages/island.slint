@@ -38,11 +38,23 @@ export global Notch {
     callback menu-picked(int);
     in-out property <bool> quick;
     callback quick-toggled(bool);
-    /// Left, right and below, three each: 0 for nothing.
+    /// Left, right and below, three each: 0 for nothing. A side's buttons
+    /// sit together from its first slot.
     in property <[int]> quick-slots;
+    /// By choice; the first is taking the button away.
     in property <[string]> quick-names;
+    in property <[string]> quick-icons;
     /// Slot and choice.
     callback quick-picked(int, int);
+    /// A slot's button dropped on a side, at a place.
+    callback quick-moved(int, int, int);
+    /// A new button on a side.
+    callback quick-added(int);
+    /// The slot whose button is being changed; -1 for none.
+    in-out property <int> quick-chosen: -1;
+    /// The picture's size on the page.
+    in property <length> picture-width;
+    in property <length> picture-height;
     /// Every section, in the island's order.
     in property <[SectionRow]> sections;
     /// Place in the list, and shown or not.
@@ -66,22 +78,6 @@ export global Notch {
     callback hide-fullscreen-toggled(bool);
     callback shake-toggled(bool);
     callback clear-shelf();
-}
-
-component QuickSide inherits SettingCard {
-    /// The first of this side's three slots.
-    in property <int> first;
-    nested: true;
-    HorizontalLayout {
-        spacing: 6px;
-        for n in 3: ComboBox {
-            width: 112px;
-            model: Notch.quick-names;
-            current-index: Notch.quick-slots[root.first + n];
-            accessible-label: root.title + ", button " + (n + 1);
-            selected => { Notch.quick-picked(root.first + n, self.current-index); }
-        }
-    }
 }
 
 component Heading inherits Text {
@@ -260,10 +256,42 @@ component SectionList inherits Rectangle {
     }
 }
 
-/// The open island on the chosen section, as these settings make it.
+/// The open island on the chosen section, as these settings make it, with
+/// the buttons around it: drag one to move it, click one to change it.
 component PreviewCard inherits Rectangle {
     property <SectionRow> chosen: Notch.sections[Notch.section];
     property <bool> off: !self.chosen.shown || !self.chosen.installed;
+    property <length> gut: Notch.quick ? 46px : 10px;
+    property <length> room-w: self.width - 2 * self.gut;
+    property <length> room-h: self.height - 12px - 40px - (Notch.quick ? 50px : 0px);
+    /// Where the picture is.
+    property <length> fw: Notch.picture-width > 0 ? min(Notch.picture-width, self.room-w) : self.room-w;
+    property <length> fh: Notch.picture-height > 0 ? min(Notch.picture-height, self.room-h) : self.room-h;
+    property <length> fx: (self.width - self.fw) / 2;
+    property <length> fy: 12px;
+    /// The slot whose button is being dragged, and how far; -1 for none.
+    property <int> held: -1;
+    property <length> dx;
+    property <length> dy;
+    pure function count(side: int) -> int {
+        (Notch.quick-slots[side * 3] != 0 ? 1 : 0) + (Notch.quick-slots[side * 3 + 1] != 0 ? 1 : 0) + (Notch.quick-slots[side * 3 + 2] != 0 ? 1 : 0)
+    }
+    /// The middle of a slot's button.
+    pure function at-x(slot: int) -> length {
+        Math.floor(slot / 3) == 0 ? self.fx - 22px : Math.floor(slot / 3) == 1 ? self.fx + self.fw + 22px : self.fx + self.fw / 2 + (Math.mod(slot, 3) - (self.count(2) - 1) / 2) * 36px
+    }
+    pure function at-y(slot: int) -> length {
+        Math.floor(slot / 3) == 2 ? self.fy + self.fh + 25px : self.fy + 22px + Math.mod(slot, 3) * 36px
+    }
+    function drop(slot: int) {
+        root.held = -1;
+        Notch.quick-moved(
+            slot,
+            root.at-y(slot) + root.dy > root.fy + root.fh + 4px ? 2 : root.at-x(slot) + root.dx < root.fx + root.fw / 2 ? 0 : 1,
+            root.at-y(slot) + root.dy > root.fy + root.fh + 4px
+                ? Math.round((root.at-x(slot) + root.dx - root.fx - root.fw / 2) / 36px + (root.count(2) - (Math.floor(slot / 3) == 2 ? 1 : 0)) / 2)
+                : Math.round((root.at-y(slot) + root.dy - root.fy - 22px) / 36px));
+    }
     min-height: 200px;
     border-radius: 6px;
     border-width: 1px;
@@ -271,22 +299,104 @@ component PreviewCard inherits Rectangle {
     background: Tone.card;
     clip: true;
     init => {
-        Notch.preview-width = picture.width;
-        Notch.preview-height = picture.height;
+        Notch.preview-width = self.room-w;
+        Notch.preview-height = self.room-h;
     }
-    changed width => { Notch.preview-width = picture.width; }
-    changed height => { Notch.preview-height = picture.height; }
-    picture := Image {
-        x: 10px;
-        y: 12px;
-        width: parent.width - 20px;
-        height: parent.height - 12px - 40px;
+    changed room-w => { Notch.preview-width = self.room-w; }
+    changed room-h => { Notch.preview-height = self.room-h; }
+    Image {
+        x: root.fx;
+        y: root.fy;
+        width: root.fw;
+        height: root.fh;
         source: Notch.preview;
         image-fit: contain;
         vertical-alignment: top;
         opacity: root.off ? 0.4 : 1;
         animate opacity { duration: 150ms; }
         accessible-role: none;
+    }
+    // Nothing chosen once the page is clicked anywhere else in the card.
+    TouchArea {
+        clicked => { Notch.quick-chosen = -1; }
+    }
+    for slot in 9: Rectangle {
+        property <int> choice: Notch.quick-slots[slot];
+        property <bool> dragged: root.held == slot;
+        visible: Notch.quick && self.choice != 0;
+        x: root.at-x(slot) - 15px + (self.dragged ? root.dx : 0px);
+        y: root.at-y(slot) - 15px + (self.dragged ? root.dy : 0px);
+        z: self.dragged ? 1 : 0;
+        width: 30px;
+        height: 30px;
+        border-radius: 15px;
+        background: black;
+        border-width: 1.5px;
+        border-color: Notch.quick-chosen == slot ? Palette.accent-background : #ffffff40;
+        opacity: self.dragged ? 0.75 : 1;
+        accessible-role: button;
+        accessible-label: Notch.quick-names[self.choice] + ", button around the island";
+        accessible-action-default => { Notch.quick-chosen = slot; }
+        Icon {
+            text: Notch.quick-icons[parent.choice];
+            font-size: 13px;
+            color: white;
+        }
+        TouchArea {
+            property <bool> was-drag;
+            mouse-cursor: pointer;
+            moved => {
+                if self.pressed {
+                    if root.held < 0 && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px) {
+                        root.held = slot;
+                        root.dx = 0px;
+                        root.dy = 0px;
+                        self.was-drag = true;
+                    }
+                    if root.held == slot {
+                        root.dx += self.mouse-x - self.pressed-x;
+                        root.dy += self.mouse-y - self.pressed-y;
+                    }
+                }
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    self.was-drag = false;
+                }
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && root.held == slot {
+                    root.drop(slot);
+                }
+            }
+            clicked => {
+                if !self.was-drag {
+                    Notch.quick-chosen = Notch.quick-chosen == slot ? -1 : slot;
+                }
+            }
+        }
+    }
+    // A side with room has a place for one more.
+    for side in 3: Rectangle {
+        visible: Notch.quick && root.count(side) < 3 && root.held < 0;
+        x: root.at-x(side * 3 + root.count(side)) - 13px;
+        y: root.at-y(side * 3 + root.count(side)) - 13px;
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        background: add.has-hover ? Tone.subtle-selected : Tone.card;
+        border-width: 1px;
+        border-color: Palette.accent-background;
+        accessible-role: button;
+        accessible-label: side == 0 ? "Add a button on the left" : side == 1 ? "Add a button on the right" : "Add a button below";
+        accessible-action-default => { Notch.quick-added(side); }
+        Icon {
+            text: "\u{E710}";
+            font-size: 11px;
+            color: Palette.accent-background;
+        }
+        add := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Notch.quick-added(side); }
+        }
     }
     HorizontalLayout {
         x: 12px;
@@ -301,10 +411,58 @@ component PreviewCard inherits Rectangle {
             color: Tone.secondary-text;
         }
         Text {
-            text: !root.chosen.installed ? "Not installed, so not in the island" : !root.chosen.shown ? "Hidden in the island" : "Preview, with sample content";
+            text: !root.chosen.installed ? "Not installed, so not in the island" : !root.chosen.shown ? "Hidden in the island" : Notch.quick ? "Sample content. Drag a button to move it, click it to change it" : "Preview, with sample content";
             font-size: 12px;
             color: Tone.secondary-text;
             vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+/// What the chosen button opens: every choice, and taking it away.
+component ButtonChoices inherits Rectangle {
+    property <int> current: Notch.quick-slots[Notch.quick-chosen];
+    height: 2 * 32px + 8px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Tone.card-border;
+    background: Tone.card;
+    for name[k] in Notch.quick-names: Rectangle {
+        // Taking it away comes last.
+        property <int> place: k == 0 ? Notch.quick-names.length - 1 : k - 1;
+        x: 4px + Math.mod(self.place, 6) * (parent.width - 8px) / 6;
+        y: 4px + Math.floor(self.place / 6) * 32px;
+        width: (parent.width - 8px) / 6 - 2px;
+        height: 30px;
+        border-radius: 5px;
+        background: root.current == k ? Tone.highlight : pick.has-hover ? Tone.subtle-hover : transparent;
+        accessible-role: button;
+        accessible-label: k == 0 ? "Remove this button" : "Open " + name;
+        accessible-action-default => { Notch.quick-picked(Notch.quick-chosen, k); }
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 4px;
+            spacing: 6px;
+            Icon {
+                width: 16px;
+                text: Notch.quick-icons[k];
+                font-size: 12px;
+                color: k == 0 ? Tone.secondary-text : Palette.foreground;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: name;
+                font-size: 12px;
+                font-weight: root.current == k ? 600 : 400;
+                color: k == 0 ? Tone.secondary-text : Palette.foreground;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        pick := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Notch.quick-picked(Notch.quick-chosen, k); }
         }
     }
 }
@@ -390,24 +548,12 @@ export component IslandPage inherits VerticalLayout {
         SettingCard {
             nested: true;
             title: "Buttons around the island";
-            description: "Round buttons beside and below the open island, for the sections you use most. A side with no room on screen shows none";
+            description: "Round buttons beside and below the open island, for the sections you use most. Arrange them in the preview under Sections. A side with no room on screen shows none";
             OnOffSwitch {
                 checked <=> Notch.quick;
                 label: "Buttons around the island";
                 toggled(on) => { Notch.quick-toggled(on); }
             }
-        }
-        if Notch.quick: QuickSide {
-            title: "Left";
-            first: 0;
-        }
-        if Notch.quick: QuickSide {
-            title: "Right";
-            first: 3;
-        }
-        if Notch.quick: QuickSide {
-            title: "Below";
-            first: 6;
         }
         SettingCard {
             nested: true;
@@ -457,7 +603,7 @@ export component IslandPage inherits VerticalLayout {
         Rectangle { height: 12px; }
         Heading { text: "Sections"; }
         Text {
-            text: "Drag to reorder. Untick a section to keep it out of the island; it keeps working. Click one to see it";
+            text: "Drag to reorder. Untick a section to keep it out of the island; it keeps working. Click one to see it. With buttons around the island on, they are arranged here too";
             font-size: 12px;
             color: Tone.secondary-text;
             wrap: word-wrap;
@@ -471,6 +617,7 @@ export component IslandPage inherits VerticalLayout {
             }
             PreviewCard { }
         }
+        if Notch.quick && Notch.quick-slots[Notch.quick-chosen] != 0: ButtonChoices { }
     }
 
     if Notch.shelf-installed && !Notch.sections-only: VerticalLayout {

@@ -90,6 +90,22 @@ fn section_installed(runtime: &Runtime, key: &str) -> bool {
     }
 }
 
+/// Change the buttons around the island: left, right and below.
+fn quick_edit(
+    island: &mut zeta_settings::IslandSettings,
+    edit: impl FnOnce(&mut [Vec<String>; 3]),
+) {
+    use std::mem::take;
+    let mut sides = [
+        take(&mut island.quick_left),
+        take(&mut island.quick_right),
+        take(&mut island.quick_bottom),
+    ];
+    edit(&mut sides);
+    let [left, right, bottom] = sides;
+    (island.quick_left, island.quick_right, island.quick_bottom) = (left, right, bottom);
+}
+
 /// Redraw the Island page's picture when what it shows has changed.
 fn sync_preview(ui: &Rc<SettingsUi>, runtime: &Runtime, state: &PreviewState) {
     use zeta_ui::island::{music::Tab, quick};
@@ -1434,12 +1450,19 @@ impl UiHost {
                     .update(|s| s.island.menu = zeta_ui::pages::island::MENUS[i.min(1)].into()),
                 IslandChange::Quick(on) => runtime.update(|s| s.island.quick = on),
                 IslandChange::QuickSlot(slot, choice) => runtime.update(|s| {
-                    let side = match slot / 3 {
-                        0 => &mut s.island.quick_left,
-                        1 => &mut s.island.quick_right,
-                        _ => &mut s.island.quick_bottom,
-                    };
-                    zeta_ui::pages::island::set_quick_slot(side, slot % 3, choice);
+                    quick_edit(&mut s.island, |sides| {
+                        zeta_ui::pages::island::quick_set(sides, slot, choice)
+                    })
+                }),
+                IslandChange::QuickMove(slot, side, at) => runtime.update(|s| {
+                    quick_edit(&mut s.island, |sides| {
+                        zeta_ui::pages::island::quick_move(sides, slot, side, at)
+                    })
+                }),
+                IslandChange::QuickAdd(side) => runtime.update(|s| {
+                    quick_edit(&mut s.island, |sides| {
+                        zeta_ui::pages::island::quick_add(sides, side)
+                    })
                 }),
                 IslandChange::SectionShown(at, on) => runtime.update(|s| {
                     use zeta_ui::island::quick;

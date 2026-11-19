@@ -1243,8 +1243,14 @@ impl SettingsUi {
         notch.set_quick(view.quick);
         notch.set_quick_slots(model(view.quick_slots.iter().map(|s| *s as i32).collect()));
         notch.set_quick_names(model(
-            std::iter::once("None")
+            std::iter::once("Remove")
                 .chain(crate::island::quick::ACTIONS.iter().map(|a| a.1))
+                .map(Into::into)
+                .collect(),
+        ));
+        notch.set_quick_icons(model(
+            std::iter::once("\u{E74D}")
+                .chain(crate::island::quick::ACTIONS.iter().map(|a| a.2))
                 .map(Into::into)
                 .collect(),
         ));
@@ -1274,7 +1280,14 @@ impl SettingsUi {
 
     /// The picture of the open island beside the list.
     pub fn set_island_preview(&self, image: slint::Image) {
-        self.window.global::<Notch>().set_preview(image);
+        let (notch, scale) = (
+            self.window.global::<Notch>(),
+            self.window.window().scale_factor(),
+        );
+        let size = image.size();
+        notch.set_picture_width(size.width as f32 / scale);
+        notch.set_picture_height(size.height as f32 / scale);
+        notch.set_preview(image);
     }
 
     /// The room the picture has on the page, in pixels.
@@ -1322,11 +1335,51 @@ impl SettingsUi {
         let g = f.clone();
         notch.on_menu_picked(move |i| g(IslandChange::Menu(i.max(0) as usize)));
         let g = f.clone();
+        let weak = self.window.as_weak();
         notch.on_quick_picked(move |slot, choice| {
+            if choice <= 0
+                && let Some(window) = weak.upgrade()
+            {
+                window.global::<Notch>().set_quick_chosen(-1);
+            }
             g(IslandChange::QuickSlot(
                 slot.max(0) as usize,
                 choice.max(0) as usize,
             ))
+        });
+        // How many buttons a side has, leaving out the one in `but`.
+        let on_side = |notch: &Notch, side: usize, but: Option<usize>| {
+            let slots = notch.get_quick_slots();
+            (side * 3..side * 3 + 3)
+                .filter(|slot| Some(*slot) != but)
+                .filter(|slot| slots.row_data(*slot).is_some_and(|choice| choice != 0))
+                .count()
+        };
+        let (g, weak) = (f.clone(), self.window.as_weak());
+        notch.on_quick_moved(move |slot, side, at| {
+            let Some(window) = weak.upgrade() else { return };
+            let notch = window.global::<Notch>();
+            let (slot, side, at) = (slot.max(0) as usize, side.clamp(0, 2) as usize, at.max(0));
+            let others = on_side(&notch, side, Some(slot));
+            if slot / 3 != side && others >= crate::island::quick::PER_SIDE {
+                return;
+            }
+            let at = (at as usize).min(others);
+            notch.set_quick_chosen((side * 3 + at) as i32);
+            if side * 3 + at != slot {
+                g(IslandChange::QuickMove(slot, side, at));
+            }
+        });
+        let (g, weak) = (f.clone(), self.window.as_weak());
+        notch.on_quick_added(move |side| {
+            let Some(window) = weak.upgrade() else { return };
+            let notch = window.global::<Notch>();
+            let side = side.clamp(0, 2) as usize;
+            let there = on_side(&notch, side, None);
+            if there < crate::island::quick::PER_SIDE {
+                notch.set_quick_chosen((side * 3 + there) as i32);
+                g(IslandChange::QuickAdd(side));
+            }
         });
         let g = f.clone();
         notch.on_section_toggled(move |at, on| {
