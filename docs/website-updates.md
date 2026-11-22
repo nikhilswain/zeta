@@ -15,7 +15,18 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
 
 ## To do
 
+### 2026-11-22 · Installer
+
+- Zeta now has an installer. `Zeta-Setup.exe` installs for the
+  current Windows account with no administrator prompt: the app goes in
+  `%LOCALAPPDATA%\Programs\Zeta`, with a Start menu shortcut and an entry
+  in Installed apps. It starts with Windows by default (switch in Settings >
+  General). Running a newer setup file updates in place and keeps settings.
+  Uninstall asks whether to also delete the data. The download page can
+  now offer a setup file; it is not code-signed yet, so SmartScreen warns.
+
 ### 2026-11-18 · Island: choose and order its sections
+
 - The Island page has a Sections list: every section (Workspace, Shelf,
   Clipboard, Music, Timer, Mixer, System, Downloads, Agents) with a switch
   to show it and arrows to move it up or down. The island's tabs, the

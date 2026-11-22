@@ -20,6 +20,7 @@ cargo xtask <command>
   gen          regenerate the feature enum and the Windows scope listing
   audit        fail if source mentions an admin/system-level operation
   all          fmt, clippy, test, selftest, audit
+  dist         release build, copied to dist\\Zeta-Setup.exe (the installer)
 ";
 
 fn main() -> ExitCode {
@@ -56,6 +57,7 @@ fn main() -> ExitCode {
         }
         Some("gen") => generators(),
         Some("audit") => audit(),
+        Some("dist") => dist(),
         Some("all") => first_failure(&[
             ("fmt", || cargo(&["fmt", "--all", "--check"], &[])),
             ("clippy", || {
@@ -189,6 +191,44 @@ fn first_failure(steps: &[Step]) -> i32 {
         }
     }
     0
+}
+
+/// The installer: Zeta's release build under the name that makes it install
+/// itself when opened.
+fn dist() -> i32 {
+    let code = cargo(&["build", "--release", "--package", "zeta"], &[]);
+    if code != 0 {
+        return code;
+    }
+    let root = workspace_root();
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(std::path::PathBuf::from)
+        .map(|dir| {
+            if dir.is_absolute() {
+                dir
+            } else {
+                root.join(dir)
+            }
+        })
+        .unwrap_or_else(|| root.join("target"));
+    let built = target.join("release").join("zeta.exe");
+    let out = root.join("dist");
+    let setup = out.join("Zeta-Setup.exe");
+    let copied = std::fs::create_dir_all(&out).and_then(|()| std::fs::copy(&built, &setup));
+    match copied {
+        Ok(bytes) => {
+            println!("{} ({:.1} MB)", setup.display(), bytes as f64 / 1_048_576.0);
+            0
+        }
+        Err(err) => {
+            eprintln!(
+                "cannot copy {} to {}: {err}",
+                built.display(),
+                setup.display()
+            );
+            1
+        }
+    }
 }
 
 /// The strict safety rule, enforced mechanically: source may not mention an

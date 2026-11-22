@@ -5,8 +5,11 @@ they land.
 
 ## Release
 
-- [ ] Installer: Start menu entry, Add/Remove Programs entry, uninstall that
-      removes the app (and asks about `%LOCALAPPDATA%\Zeta`). Or a winget package.
+- [x] Installer: `cargo xtask dist` makes `dist\Zeta-Setup.exe`. Start menu
+      entry, Installed apps entry, start with Windows, uninstall that asks
+      about `%LOCALAPPDATA%\Zeta`. Running a newer setup file updates.
+- [ ] App icon: the exe, shortcut and tray still show Windows' generic icon
+      (needs an .ico and a resource compiler in the build).
 - [ ] Code signing, so SmartScreen does not warn on every download.
 - [ ] Release build pass on a clean account or VM: first run, Features page
       with nothing installed, every feature switched on once.

@@ -2,6 +2,10 @@
 //! The Windows binary. M0-W scope: a tray icon, one working switch (keep
 //! awake), typed settings, and probes that prove the environment.
 
+// A release build has no console window of its own; `run` joins the
+// terminal's when it is started from one.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::time::Duration;
 
 mod probe;
@@ -45,6 +49,7 @@ mod monitor;
 mod picker;
 mod recorder;
 mod runtime;
+mod setup;
 mod snap;
 mod snippets;
 #[allow(dead_code)]
@@ -95,6 +100,10 @@ USAGE:
     zeta --feature-install ID  install an implemented feature
     zeta --feature-remove ID   uninstall a feature without deleting its settings
     zeta --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle|autoClean|scroll|scrollV|scrollH|scrollLinear|scrollSmooth on/off, scrollFrames N, scrollMod key, scrollExclude list
+    zeta --install [--quiet]   install or update Zeta for this Windows account
+                               (what opening Zeta-Setup.exe does)
+    zeta --uninstall [--quiet] [--delete-data]
+                               remove the installed Zeta
     zeta --help
 
 STATE:
@@ -107,11 +116,16 @@ fn main() {
 
 fn run() -> i32 {
     // Per-monitor DPI before any window exists; otherwise coordinates drift.
+    zeta_win::install::attach_console();
     zeta_win::init_process();
 
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |flag: &str| args.iter().any(|arg| arg == flag);
     match args.first().map(String::as_str) {
+        None if setup::is_setup_file() => setup::install(false),
         None => tray_main(None, false),
+        Some("--install") => setup::install(has("--quiet")),
+        Some("--uninstall") => setup::uninstall(has("--quiet"), has("--delete-data")),
         Some("--selftest") => selftest(),
         Some("--keep-awake") => keep_awake_demo(args.get(1)),
         Some("--tray-smoke") => tray_smoke(args.get(1)),
@@ -1737,6 +1751,9 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
     }
 
     let initial = store.load().settings;
+    if !smoke {
+        setup::sync_login(initial.start_at_login);
+    }
     let mut tray = match Tray::with_clipboard(
         "Zeta",
         initial.is_installed(Feature::ClipboardHistory)

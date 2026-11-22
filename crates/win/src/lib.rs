@@ -18,6 +18,7 @@ pub mod fluent;
 pub mod folders;
 pub mod hotkeys;
 pub mod icons;
+pub mod install;
 pub mod island;
 pub mod keys;
 mod layout;
@@ -50,7 +51,7 @@ pub use layout::{LayoutService, Outcome};
 pub use monitors::{Flip, Monitor, init_process, monitor_handle_for, monitors, work_area_for};
 pub use scroll::ScrollHook;
 pub use sys::{ScreenInfo, idle_ms, screen_info};
-pub use tray::{Tray, TrayEvent, request_ui};
+pub use tray::{Tray, TrayEvent, request_quit, request_ui};
 pub use window::{Window, pump_once};
 /// Window handles cross into the app (Slint gives us the raw value).
 pub use windows::Win32::Foundation::{HWND, RECT};

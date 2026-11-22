@@ -349,6 +349,36 @@ fn state_of<'a>(hwnd: HWND) -> Option<&'a mut TrayState> {
 /// `dwData` tag on `WM_COPYDATA`, so foreign senders are ignored.
 const COPYDATA_SHOW_SETTINGS: usize = 0x5A45_5441;
 
+/// `dwData` tag on `WM_COPYDATA` that asks the running instance to quit.
+const COPYDATA_QUIT: usize = 0x5A45_5451;
+
+/// Ask the running instance to quit, as its tray menu's Quit does (setup
+/// replacing or removing it).
+pub fn request_quit() -> bool {
+    // SAFETY: looking up a top-level window by our own class name.
+    let Ok(hwnd) = (unsafe { FindWindowW(w!("ZetaTrayWindow"), None) }) else {
+        return false;
+    };
+    if hwnd.is_invalid() {
+        return false;
+    }
+    let data = COPYDATASTRUCT {
+        dwData: COPYDATA_QUIT,
+        cbData: 0,
+        lpData: std::ptr::null_mut(),
+    };
+    // SAFETY: `data` outlives the synchronous SendMessage.
+    let handled = unsafe {
+        SendMessageW(
+            hwnd,
+            WM_COPYDATA,
+            WPARAM(0),
+            LPARAM(&data as *const _ as isize),
+        )
+    };
+    handled.0 == 1
+}
+
 /// Ask the running instance to show its settings window, optionally on a page.
 pub fn request_ui(page: Option<&str>) -> bool {
     // SAFETY: looking up a top-level window by our own class name.
@@ -394,6 +424,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             // SAFETY: WM_COPYDATA guarantees lparam points at a COPYDATASTRUCT
             // that is valid for the duration of this call.
             let data = unsafe { &*(lparam.0 as *const COPYDATASTRUCT) };
+            if data.dwData == COPYDATA_QUIT {
+                if let Some(state) = state_of(hwnd) {
+                    state.push(TrayEvent::Quit);
+                }
+                return LRESULT(1);
+            }
             if data.dwData != COPYDATA_SHOW_SETTINGS {
                 return LRESULT(0);
             }

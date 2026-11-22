@@ -703,6 +703,13 @@ impl UiHost {
             }
         });
         let runtime = self.runtime.clone();
+        ui.on_start_at_login(move |on| {
+            runtime
+                .borrow_mut()
+                .update(|settings| settings.start_at_login = on);
+            crate::setup::sync_login(on);
+        });
+        let runtime = self.runtime.clone();
         ui.on_open_folder(move || {
             let root = runtime.borrow().data_root().to_path_buf();
             if let Err(err) = fluent::open_folder(&root) {
@@ -1694,6 +1701,10 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
         Appearance::Light => 1,
         Appearance::Dark => 2,
     });
+    ui.set_start_at_login(
+        runtime.settings().start_at_login,
+        crate::setup::is_installed_copy(),
+    );
     ui.set_home(&home_cards(runtime));
     ui.set_keep_awake(&keep_awake_view(runtime));
     ui.set_window_layout(&window_layout_view(runtime));

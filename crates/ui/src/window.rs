@@ -1540,6 +1540,17 @@ impl SettingsUi {
         self.window.global::<General>().set_data_folder(path.into());
     }
 
+    /// Start with Windows: the setting, and whether this copy can do it.
+    pub fn set_start_at_login(&self, on: bool, available: bool) {
+        let general = self.window.global::<General>();
+        general.set_start_at_login(on && available);
+        general.set_can_start_at_login(available);
+    }
+
+    pub fn on_start_at_login(&self, f: impl Fn(bool) + 'static) {
+        self.window.global::<General>().on_set_start_at_login(f);
+    }
+
     pub fn on_appearance(&self, f: impl Fn(i32) + 'static) {
         self.window.global::<General>().on_set_appearance(f);
     }

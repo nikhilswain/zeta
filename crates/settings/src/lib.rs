@@ -96,6 +96,8 @@ pub struct Settings {
     #[serde(alias = "panel")]
     pub window: WindowSettings,
     pub appearance: Appearance,
+    /// The installed app starts when the user signs in to Windows.
+    pub start_at_login: bool,
 }
 
 /// Displays: the owner's names for a monitor's picture modes
@@ -541,6 +543,7 @@ impl Default for Settings {
             displays: DisplaySettings::default(),
             window: WindowSettings::default(),
             appearance: Appearance::default(),
+            start_at_login: true,
         }
     }
 }

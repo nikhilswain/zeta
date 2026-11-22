@@ -9,6 +9,10 @@ export global General {
     in property <string> version;
     in property <string> data-folder;
     callback set-appearance(int);
+    in-out property <bool> start-at-login;
+    /// Only the installed app starts at sign-in, not a build run by hand.
+    in property <bool> can-start-at-login;
+    callback set-start-at-login(bool);
     callback open-folder();
 }
 
@@ -42,11 +46,12 @@ export component GeneralPage inherits VerticalLayout {
     SettingCard {
         icon: "\u{E7E8}";
         title: "Start with Windows";
-        description: "Needs your approval before Zeta can add a startup entry.";
+        description: General.can-start-at-login ? "Zeta starts in the tray when you sign in" : "Available once Zeta is installed with Zeta-Setup.exe";
         OnOffSwitch {
-            checked: false;
-            enabled: false;
+            checked <=> General.start-at-login;
+            enabled: General.can-start-at-login;
             label: "Start with Windows";
+            toggled(on) => { General.set-start-at-login(on); }
         }
     }
 
