@@ -99,6 +99,9 @@ From `docs/todo.md`, in order:
   `zeta --update-check` tries it); until then General says "Could not
   check for updates".
 
+The repo's remote is `origin`, the private GitHub repo `nikhilswain/zeta`
+(made 2026-11-23). Push after each commit.
+
 ## Needs the owner
 
 - Review two items built on a general go-ahead and flagged in `SAFETY.md`:

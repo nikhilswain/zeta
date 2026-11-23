@@ -34,11 +34,11 @@ One lightweight tray host owns multiple independently installable utilities, one
 
 ## Capabilities and Constraints
 
-- Current implemented modules: Keep Awake, Window Layout, Clipboard History, Clean URL, Scroll Inverter, Horizontal Scroll, Smooth Scroll, and Linear Scroll.
+- 39 modules are implemented; `IMPLEMENTED` in `crates/core/src/lib.rs` is the list, and `docs/todo.md` says what is left.
 - Feature availability owns service startup and shutdown.
 - The Windows build uses supported system APIs where available and must fail safely around hooks, clipboard ownership, hotkeys, and system settings.
 - The visual and information architecture may reference the original macOS tool, but this port must not copy its protected name, logo, icon, bundle identity, or visual assets.
-- Product identity, installer format, update mechanism, and final icon remain open decisions.
+- Decided: the name Zeta, a built-in per-user installer (`Zeta-Setup.exe`), an update check that only tells the user a newer version exists, and the icon (the island with a drop on orange). Code signing is still open.
 
 ## Brand Commitments
 
