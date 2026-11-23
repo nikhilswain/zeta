@@ -8,14 +8,14 @@ they land.
 - [x] Installer: `cargo xtask dist` makes `dist\Zeta-Setup.exe`. Start menu
       entry, Installed apps entry, start with Windows, uninstall that asks
       about `%LOCALAPPDATA%\Zeta`. Running a newer setup file updates.
-- [ ] App icon: the exe, shortcut and tray still show Windows' generic icon
-      (needs an .ico and a resource compiler in the build).
+- [x] App icon: the island with a drop on orange, in the exe, shortcut,
+      Installed apps, windows and tray (`python tools/icon.py` redraws it).
 - [ ] Code signing, so SmartScreen does not warn on every download.
 - [ ] Release build pass on a clean account or VM: first run, Features page
       with nothing installed, every feature switched on once.
 - [ ] Update check: "a new version is available" with a link (goes online,
       needs a SAFETY row).
-- [ ] Website catches up with `docs/website-updates.md` (count is 38).
+- [ ] Website catches up with `docs/website-updates.md` (count is 39).
 - [ ] Tray flyout restyled like the website's.
 
 ## Island redesign (in progress)

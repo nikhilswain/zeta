@@ -15,17 +15,17 @@ use windows::Win32::Foundation::{
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIN_SELECT, NOTIFYICONDATAW,
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIN_SELECT, NOTIFYICONDATAW,
     Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     DispatchMessageW, FindWindowW, GWLP_USERDATA, GetCursorPos, GetMessageW, GetWindowLongPtrW,
-    IDI_APPLICATION, LoadIconW, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, PeekMessageW,
-    PostMessageW, PostQuitMessage, RegisterClassW, SendMessageW, SetForegroundWindow,
-    SetWindowLongPtrW, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP,
-    WM_CONTEXTMENU, WM_COPYDATA, WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_QUIT,
-    WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
+    MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
+    RegisterClassW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CONTEXTMENU, WM_COPYDATA,
+    WM_DESTROY, WM_HOTKEY, WM_LBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::w;
 
@@ -158,8 +158,7 @@ impl Tray {
     }
 
     fn add_icon(&mut self, tooltip: &str) -> Result<()> {
-        // SAFETY: a standard system icon; LoadIconW only reads.
-        let icon = unsafe { LoadIconW(None, IDI_APPLICATION) }.map_err(Error::Win)?;
+        let icon = crate::app_icon::tray();
 
         let mut nid = NOTIFYICONDATAW {
             cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -446,6 +445,21 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             LRESULT(1)
         }
+        WM_SETTINGCHANGE => {
+            // The taskbar may have gone light or dark. Fails harmlessly when
+            // this window has no icon.
+            let nid = NOTIFYICONDATAW {
+                cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+                hWnd: hwnd,
+                uID: TRAY_UID,
+                uFlags: NIF_ICON,
+                hIcon: crate::app_icon::tray(),
+                ..Default::default()
+            };
+            // SAFETY: changing only our own icon's picture.
+            let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) };
+            LRESULT(0)
+        }
         WM_DESTROY => {
             // SAFETY: posting the quit message is always valid.
             unsafe { PostQuitMessage(0) };
@@ -526,7 +540,6 @@ fn show_menu(hwnd: HWND, state: &mut TrayState) {
 mod tests {
     #[test]
     fn removing_the_icon_deletes_it_from_the_shell() {
-        use windows::Win32::UI::Shell::NIM_MODIFY;
         let mut tray = Tray::with_clipboard("Zeta test", false).expect("tray icon");
         let nid = tray.nid;
         // SAFETY: NIM_MODIFY with an unchanged copy of our own icon's data.

@@ -75,7 +75,8 @@ The UI toolkit (Slint) pulls in `windows` 0.62, which links through `raw-dylib`
 and so needs GNU `dlltool` plus an assembler. They come from a portable WinLibs
 MinGW-w64 build (msvcrt, checksum-verified) unpacked to
 `%USERPROFILE%\tools\winlibs-mingw64`; `tools\binutils-only.ps1` copies just
-`dlltool.exe`, `as.exe` and their DLLs into `binutils-only\`, and only that folder
+`dlltool.exe`, `as.exe`, `windres.exe` (it puts the icon and version details
+into `zeta.exe`) and their DLLs into `binutils-only\`, and only that folder
 goes on PATH (`tools\env.ps1` and every `cargo xtask` command add it). Never put
 the full `mingw64\bin` on PATH: its gcc/ld would replace Rust's self-contained
 linker. Two shortcuts that do not work: renaming `llvm-ar` to `dlltool` (builds,

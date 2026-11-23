@@ -1,4 +1,4 @@
-# Copies only GNU dlltool + as (and the DLLs they load) out of a WinLibs
+# Copies only GNU dlltool, as and windres (and the DLLs they load) out of a WinLibs
 # MinGW-w64 unpack, so builds get them without putting the full MinGW gcc/ld on
 # PATH (that would replace Rust's self-contained linker).
 #
@@ -15,7 +15,7 @@ if (-not (Test-Path (Join-Path $bin 'dlltool.exe'))) {
 
 $out = Join-Path $Root 'binutils-only'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-$files = 'dlltool.exe', 'as.exe', 'libintl-8.dll', 'zlib1.dll', 'libzstd.dll',
+$files = 'dlltool.exe', 'as.exe', 'windres.exe', 'libintl-8.dll', 'zlib1.dll', 'libzstd.dll',
     'libwinpthread-1.dll', 'libiconv-2.dll'
 foreach ($file in $files) {
     Copy-Item -Force (Join-Path $bin $file) $out

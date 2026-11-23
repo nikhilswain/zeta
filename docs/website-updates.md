@@ -15,6 +15,17 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
 
 ## To do
 
+### 2026-11-23 · App icon
+
+- Zeta has its own icon: the site's mark (the island with a drop) on the
+  site's orange `#ff4a1c`, with the drop redrawn as a liquid teardrop that
+  hangs from the island by a smooth neck, and a paper-coloured dot. The
+  master is `apps/zeta/assets/zeta.svg` in the app repo (drawn by
+  `tools/icon.py`). The site's `public/brand/mark.svg`, favicon and any
+  app screenshots that show a title bar, taskbar or tray icon can follow
+  it. The tray icon is the shape alone: white on a dark taskbar, black on
+  a light one.
+
 ### 2026-11-22 · Installer
 
 - Zeta now has an installer. `Zeta-Setup.exe` installs for the

@@ -68,53 +68,27 @@ cargo xtask dist               # release build, makes dist\Zeta-Setup.exe
   separate session. Read it, never edit it from here.
 - Test pure logic only; verify UI by running it.
 
-## In progress: app icon
+## App icon
 
-The exe, shortcut and tray still show Windows' generic icon.
+The owner chose the website's mark on the site's orange `#ff4a1c`, with the
+drop redrawn as a liquid teardrop (2026-11-23).
 
-Six candidates are drawn, all based on the website's mark (the island with
-a drop, `E:\Projects\zeta-hq\site\public\brand\mark.svg`):
-
-| | |
-|---|---|
-| A · Paper | the website mark unchanged; weak on a light taskbar |
-| B · Night | the mark inverted on a dark tile |
-| C · Signal | the mark on the site's orange `#ff4a1c`; recommended |
-| D · Z monogram | a Z from two island pills; clearest at 16 px |
-| E · No tile | island and drop alone |
-| F · Gradient | the mark in the island's border gradient |
-
-Plus a one-colour tray version (white on dark, black on light).
-
-**The owner has not seen them yet and has not chosen.** The files are in
-`dist\icon-options\` (git-ignored, so only on this PC):
-
-- `zeta-icon-options.html`: the page, with the SVG of every option.
-- `zeta-icons.png`: the same as one picture.
-- `serve-icons.js`: `node dist\icon-options\serve-icons.js` serves both at
-  `http://192.168.1.36:7434/` and `/icons.png` for 12 hours, for viewing on
-  a phone on the same network. Check the PC's address is still that one.
-
-If that folder is gone, redraw from the mark and the table above.
-
-Next steps:
-
-1. Get the owner to look and pick (a letter, or a mix).
-2. Save the chosen SVG in the repo and make an `.ico` holding 16, 20, 24,
-   32, 40, 48, 64 and 256 px.
-3. Embed it in the exe. The build has no resource compiler
-   (`binutils-only` has only `as` and `dlltool`); adding `windres` or
-   another tool is a download, so ask first.
-4. Use it for the tray (now `IDI_APPLICATION` in `crates/win/src/tray.rs`),
-   the windows and the Start menu shortcut.
-5. `cargo xtask dist`, run the setup file, and check exe, shortcut, tray,
-   taskbar and Installed apps.
+- `python tools/icon.py` (needs Pillow) draws `apps/zeta/assets/zeta.ico`,
+  `tray-light.ico`, `tray-dark.ico` and `zeta.svg`; `--preview` also writes
+  `target\icon-preview.png`. The files are committed, so a build does not
+  run it.
+- `apps/zeta/build.rs` puts the three icons and the version details into
+  the exe with `windres`. `tools\binutils-only.ps1` copies `windres.exe`
+  next to `dlltool`; run it again on a PC set up before this.
+- `crates/win/src/app_icon.rs` loads them: the tray takes the white or
+  black shape to suit the taskbar, the settings window and the screenshot
+  editor take the app icon. The shortcut and Installed apps read the exe.
+- `zeta --selftest` fails if the icons are not in the exe.
 
 ## Left before release
 
 From `docs/todo.md`, in order:
 
-- App icon (above).
 - Code signing, so SmartScreen does not warn.
 - Release build pass on a clean account or VM: first run and fresh-install
   defaults, every feature switched on once.

@@ -118,6 +118,11 @@ pub fn system_dark() -> bool {
     personalize_dword(w!("AppsUseLightTheme")) == Some(0)
 }
 
+/// Whether the taskbar is light ("Choose your default Windows mode").
+pub fn taskbar_light() -> bool {
+    personalize_dword(w!("SystemUsesLightTheme")) == Some(1)
+}
+
 /// Settings > Personalization > Colors > Transparency effects. Absent means on.
 pub fn transparency_enabled() -> bool {
     personalize_dword(w!("EnableTransparency")) != Some(0)

@@ -101,7 +101,7 @@ fn workspace_root() -> PathBuf {
 const BINUTILS_HINT: &str = r#"see README "Environment": unpack WinLibs MinGW-w64 to %USERPROFILE%\tools\winlibs-mingw64 and run tools\binutils-only.ps1"#;
 
 fn binutils_dir_in(dir: &Path) -> Result<PathBuf, String> {
-    for tool in ["dlltool.exe", "as.exe"] {
+    for tool in ["dlltool.exe", "as.exe", "windres.exe"] {
         if !dir.join(tool).is_file() {
             return Err(format!(
                 "{tool} not found in {} ({BINUTILS_HINT})",

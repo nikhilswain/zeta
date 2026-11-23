@@ -304,6 +304,7 @@ fn open_editor(job: Job) {
         return;
     }
     if let Some(open) = hwnd(window) {
+        zeta_win::app_icon::apply(zeta_win::HWND(open as *mut _));
         zeta_win::fluent::bring_forward(zeta_win::HWND(open as *mut _));
     }
     EDIT.with(|e| *e.borrow_mut() = Some(editing));

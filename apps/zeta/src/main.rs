@@ -384,6 +384,13 @@ fn selftest() -> i32 {
         }
     }
 
+    if zeta_win::app_icon::embedded() {
+        out!("icons: app and tray icons are in the exe");
+    } else {
+        failures += 1;
+        elog!("icons: FAILED (not in the exe)");
+    }
+
     match KeepAwake::probe() {
         Ok(()) => out!("execution state: round-trip ok"),
         Err(err) => {

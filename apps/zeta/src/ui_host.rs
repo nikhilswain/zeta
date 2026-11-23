@@ -2412,6 +2412,7 @@ fn apply_look(ui: &SettingsUi, last: &RefCell<Option<Look>>, appearance: Appeara
     if !force && *last.borrow() == Some(look) {
         return;
     }
+    zeta_win::app_icon::apply(hwnd);
     let applied = fluent::apply_backdrop(hwnd, look.backdrop, look.dark);
     if let Err(err) = &applied {
         elog!("window backdrop failed: {err}");
