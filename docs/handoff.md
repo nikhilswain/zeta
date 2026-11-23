@@ -49,7 +49,8 @@ cargo xtask dist               # release build, makes dist\Zeta-Setup.exe
   updates the installed copy and keeps settings.
 - Only one Zeta runs at a time. The installed copy
   (`%LOCALAPPDATA%\Programs\Zeta\zeta.exe`) starts with Windows, so quit it
-  from the tray before running a build or a smoke test.
+  (tray menu, or `zeta.exe --quit` from any build) before running a build
+  or a smoke test, and start it again afterwards.
 - UI checks without clicking by hand: set `ZETA_DATA_DIR` to a scratch
   folder and run `zeta.exe --island-smoke` or `--ui-smoke`; pictures land in
   `<data>\ui-smoke`. Check clicks and drags with synthetic input, not
@@ -89,14 +90,14 @@ drop redrawn as a liquid teardrop (2026-11-23).
 
 From `docs/todo.md`, in order:
 
-- Code signing, so SmartScreen does not warn.
+- Code signing, so SmartScreen does not warn. The owner chose to release
+  unsigned for now (2026-11-23).
 - Release build pass on a clean account or VM: first run and fresh-install
   defaults, every feature switched on once.
-- Update check ("a new version is available"). It goes online, so it needs
-  a SAFETY row and approval first.
-- Website catches up with `docs/website-updates.md`.
-- Tray flyout restyled like the website's.
-- A git remote: the repo has none yet.
+- Website catches up with `docs/website-updates.md`. It must also publish
+  `version.json` for the update check (`apps/zeta/src/self_update.rs`;
+  `zeta --update-check` tries it); until then General says "Could not
+  check for updates".
 
 ## Needs the owner
 

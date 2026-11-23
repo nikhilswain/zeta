@@ -454,6 +454,24 @@ impl UiHost {
         ui.window().take_snapshot().map_err(|err| err.to_string())
     }
 
+    /// The flyout off-screen with a sample screen, for the screenshot run.
+    pub fn smoke_flyout(&mut self) -> Option<Rc<FlyoutUi>> {
+        let flyout = self.create_flyout()?;
+        fill_flyout(&flyout, &self.runtime.borrow());
+        flyout.set_screens(vec![flyout::Screen {
+            index: 0,
+            name: "Built-in display".into(),
+            now: 60,
+            max: 100,
+        }]);
+        flyout.set_look(false, is_dark(self.runtime.borrow().settings().appearance));
+        flyout
+            .window()
+            .set_position(slint::PhysicalPosition::new(-4000, -4000));
+        flyout.window().show().ok()?;
+        Some(flyout)
+    }
+
     /// Tray left click: open the flyout above the icon, or close it.
     pub fn toggle_flyout(&mut self) {
         if let Some(open) = &self.flyout {
@@ -708,6 +726,28 @@ impl UiHost {
                 .borrow_mut()
                 .update(|settings| settings.start_at_login = on);
             crate::setup::sync_login(on);
+        });
+        let runtime = self.runtime.clone();
+        ui.on_check_updates(move |on| {
+            runtime
+                .borrow_mut()
+                .update(|settings| settings.check_for_updates = on);
+        });
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_check_now(move || {
+            let runtime = runtime.borrow();
+            crate::self_update::check_now(runtime.data_root());
+            if let Some(ui) = weak.upgrade() {
+                show_update(&ui, &runtime);
+            }
+        });
+        let runtime = self.runtime.clone();
+        ui.on_get_update(move || {
+            if let Some(link) = crate::self_update::link(runtime.borrow().data_root())
+                && let Err(err) = fluent::open_link(&link)
+            {
+                elog!("cannot open {link}: {err}");
+            }
         });
         let runtime = self.runtime.clone();
         ui.on_open_folder(move || {
@@ -1693,7 +1733,19 @@ fn ago(seconds: i64) -> String {
     }
 }
 
+fn show_update(ui: &SettingsUi, runtime: &Runtime) {
+    let update = crate::self_update::view(runtime.data_root(), ago);
+    ui.set_update(
+        &update.title,
+        &update.detail,
+        update.available,
+        update.checking,
+    );
+}
+
 fn refresh(ui: &SettingsUi, runtime: &Runtime) {
+    show_update(ui, runtime);
+    ui.set_check_updates(runtime.settings().check_for_updates);
     ui.set_installed(&runtime.installed());
     ui.set_settings_kept(&runtime.settings_kept());
     ui.set_appearance(match runtime.settings().appearance {

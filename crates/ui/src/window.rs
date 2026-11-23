@@ -1551,6 +1551,31 @@ impl SettingsUi {
         self.window.global::<General>().on_set_start_at_login(f);
     }
 
+    /// The update check: what it last found, and its daily switch.
+    pub fn set_update(&self, title: &str, detail: &str, available: bool, checking: bool) {
+        let general = self.window.global::<General>();
+        general.set_update_title(title.into());
+        general.set_update_detail(detail.into());
+        general.set_update_available(available);
+        general.set_update_checking(checking);
+    }
+
+    pub fn set_check_updates(&self, on: bool) {
+        self.window.global::<General>().set_check_updates(on);
+    }
+
+    pub fn on_check_updates(&self, f: impl Fn(bool) + 'static) {
+        self.window.global::<General>().on_set_check_updates(f);
+    }
+
+    pub fn on_check_now(&self, f: impl Fn() + 'static) {
+        self.window.global::<General>().on_check_now(f);
+    }
+
+    pub fn on_get_update(&self, f: impl Fn() + 'static) {
+        self.window.global::<General>().on_get_update(f);
+    }
+
     pub fn on_appearance(&self, f: impl Fn(i32) + 'static) {
         self.window.global::<General>().on_set_appearance(f);
     }

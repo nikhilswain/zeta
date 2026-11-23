@@ -4,6 +4,7 @@ import { Palette } from "std-widgets.slint";
 import { Icon, SettingCard, CardGroup, OnOffSwitch, KeyCap, Chevron, Tone, Motion } from "../controls.slint";
 import { Nav } from "../shell.slint";
 import { Features } from "features.slint";
+import { General } from "general.slint";
 
 export struct HomeCardData {
     key: string,
@@ -98,6 +99,15 @@ export component GroupPage inherits VerticalLayout {
 export component HomePage inherits VerticalLayout {
     property <bool> notes-open;
     spacing: 4px;
+
+    if General.update-available: SettingCard {
+        icon: "\u{E896}";
+        title: General.update-title;
+        description: "Open the download page";
+        clickable: true;
+        clicked => { General.get-update(); }
+        Chevron { }
+    }
 
     HorizontalLayout {
         spacing: 8px;

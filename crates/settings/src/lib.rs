@@ -98,6 +98,8 @@ pub struct Settings {
     pub appearance: Appearance,
     /// The installed app starts when the user signs in to Windows.
     pub start_at_login: bool,
+    /// Read the website's version file once a day.
+    pub check_for_updates: bool,
 }
 
 /// Displays: the owner's names for a monitor's picture modes
@@ -544,6 +546,7 @@ impl Default for Settings {
             window: WindowSettings::default(),
             appearance: Appearance::default(),
             start_at_login: true,
+            check_for_updates: true,
         }
     }
 }

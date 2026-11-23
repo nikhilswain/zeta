@@ -13,10 +13,11 @@ they land.
 - [ ] Code signing, so SmartScreen does not warn on every download.
 - [ ] Release build pass on a clean account or VM: first run, Features page
       with nothing installed, every feature switched on once.
-- [ ] Update check: "a new version is available" with a link (goes online,
-      needs a SAFETY row).
+- [x] Update check: reads `zeta.zerro.dev/version.json` once a day, shows
+      "Zeta X is available" on Home and General. The site still has to
+      publish that file.
 - [ ] Website catches up with `docs/website-updates.md` (count is 39).
-- [ ] Tray flyout restyled like the website's.
+- [x] Tray flyout restyled like the website's.
 
 ## Island redesign (in progress)
 

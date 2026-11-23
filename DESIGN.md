@@ -44,8 +44,8 @@ The reference is Windows Settings and PowerToys, not a website. There are three 
 - **Settings window** (`crates/ui/ui/app.slint`): Mica backdrop, a grouped sidebar in the
   Windows Settings style, a breadcrumb title, and pages made of setting cards.
 - **Tray flyout** (`crates/ui/ui/flyout.slint`): Acrylic, 360 px wide, opened by a left
-  click on the tray icon. It holds quick toggles, recent clipboard entries and a gear that
-  opens Settings.
+  click on the tray icon. It holds quick toggles, brightness sliders, recent clipboard
+  entries and an Open settings button.
 
 - **Island** (`crates/ui/ui/island.slint`): a black liquid shape at the top centre of the
   active monitor, drawn from a signed-distance field (`crates/ui/src/island/goo.rs`) and
@@ -99,8 +99,10 @@ does not grow the card.
 - **InfoBar**: an informational or warning strip at the top of a page or inside a section.
 - **KeyCap**: a shortcut chip (Ctrl, Alt, ←) on Home and Window layout.
 - **NavItem / Chevron / Icon**: sidebar entries, drill-in arrows, and Fluent glyphs.
-- **Flyout TileButton**: a 101×72 toggle tile in the accent colour when on. Its state
-  shows whether the feature is really running, not just the stored setting.
+- **Flyout TileButton**: a 104×96 toggle tile, icon top left and label bottom left. On is
+  a filled tile in the opposite of the theme (`Tone.filled`), as the owner chose from the
+  website's demo. Its state shows whether the feature is really running, not just the
+  stored setting. The flyout ends in a full-width Open settings button; it has no gear.
 
 ## States and honesty
 

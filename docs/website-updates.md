@@ -15,6 +15,31 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
 
 ## To do
 
+### 2026-11-23 · Update check (the site must publish a file)
+
+- **The site needs a new file: `https://zeta.zerro.dev/version.json`.**
+  Zeta reads it at most once a day (and on Check now in Settings >
+  General) and shows "Zeta X is available" on Home and General when the
+  version in it is higher than the installed one. Until the file exists
+  the General page says "Could not check for updates". Shape:
+  `{"version": "0.1.0", "url": "https://zeta.zerro.dev/download"}`.
+  `version` is three numbers (a leading `v` is allowed); `url` is the page
+  Get it opens and must start with `https://zeta.zerro.dev/`, otherwise
+  Zeta opens the front page. Keep it under 16 KB, served without a
+  redirect, and bump it with each release (put it in `public/`).
+- For the privacy text: the check sends nothing but that one request (no
+  version, id or settings), downloads and installs nothing, and has a
+  switch (Check once a day, on by default).
+
+### 2026-11-23 · Tray flyout restyled like the site's first demo
+
+- The app's flyout now matches the look the owner liked on the site: the
+  title "Zeta" with no gear, three large tiles per row (104 x 96, icon top
+  left, label bottom left; on is a filled tile in the opposite of the
+  theme: near-black in light, near-white in dark), brightness sliders,
+  a "Recent clipboard" heading, and a full-width Open settings button at
+  the bottom. The demo's flyout can go back to that design.
+
 ### 2026-11-23 · App icon
 
 - Zeta has its own icon: the site's mark (the island with a drop) on the

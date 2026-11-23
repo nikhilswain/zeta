@@ -14,13 +14,13 @@ component TileButton inherits Rectangle {
     in property <TileData> tile;
     callback toggled(bool);
 
-    width: 101px;
-    height: 72px;
-    border-radius: 6px;
+    width: 104px;
+    height: 96px;
+    border-radius: 8px;
     background: root.tile.on
-        ? (touch.has-hover ? Palette.accent-background.brighter(10%) : Palette.accent-background)
+        ? (touch.has-hover ? Tone.filled-hover : Tone.filled)
         : (touch.has-hover ? Tone.card-hover : Tone.card);
-    border-width: 1px;
+    border-width: root.tile.on ? 0px : 1px;
     border-color: Tone.card-border;
     animate background { duration: Motion.fast; }
     accessible-role: checkbox;
@@ -32,22 +32,51 @@ component TileButton inherits Rectangle {
     touch := TouchArea {
         clicked => { root.toggled(!root.tile.on); }
     }
-    VerticalLayout {
-        padding: 10px;
-        spacing: 6px;
-        alignment: center;
-        Icon {
-            text: root.tile.icon;
-            font-size: 18px;
-            color: root.tile.on ? Palette.accent-foreground : Palette.foreground;
-        }
-        Text {
-            text: root.tile.label;
-            font-size: 12px;
-            horizontal-alignment: center;
-            overflow: elide;
-            color: root.tile.on ? Palette.accent-foreground : Palette.foreground;
-        }
+    Icon {
+        x: 12px;
+        y: 12px;
+        width: 20px;
+        height: 20px;
+        text: root.tile.icon;
+        font-size: 18px;
+        color: root.tile.on ? Tone.on-filled : Palette.foreground;
+    }
+    Text {
+        x: 12px;
+        y: 44px;
+        width: parent.width - 20px;
+        height: 40px;
+        text: root.tile.label;
+        font-size: 13px;
+        font-weight: root.tile.on ? 600 : 400;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: bottom;
+        color: root.tile.on ? Tone.on-filled : Palette.foreground;
+    }
+}
+
+component WideButton inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+
+    height: 36px;
+    border-radius: 6px;
+    background: touch.pressed ? Tone.subtle-selected : touch.has-hover ? Tone.card-hover : Tone.card;
+    border-width: 1px;
+    border-color: Tone.card-border;
+    animate background { duration: Motion.fast; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    Text {
+        text: root.text;
+        font-size: 13px;
+        color: Palette.foreground;
     }
 }
 
@@ -176,37 +205,18 @@ export component Flyout inherits Window {
         padding: 16px;
         spacing: 12px;
 
-        HorizontalLayout {
-            Text {
-                text: "Zeta";
-                font-size: 14px;
-                font-weight: 600;
-                vertical-alignment: center;
-                color: Palette.foreground;
-                horizontal-stretch: 1;
-            }
-            gear := Rectangle {
-                width: 32px;
-                height: 32px;
-                border-radius: 4px;
-                background: gear-touch.has-hover ? Tone.subtle-hover : transparent;
-                accessible-role: button;
-                accessible-label: "Open settings";
-                accessible-action-default => { root.settings(); }
-                gear-touch := TouchArea {
-                    clicked => { root.settings(); }
-                }
-                Icon {
-                    text: "\u{E713}";
-                }
-            }
+        Text {
+            text: "Zeta";
+            font-size: 14px;
+            font-weight: 600;
+            color: Palette.foreground;
         }
 
         if root.tiles.length > 0: Rectangle {
-            height: (Math.ceil(root.tiles.length / 3) * 80px) - 8px;
+            height: (Math.ceil(root.tiles.length / 3) * 104px) - 8px;
             for tile[index] in root.tiles: TileButton {
-                x: Math.mod(index, 3) * 109px;
-                y: Math.floor(index / 3) * 80px;
+                x: Math.mod(index, 3) * 112px;
+                y: Math.floor(index / 3) * 104px;
                 tile: tile;
                 toggled(on) => { root.toggle(tile.id, on); }
             }
@@ -222,20 +232,29 @@ export component Flyout inherits Window {
 
         Text {
             text: "Recent clipboard";
-            font-size: 12px;
-            color: Tone.secondary-text;
+            font-size: 14px;
+            font-weight: 600;
+            color: Palette.foreground;
         }
-        if root.recent.length == 0: Text {
-            text: "Nothing copied yet";
-            font-size: 13px;
-            color: Tone.secondary-text;
+        if root.recent.length == 0: HorizontalLayout {
+            padding-left: 10px;
+            Text {
+                text: "Nothing copied yet";
+                font-size: 13px;
+                color: Tone.secondary-text;
+            }
         }
-        VerticalLayout {
+        if root.recent.length > 0: VerticalLayout {
             spacing: 2px;
             for label[index] in root.recent: RecentRow {
                 label: label;
                 clicked => { root.copy(index); }
             }
+        }
+
+        WideButton {
+            text: "Open settings";
+            clicked => { root.settings(); }
         }
     }
 }

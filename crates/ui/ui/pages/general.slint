@@ -14,6 +14,15 @@ export global General {
     in property <bool> can-start-at-login;
     callback set-start-at-login(bool);
     callback open-folder();
+    in-out property <bool> check-updates;
+    in property <string> update-title: "Updates";
+    in property <string> update-detail;
+    /// A newer version is known.
+    in property <bool> update-available;
+    in property <bool> update-checking;
+    callback set-check-updates(bool);
+    callback check-now();
+    callback get-update();
 }
 
 component SectionTitle inherits Text {
@@ -52,6 +61,40 @@ export component GeneralPage inherits VerticalLayout {
             enabled: General.can-start-at-login;
             label: "Start with Windows";
             toggled(on) => { General.set-start-at-login(on); }
+        }
+    }
+
+    Rectangle { height: 20px; }
+    SectionTitle { text: "Updates"; }
+    Rectangle { height: 2px; }
+    CardGroup {
+        SettingCard {
+            icon: "\u{E895}";
+            title: General.update-title;
+            description: General.update-detail;
+            HorizontalLayout {
+                spacing: 8px;
+                if General.update-available: Button {
+                    text: "Get it";
+                    primary: true;
+                    clicked => { General.get-update(); }
+                }
+                Button {
+                    text: "Check now";
+                    enabled: !General.update-checking;
+                    clicked => { General.check-now(); }
+                }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Check once a day";
+            description: "Reads one small file from zeta.zerro.dev and sends nothing about you";
+            OnOffSwitch {
+                checked <=> General.check-updates;
+                label: "Check for updates once a day";
+                toggled(on) => { General.set-check-updates(on); }
+            }
         }
     }
 

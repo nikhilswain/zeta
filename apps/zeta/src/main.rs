@@ -49,6 +49,7 @@ mod monitor;
 mod picker;
 mod recorder;
 mod runtime;
+mod self_update;
 mod setup;
 mod snap;
 mod snippets;
@@ -104,6 +105,8 @@ USAGE:
                                (what opening Zeta-Setup.exe does)
     zeta --uninstall [--quiet] [--delete-data]
                                remove the installed Zeta
+    zeta --quit                ask the running Zeta to quit, as its tray menu does
+    zeta --update-check        read the website's version file now and say what it found
     zeta --help
 
 STATE:
@@ -126,6 +129,16 @@ fn run() -> i32 {
         None => tray_main(None, false),
         Some("--install") => setup::install(has("--quiet")),
         Some("--uninstall") => setup::uninstall(has("--quiet"), has("--delete-data")),
+        Some("--quit") => {
+            if zeta_win::request_quit() {
+                out!("asked the running Zeta to quit");
+                0
+            } else {
+                out!("no Zeta is running");
+                1
+            }
+        }
+        Some("--update-check") => self_update::probe(),
         Some("--selftest") => selftest(),
         Some("--keep-awake") => keep_awake_demo(args.get(1)),
         Some("--tray-smoke") => tray_smoke(args.get(1)),
@@ -1654,7 +1667,7 @@ fn smoke_step(
 ) {
     use zeta_ui::slint;
     let Some(page) = SMOKE_PAGES.get(index) else {
-        let _ = slint::quit_event_loop();
+        smoke_flyout(host, dir, failed);
         return;
     };
     if *page == "island-sections" {
@@ -1705,6 +1718,49 @@ fn smoke_step(
             }
         }
         smoke_step(host, dir, index + 1, failed);
+    });
+}
+
+/// The last step: a picture of the tray flyout, and a click on its button.
+fn smoke_flyout(
+    host: std::rc::Rc<std::cell::RefCell<ui_host::UiHost>>,
+    dir: std::rc::Rc<std::path::PathBuf>,
+    failed: std::rc::Rc<std::cell::Cell<bool>>,
+) {
+    use zeta_ui::slint;
+    use zeta_ui::slint::platform::{PointerEventButton, WindowEvent};
+    let Some(flyout) = host.borrow_mut().smoke_flyout() else {
+        elog!("ui-smoke flyout: cannot open");
+        failed.set(true);
+        let _ = slint::quit_event_loop();
+        return;
+    };
+    slint::Timer::single_shot(Duration::from_millis(400), move || {
+        let path = dir.join("flyout.png");
+        let saved = flyout
+            .window()
+            .take_snapshot()
+            .map_err(|err| err.to_string())
+            .and_then(|shot| save_png(&path, &shot));
+        match saved {
+            Ok(()) => out!("ui-smoke: {}", path.display()),
+            Err(err) => {
+                elog!("ui-smoke flyout: {err}");
+                failed.set(true);
+            }
+        }
+        // Open settings sits at the bottom and puts the flyout away.
+        let position = slint::LogicalPosition::new(180.0, flyout.wanted_height() - 34.0);
+        let button = PointerEventButton::Left;
+        let window = flyout.window();
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        if window.is_visible() {
+            elog!("ui-smoke flyout: Open settings did not answer a click");
+            failed.set(true);
+        }
+        let _ = slint::quit_event_loop();
     });
 }
 
@@ -1889,6 +1945,10 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                         {
                             let runtime = runtime.borrow();
                             let settings = runtime.settings();
+                            self_update::tick(
+                                runtime.data_root(),
+                                settings.check_for_updates && !smoke,
+                            );
                             calendar::sync(
                                 runtime.data_root(),
                                 settings.is_installed(Feature::Scratchpad),
