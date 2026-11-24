@@ -57,6 +57,23 @@ pub fn set_click_through(hwnd: HWND, on: bool) -> bool {
     }
 }
 
+/// Move our own window at once, keeping its size, order and focus.
+pub fn move_now(hwnd: HWND, x: i32, y: i32) {
+    use windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER;
+    // SAFETY: a move of our own window.
+    let _ = unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    };
+}
+
 /// Post a primary-button release at (-1, -1) to our own window, for when an
 /// OLE drag consumed the real one.
 pub fn release_button(hwnd: HWND) {

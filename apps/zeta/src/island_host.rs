@@ -235,6 +235,9 @@ struct Inner {
     lyrics_kept: Vec<(Song, Found)>,
 }
 
+/// Where a window is to go, and since when that has been waiting.
+type Move = ((i32, i32), Instant);
+
 /// Moving the closed island to another spot with the mouse.
 enum Drag {
     /// Pressed on it; a drag once the pointer has travelled.
@@ -262,6 +265,9 @@ struct Surface {
     /// The open panel's drag bar was pressed.
     grip: Rc<Cell<bool>>,
     dropped: Rc<RefCell<Vec<Dropped>>>,
+    /// Where the window goes with its next frame, and since when: moved
+    /// just before that frame is shown, so the two land together.
+    moving: Rc<Cell<Option<Move>>>,
     /// Our own drop target is in place (it replaces winit's).
     drop_ready: bool,
     shown_items: Option<Vec<Item>>,
@@ -481,6 +487,21 @@ impl Surface {
             move || grip.set(true)
         });
         let dropped = Rc::new(RefCell::new(Vec::new()));
+        let moving: Rc<Cell<Option<Move>>> = Rc::new(Cell::new(None));
+        let notified = ui.window().set_rendering_notifier({
+            let (weak, moving) = (Rc::downgrade(&ui), moving.clone());
+            move |state, _| {
+                if matches!(state, slint::RenderingState::AfterRendering)
+                    && let Some(((x, y), _)) = moving.take()
+                    && let Some(hwnd) = weak.upgrade().and_then(|ui| hwnd_of(ui.window()))
+                {
+                    os::move_now(hwnd, x, y);
+                }
+            }
+        });
+        if let Err(err) = notified {
+            elog!("island: frame notifier: {err}");
+        }
         ui.set_usage_icons(usage_icon);
         wire(&ui, runtime, extras);
         let first = if popup {
@@ -497,6 +518,7 @@ impl Surface {
             presence: Presence::default(),
             file_over,
             dropped,
+            moving,
             drop_ready: false,
             shown_items: None,
             last_step: now,
@@ -554,6 +576,7 @@ impl Surface {
     ) -> bool {
         let scale = self.ui.window().scale_factor();
         let size = self.size_px();
+        self.settle_move();
         // The window stays whole on the screen under the pointer, and the
         // blob moves inside it.
         let move_to = |s: &mut Self, head: (f32, f32)| {
@@ -567,9 +590,13 @@ impl Surface {
                 want.0 = want.0.min(full.right - size.0).max(full.left);
                 want.1 = want.1.min(full.bottom - size.1).max(full.top);
             }
-            let was = window.position();
-            // Moving a window and redrawing it do not land on the same
-            // frame, so it stays put while the water is well inside it.
+            // A move still waiting for its frame is where the window is,
+            // as far as the water is concerned.
+            let was = match s.moving.get() {
+                Some((at, _)) => slint::PhysicalPosition::new(at.0, at.1),
+                None => window.position(),
+            };
+            // The window stays put while the water is well inside it.
             let (lx, ly) = (
                 (head.0 - was.x as f32) / scale,
                 (head.1 - was.y as f32) / scale,
@@ -581,7 +608,7 @@ impl Surface {
                 want = (was.x, was.y);
             }
             if (was.x, was.y) != want {
-                window.set_position(slint::PhysicalPosition::new(want.0, want.1));
+                s.move_with_frame(want);
             }
             s.goo.carry_to(
                 (head.0 - want.0 as f32) / scale,
@@ -690,7 +717,7 @@ impl Surface {
                 if there {
                     self.goo.land(key.2, look);
                     self.placed = Some(key);
-                    self.show_at(origin);
+                    self.move_with_frame(origin);
                     self.dirty = true;
                     self.presence.rest_until_left();
                     false
@@ -711,7 +738,30 @@ impl Surface {
         }
     }
 
+    /// Move the window together with the frame drawn for its new place. A
+    /// window moved on its own shows its old picture there for a frame,
+    /// which is seen as a second drop flashing beside the first.
+    fn move_with_frame(&mut self, to: (i32, i32)) {
+        let since = self.moving.get().map_or_else(Instant::now, |(_, at)| at);
+        self.moving.set(Some((to, since)));
+        self.dirty = true;
+        self.ui.window().request_redraw();
+    }
+
+    /// A move whose frame never came is made anyway.
+    fn settle_move(&mut self) {
+        if let Some(((x, y), since)) = self.moving.get()
+            && since.elapsed() > Duration::from_millis(120)
+        {
+            self.moving.set(None);
+            self.ui
+                .window()
+                .set_position(slint::PhysicalPosition::new(x, y));
+        }
+    }
+
     fn show_at(&mut self, (x, y): (i32, i32)) {
+        self.moving.set(None);
         let window = self.ui.window();
         window.set_position(slint::PhysicalPosition::new(x, y));
         if !self.created {
@@ -725,6 +775,7 @@ impl Surface {
     /// Parked off-screen rather than hidden: showing a hidden window again
     /// can activate it and take focus from the app in front.
     fn hide(&mut self) {
+        self.moving.set(None);
         if !self.hidden {
             self.ui
                 .window()
