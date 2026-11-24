@@ -34,7 +34,7 @@ they land.
 - [x] Island: buttons around it arranged by dragging on the preview, with switch actions (pin, keep awake, mute mic, record), custom names, and an adjustable width.
 - [ ] Pinned buttons for actions (keep awake, mic, screenshot, record), and
       on every side when the island sits in a corner.
-- [ ] Gestures on the closed island: scroll for volume, swipe to skip.
+- [x] Gestures on the closed island: scroll for volume, swipe to skip.
 - [x] Live bars on the closed pill and drop, moved by how loud the sound is.
 - [ ] Accessories: a Bluetooth headset's battery when it connects.
 - Later island extras: calendar, notifications, media queue, watch faces.

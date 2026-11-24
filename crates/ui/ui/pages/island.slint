@@ -15,6 +15,7 @@ export global Notch {
     in property <bool> island-installed;
     in-out property <bool> on;
     in-out property <bool> hide-fullscreen;
+    in-out property <bool> gestures;
     in property <bool> shelf-installed;
     in property <string> shelf-status;
     in property <bool> shelf-empty;
@@ -85,6 +86,7 @@ export global Notch {
     callback on-toggled(bool);
     callback lyrics-online-toggled(bool);
     callback hide-fullscreen-toggled(bool);
+    callback gestures-toggled(bool);
     callback shake-toggled(bool);
     callback clear-shelf();
 }
@@ -660,6 +662,16 @@ export component IslandPage inherits VerticalLayout {
                 checked <=> Notch.hide-fullscreen;
                 label: "Hide when an app is fullscreen";
                 toggled(on) => { Notch.hide-fullscreen-toggled(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Scroll on the closed island";
+            description: "Scroll up or down on it for the volume. Swipe sideways with two fingers, or tilt the wheel, for the next or previous track";
+            OnOffSwitch {
+                checked <=> Notch.gestures;
+                label: "Scroll on the closed island";
+                toggled(on) => { Notch.gestures-toggled(on); }
             }
         }
         SettingCard {

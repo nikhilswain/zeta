@@ -354,6 +354,9 @@ pub struct IslandSettings {
     pub border_animated: bool,
     /// Open on a click (and close on a click outside) instead of on hover.
     pub open_on_click: bool,
+    /// Scrolling on the closed island changes the volume; a sideways swipe
+    /// skips a track.
+    pub gestures: bool,
     /// pill, drop, or auto (the pill on an edge, the drop in a corner).
     pub look: String,
     /// tabs (a row of tabs in the header) or grid (an Explore button that
@@ -390,6 +393,7 @@ impl Default for IslandSettings {
             border_color: "white".into(),
             border_animated: false,
             open_on_click: false,
+            gestures: true,
             look: "auto".into(),
             menu: "tabs".into(),
             quick: false,

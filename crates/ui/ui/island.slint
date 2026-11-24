@@ -1877,6 +1877,13 @@ export component Island inherits Window {
     callback reveal-file(int);
     callback open-downloads();
     /// Every mic is held muted: the pill says so.
+    /// Scrolling on the closed island changes the volume and skips tracks.
+    in property <bool> gestures-on;
+    /// The closed island was scrolled on: sideways and up, in pixels.
+    callback pill-wheel(float, float);
+    /// What a scroll just did ("62%", "Next"); "" for nothing.
+    in property <string> pill-note;
+    in property <string> pill-note-icon;
     /// The resting bars' heights, 0..1, while `beat-live`.
     in property <[float]> beat;
     in property <bool> beat-live;
@@ -2117,6 +2124,45 @@ export component Island inherits Window {
         horizontal-alignment: center;
         vertical-alignment: center;
         opacity: clamp(root.drop-r / 26px * 1.5 - 0.5, 0, 1);
+    }
+
+    // Scrolling on the closed island: the volume, or the next track.
+    if root.gestures-on && root.content < 0.05: TouchArea {
+        x: root.pill-x;
+        y: root.pill-y;
+        width: root.pill-w;
+        height: root.pill-h;
+        scroll-event(e) => {
+            root.pill-wheel(e.delta-x / 1px, e.delta-y / 1px);
+            accept
+        }
+    }
+    // What a scroll just did covers what the resting pill shows.
+    if root.pill-note != "": Rectangle {
+        x: root.pill-x + 2px;
+        y: root.pill-y + 1px;
+        width: root.pill-w - 4px;
+        height: root.pill-h - 2px;
+        border-radius: self.height / 2;
+        background: black;
+        opacity: root.rest-opacity;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: center;
+            Icon {
+                text: root.pill-note-icon;
+                font-size: 12px;
+                color: white;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.pill-note;
+                font-size: 12px;
+                font-weight: 600;
+                color: white;
+                vertical-alignment: center;
+            }
+        }
     }
 
     // A task that came due covers whatever else the resting pill shows.

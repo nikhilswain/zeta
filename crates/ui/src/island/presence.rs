@@ -7,6 +7,8 @@ use super::goo::Pose;
 pub const OPEN_AFTER_MS: u64 = 120;
 /// Leaving the open panel for this long closes it.
 pub const CLOSE_AFTER_MS: u64 = 160;
+/// Scrolling on the closed island keeps it closed this long after.
+pub const SCROLL_HOLD_MS: u64 = 900;
 
 #[derive(Debug, Default)]
 pub struct Presence {
@@ -17,6 +19,8 @@ pub struct Presence {
     hold: bool,
     inside_since: Option<u64>,
     left_at: Option<u64>,
+    /// Hovering does not open it before this: it is being scrolled on.
+    quiet_until: u64,
 }
 
 impl Presence {
@@ -47,7 +51,9 @@ impl Presence {
             self.left_at = None;
         } else if inside {
             self.left_at = None;
-            if !self.open {
+            if t_ms < self.quiet_until {
+                self.inside_since = None;
+            } else if !self.open {
                 let since = *self.inside_since.get_or_insert(t_ms);
                 self.open = t_ms.saturating_sub(since) >= OPEN_AFTER_MS;
             }
@@ -84,6 +90,12 @@ impl Presence {
     pub fn rest_until_left(&mut self) {
         self.close_now();
         self.hold = true;
+    }
+
+    /// The closed island was scrolled on: hovering waits a moment longer
+    /// before it opens.
+    pub fn scrolled(&mut self, t_ms: u64) {
+        self.quiet_until = t_ms + SCROLL_HOLD_MS;
     }
 
     pub fn click_mode(&mut self, on: bool) {
@@ -263,6 +275,20 @@ mod tests {
         assert!(!life.update(1200, false, false, false));
         assert!(!life.update(1800, false, false, false));
         assert!(life.update(1900, false, false, false));
+    }
+
+    #[test]
+    fn scrolling_on_the_closed_island_holds_off_opening() {
+        let mut p = Presence::default();
+        let size = (400.0, 200.0);
+        assert_eq!(p.update(0, true, false, true, size), Pose::Hover);
+        p.scrolled(50);
+        assert_eq!(p.update(500, true, false, true, size), Pose::Hover);
+        assert_eq!(p.update(960, true, false, true, size), Pose::Hover);
+        assert!(matches!(
+            p.update(960 + OPEN_AFTER_MS, true, false, true, size),
+            Pose::Open { .. }
+        ));
     }
 
     #[test]

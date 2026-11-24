@@ -1543,6 +1543,7 @@ impl UiHost {
                     s.island.position = zeta_ui::pages::island::POSITIONS[i.min(7)].into()
                 }),
                 IslandChange::OpenOnClick(on) => runtime.update(|s| s.island.open_on_click = on),
+                IslandChange::Gestures(on) => runtime.update(|s| s.island.gestures = on),
                 IslandChange::FollowApp(on) => runtime.update(|s| s.island.follow_app = on),
                 IslandChange::Border(i) => runtime
                     .update(|s| s.island.border = zeta_ui::pages::island::BORDERS[i.min(2)].into()),
@@ -2104,6 +2105,7 @@ fn island_view(runtime: &Runtime) -> IslandView {
             &settings.island.look,
         ),
         open_on_click: settings.island.open_on_click,
+        gestures: settings.island.gestures,
         follow_app: settings.island.follow_app,
         border: zeta_ui::pages::island::index_of(
             &zeta_ui::pages::island::BORDERS,

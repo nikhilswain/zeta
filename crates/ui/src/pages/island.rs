@@ -14,6 +14,7 @@ pub struct IslandView {
     pub position: usize,
     pub look: usize,
     pub open_on_click: bool,
+    pub gestures: bool,
     pub follow_app: bool,
     /// Index into [`BORDERS`] and [`BORDER_COLORS`].
     pub border: usize,
@@ -186,6 +187,7 @@ pub enum IslandChange {
     Position(usize),
     Look(usize),
     OpenOnClick(bool),
+    Gestures(bool),
     FollowApp(bool),
     Border(usize),
     BorderColor(usize),

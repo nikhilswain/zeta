@@ -1235,6 +1235,7 @@ impl SettingsUi {
         notch.set_island_installed(view.island_installed);
         notch.set_on(view.on);
         notch.set_hide_fullscreen(view.hide_fullscreen);
+        notch.set_gestures(view.gestures);
         notch.set_shelf_installed(view.shelf_installed);
         notch.set_shelf_status(shelf_status(view.shelf_count).into());
         notch.set_shelf_empty(view.shelf_count == 0);
@@ -1337,6 +1338,7 @@ impl SettingsUi {
         };
         notch.on_on_toggled(send(IslandChange::On));
         notch.on_hide_fullscreen_toggled(send(IslandChange::HideFullscreen));
+        notch.on_gestures_toggled(send(IslandChange::Gestures));
         notch.on_shake_toggled(send(IslandChange::Shake));
         notch.on_lyrics_online_toggled(send(IslandChange::LyricsOnline));
         notch.on_follow_toggled(send(IslandChange::FollowApp));
@@ -2133,6 +2135,7 @@ mod tests {
             position: 6,
             look: 2,
             open_on_click: true,
+            gestures: true,
             follow_app: true,
             border: 2,
             border_color: 3,

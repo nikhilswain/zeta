@@ -17,6 +17,7 @@ use zeta_ui::island::Repeat as RepeatView;
 use zeta_ui::island::beat::BARS;
 use zeta_ui::island::calendar as cal;
 use zeta_ui::island::editor::{self, EditorView};
+use zeta_ui::island::gesture::{Gesture, Wheel};
 use zeta_ui::island::glance;
 use zeta_ui::island::goo::{self, Goo, Pose};
 use zeta_ui::island::motion::{
@@ -71,6 +72,16 @@ const MUSIC_TICK: Duration = Duration::from_millis(500);
 /// How often the output's meter is opened afresh, as the default output
 /// may have changed.
 const METER_REOPEN: Duration = Duration::from_secs(3);
+/// How long the closed pill says what a scroll on it did.
+const NOTE_SHOWN: Duration = Duration::from_millis(1200);
+
+/// Move the default output's volume by wheel steps; the new level.
+fn nudge_volume(steps: i32) -> Option<f32> {
+    let output = volume::Output::open().ok()?;
+    let level = volume::wheel(output.level().ok()?.volume, steps as f32);
+    output.set_volume(level).ok()?;
+    Some(level)
+}
 /// After a jump, the timeline trusts where it was sent this long, while the
 /// app catches up with its own report.
 const SEEK_HOLD: Duration = Duration::from_millis(2000);
@@ -106,6 +117,8 @@ struct Extras {
     seek: Cell<Option<f32>>,
     /// The volume the wheel last asked for, and when.
     wheel: Cell<Option<(f32, Instant)>>,
+    /// Scrolled on the closed island since the last beat: sideways, up.
+    pill_wheel: Cell<(f32, f32)>,
     /// Look the lyrics up again after a failure.
     lyrics_retry: Cell<bool>,
     /// Started the first time the mixer is installed.
@@ -228,6 +241,10 @@ struct Inner {
     meter_at: Option<Instant>,
     beat: zeta_ui::island::beat::Beat,
     beat_at: Option<Instant>,
+    /// Scrolling on the closed island, and until when the pill says what
+    /// it did.
+    swipe: Wheel,
+    note_until: Option<Instant>,
     art: Option<Image>,
     music_seen: u64,
     music_gen: u64,
@@ -411,6 +428,8 @@ impl IslandHost {
             meter_at: None,
             beat: Default::default(),
             beat_at: None,
+            swipe: Wheel::default(),
+            note_until: None,
             art: None,
             music_seen: 0,
             music_gen: 1,
@@ -1000,6 +1019,11 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
             media.send(Command::Volume(level));
         }
     });
+    let scrolled = extras.clone();
+    ui.on_pill_wheel(move |dx, dy| {
+        let (x, y) = scrolled.pill_wheel.get();
+        scrolled.pill_wheel.set((x + dx, y + dy));
+    });
     let mixer = extras.clone();
     ui.on_volume_wheel(move |notches| {
         let Some(media) = mixer.media.borrow().as_ref().map(|m| m.now()) else {
@@ -1464,6 +1488,7 @@ impl Inner {
         let music = self.music_view(now);
         let playing = music.as_ref().is_some_and(|m| m.playing);
         let beat = self.beat_now(playing, now);
+        let gestures = self.runtime.borrow().settings().island.gestures;
         let (lyrics_on, online, mixer_on, mic_muted, mic_failed) = {
             let runtime = self.runtime.borrow();
             let settings = runtime.settings();
@@ -1590,8 +1615,41 @@ impl Inner {
                     tab => music::panel_size(tab, items.len(), self.clip_views.len()),
                 };
                 let size = widened(size, open_width);
-                let wide =
-                    !items.is_empty() || playing || timing || mic_muted || fetching || reminding;
+                top.ui.set_gestures_on(gestures);
+                let (dx, dy) = self.extras.pill_wheel.take();
+                if gestures && (dx, dy) != (0.0, 0.0) && !top.presence.is_open() {
+                    top.presence.scrolled(t_ms);
+                    let done = match self.swipe.feed(dx, dy, t_ms) {
+                        Some(Gesture::Volume(steps)) => nudge_volume(steps)
+                            .map(|level| ("\u{E767}", format!("{:.0}%", level * 100.0))),
+                        Some(skip) if music.is_some() => {
+                            let (command, word) = match skip {
+                                Gesture::Next => (Command::Next, "Next"),
+                                _ => (Command::Previous, "Previous"),
+                            };
+                            if let Some(media) = self.extras.media.borrow().as_ref() {
+                                media.send(command);
+                            }
+                            Some(("\u{E893}", word.to_string()))
+                        }
+                        _ => None,
+                    };
+                    if let Some((icon, text)) = done {
+                        top.ui.set_pill_note(icon, &text);
+                        self.note_until = Some(now + NOTE_SHOWN);
+                    }
+                }
+                if self.note_until.is_some_and(|until| now >= until) {
+                    self.note_until = None;
+                    top.ui.set_pill_note("", "");
+                }
+                let wide = !items.is_empty()
+                    || playing
+                    || timing
+                    || mic_muted
+                    || fetching
+                    || reminding
+                    || self.note_until.is_some();
                 if self.extras.close_island.take() {
                     top.presence.close_now();
                 }
@@ -4001,6 +4059,7 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ),
         ("rest-playing", Pose::Rest { wide: true }, false),
         ("at-top-round-playing", Pose::Rest { wide: true }, false),
+        ("rest-note", Pose::Rest { wide: true }, false),
         (
             "clipboard",
             Pose::open(panel_height(Tab::Clipboard, 0, 4)),
@@ -4101,6 +4160,11 @@ fn smoke_step(
     let shown: &[Item] = if filled { &items } else { &[] };
     ui.set_tiles(&tiles(shown), |path| Image::load_from_path(path).ok());
     smoke_tab(&ui, name, &items);
+    if name == "rest-note" {
+        ui.set_pill_note("\u{E767}", "62%");
+    } else {
+        ui.set_pill_note("", "");
+    }
     let mut shape = Goo::new(pose);
     shape.snap();
     if name.starts_with("at-") {
@@ -4622,6 +4686,8 @@ enum Poke {
     Key(slint::platform::Key),
     /// A key with Shift held.
     Shifted(slint::platform::Key),
+    /// The wheel turned at a point: sideways and up, in pixels.
+    Wheel(f32, f32, f32, f32),
 }
 
 type Check = (&'static str, &'static str, Vec<Poke>, &'static str);
@@ -4635,6 +4701,9 @@ fn smoke_interact(ui: Rc<IslandUi>, failed: Rc<Cell<bool>>) {
         let log = log.clone();
         move |text: String| log.borrow_mut().push(text)
     };
+    let l = say(&log);
+    ui.on_pill_wheel(move |dx, dy| l(format!("pill-wheel {dx} {dy}")));
+    ui.set_gestures_on(true);
     let l = say(&log);
     ui.on_open_note(move |id| l(format!("open {id}")));
     let l = say(&log);
@@ -4925,6 +4994,12 @@ fn smoke_interact(ui: Rc<IslandUi>, failed: Rc<Cell<bool>>) {
             vec![Poke::Key(Key::Escape)],
             "capture-cancel",
         ),
+        (
+            "pill-scroll",
+            "rest-playing",
+            vec![Poke::Wheel(487.0, 26.0, 0.0, 60.0)],
+            "pill-wheel 0 60",
+        ),
     ];
     interact_step(ui, Rc::new(checks), 0, log, failed);
 }
@@ -4944,6 +5019,8 @@ fn interact_step(
     smoke_tab(&ui, scene, &[]);
     let pose = if scene == "clipboard" {
         Pose::open(panel_height(Tab::Clipboard, 0, 4))
+    } else if scene == "rest-playing" {
+        Pose::Rest { wide: true }
     } else {
         workspace_pose()
     };
@@ -4973,6 +5050,15 @@ fn interact_step(
                     window.dispatch_event(WindowEvent::PointerReleased {
                         position: at(x, y),
                         button: left,
+                    });
+                    window.dispatch_event(WindowEvent::PointerExited);
+                }
+                Poke::Wheel(x, y, dx, dy) => {
+                    window.dispatch_event(WindowEvent::PointerMoved { position: at(x, y) });
+                    window.dispatch_event(WindowEvent::PointerScrolled {
+                        position: at(x, y),
+                        delta_x: dx,
+                        delta_y: dy,
                     });
                     window.dispatch_event(WindowEvent::PointerExited);
                 }

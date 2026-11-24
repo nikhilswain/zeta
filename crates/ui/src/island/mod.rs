@@ -6,6 +6,7 @@ pub mod beat;
 pub mod calendar;
 pub mod downloads;
 pub mod editor;
+pub mod gesture;
 pub mod glance;
 pub mod goo;
 pub mod motion;
@@ -712,6 +713,21 @@ impl IslandUi {
 
     pub fn clip_pinned_only(&self) -> bool {
         self.window.get_clip_pinned()
+    }
+
+    pub fn set_gestures_on(&self, on: bool) {
+        self.window.set_gestures_on(on);
+    }
+
+    /// The closed island was scrolled on: sideways and up, in pixels.
+    pub fn on_pill_wheel(&self, f: impl Fn(f32, f32) + 'static) {
+        self.window.on_pill_wheel(f);
+    }
+
+    /// What a scroll on the closed island just did; "" takes it away.
+    pub fn set_pill_note(&self, icon: &str, text: &str) {
+        self.window.set_pill_note_icon(icon.into());
+        self.window.set_pill_note(text.into());
     }
 
     /// The resting bars' heights from the sound itself; `None` when the

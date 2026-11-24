@@ -16,6 +16,16 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-24 that is
 
 ## To do
 
+### 2026-11-24 · Scroll on the closed island
+
+- **Scroll up or down on the closed island** to change the volume; the pill
+  shows the new level ("62%") for a moment. Works whether or not anything
+  is playing.
+- **Swipe sideways** with two fingers on a touchpad (or tilt the wheel) for
+  the next or previous track; the pill says "Next" or "Previous".
+- While you scroll, the island stays closed instead of opening on hover.
+- New switch: Settings > Island > **Scroll on the closed island** (on by
+  default).
 ### 2026-11-24 · Live bars on the closed island
 
 - While something plays, the bars on the closed pill now **move with the
