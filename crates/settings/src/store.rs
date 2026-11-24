@@ -68,7 +68,8 @@ impl Store {
     }
 
     /// `ZETA_DATA_DIR` wins (tests and `cargo xtask`), then the deprecated
-    /// `ZED_DATA_DIR`, then `%LOCALAPPDATA%\Zeta`.
+    /// `ZED_DATA_DIR`, then a `Data` folder beside the program (an install
+    /// in a chosen folder), then `%LOCALAPPDATA%\Zeta`.
     ///
     /// No registry and no system directory is ever used.
     pub fn resolve() -> Self {
@@ -82,6 +83,15 @@ impl Store {
             std::env::var_os("ZETA_DATA_DIR").or_else(|| std::env::var_os("ZED_DATA_DIR"))
         {
             return (Self::at(PathBuf::from(dir)), None);
+        }
+        // Installed somewhere of the owner's choosing: setup made a Data
+        // folder beside the program, and everything is kept there.
+        let beside = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|folder| folder.join("Data")))
+            .filter(|data| data.is_dir());
+        if let Some(data) = beside {
+            return (Self::at(data), None);
         }
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)

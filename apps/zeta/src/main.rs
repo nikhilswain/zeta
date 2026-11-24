@@ -102,8 +102,10 @@ USAGE:
     zeta --feature-install ID  install an implemented feature
     zeta --feature-remove ID   uninstall a feature without deleting its settings
     zeta --set KEY VALUE       windowGap|screenGap|marginPercent|sideCycle|autoClean|scroll|scrollV|scrollH|scrollLinear|scrollSmooth on/off, scrollFrames N, scrollMod key, scrollExclude list
-    zeta --install [--quiet]   install or update Zeta for this Windows account
-                               (what opening Zeta-Setup.exe does)
+    zeta --install [--quiet] [--dir FOLDER]
+                               install or update Zeta for this Windows account
+                               (what opening Zeta-Setup.exe does); --dir puts it,
+                               and its data, in a Zeta folder inside FOLDER
     zeta --uninstall [--quiet] [--delete-data]
                                remove the installed Zeta
     zeta --quit                ask the running Zeta to quit, as its tray menu does
@@ -126,9 +128,16 @@ fn run() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|arg| arg == flag);
     match args.first().map(String::as_str) {
-        None if setup::is_setup_file() => setup::install(false),
+        None if setup::is_setup_file() => setup::install(false, None),
         None => tray_main(None, false),
-        Some("--install") => setup::install(has("--quiet")),
+        Some("--install") => {
+            let dir = args
+                .iter()
+                .position(|arg| arg == "--dir")
+                .and_then(|at| args.get(at + 1))
+                .map(std::path::PathBuf::from);
+            setup::install(has("--quiet"), dir)
+        }
         Some("--uninstall") => setup::uninstall(has("--quiet"), has("--delete-data")),
         Some("--quit") => {
             if zeta_win::request_quit() {

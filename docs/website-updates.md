@@ -16,6 +16,23 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-24 that is
 
 ## To do
 
+### 2026-11-24 · Choose where Zeta is installed
+
+- **Setup asks where to put Zeta.** The first box offers the usual folder
+  (Yes) or "choose another folder or drive" (No), which opens Windows'
+  folder picker; Zeta goes in a `Zeta` folder inside the one picked. Still
+  no administrator rights.
+- **In a chosen folder, everything is kept there**: settings, clipboard
+  history, shelf, notes and Screen time live in `Data` beside the program,
+  so nothing is kept on C. In the usual folder nothing changes.
+- **Moving an install**: run setup again, answer No to "update it there",
+  pick a folder; the program and its data move together.
+- **Uninstall** only removes Zeta's own file and, when asked, its data;
+  anything else in the folder stays.
+- For scripts: `Zeta-Setup.exe --install --quiet --dir D:\Apps`.
+- Download and FAQ copy that says "installs to your user folder" should now
+  say you can choose the folder.
+
 ### 2026-11-24 · Screen time (new feature, not in Vorssaint)
 
 - New feature **Screen time** (`screenTime`, Everyday tools; the count is

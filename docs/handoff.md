@@ -47,6 +47,9 @@ cargo xtask dist               # release build, makes dist\Zeta-Setup.exe
   minutes.
 - `cargo xtask dist` takes about ten minutes. Running `dist\Zeta-Setup.exe`
   updates the installed copy and keeps settings.
+  --install --dir FOLDER puts it in FOLDER\Zeta with its data in
+  FOLDER\Zeta\Data (Store::resolve uses a Data folder beside the
+  exe when there is one); the folder is read back from Installed apps.
 - Only one Zeta runs at a time. The installed copy
   (`%LOCALAPPDATA%\Programs\Zeta\zeta.exe`) starts with Windows, so quit it
   (tray menu, or `zeta.exe --quit` from any build) before running a build

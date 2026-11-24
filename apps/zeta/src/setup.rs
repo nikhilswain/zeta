@@ -3,10 +3,13 @@
 //!
 //! The setup file is Zeta itself under another name: run as
 //! `Zeta-Setup.exe` (or with `--install`) it copies itself to
-//! `%LOCALAPPDATA%\Programs\Zeta`, adds a Start menu shortcut and an entry
-//! in Windows' list of installed apps, and starts the installed copy.
-//! Running a newer setup file over an older install updates it.
-//! Nothing needs administrator rights. Approved in SAFETY.md, 2026-11-22.
+//! `%LOCALAPPDATA%\Programs\Zeta` or a folder the person chooses, adds a
+//! Start menu shortcut and an entry in Windows' list of installed apps, and
+//! starts the installed copy. In a chosen folder the data lives beside the
+//! program, in `Data`; in the usual one it stays in `%LOCALAPPDATA%\Zeta`.
+//! Running a newer setup file over an older install updates it where it is.
+//! Nothing needs administrator rights. Approved in SAFETY.md, 2026-11-22
+//! and 2026-11-24.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -18,14 +21,52 @@ const NAME: &str = "Zeta";
 const TITLE: &str = "Zeta Setup";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Where the installed copy lives.
+fn local() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+}
+
+/// Where Zeta goes unless the person chooses.
+fn usual_folder() -> Option<PathBuf> {
+    Some(local()?.join("Programs").join(NAME))
+}
+
+/// Where an installed copy is now, as Installed apps has it.
+fn current_folder() -> Option<PathBuf> {
+    install::registered_folder(NAME)
+        .or_else(usual_folder)
+        .filter(|folder| folder.join("zeta.exe").is_file())
+}
+
+/// Where the installed copy lives, or would.
 pub fn folder() -> Option<PathBuf> {
-    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
-    Some(local.join("Programs").join(NAME))
+    current_folder().or_else(usual_folder)
 }
 
 fn installed_exe() -> Option<PathBuf> {
     folder().map(|folder| folder.join("zeta.exe"))
+}
+
+/// Where an install in `folder` keeps its data: beside the program, except
+/// in the usual folder, whose data has always been in `%LOCALAPPDATA%\Zeta`.
+fn data_of(folder: &Path, usual: &Path, local: &Path) -> PathBuf {
+    if same_file(folder, usual) {
+        local.join(NAME)
+    } else {
+        folder.join("Data")
+    }
+}
+
+/// The folder Zeta goes in for a folder the person picked: a `Zeta` folder
+/// inside it, unless they picked one already called that.
+fn placed(picked: &Path) -> PathBuf {
+    let named = picked
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(NAME));
+    if named {
+        picked.to_path_buf()
+    } else {
+        picked.join(NAME)
+    }
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -33,6 +74,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
         std::fs::canonicalize(path)
             .unwrap_or_else(|_| path.to_path_buf())
             .to_string_lossy()
+            .trim_end_matches(['\\', '/'])
             .to_lowercase()
     };
     tidy(a) == tidy(b)
@@ -102,6 +144,43 @@ fn copy_over(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Copy a folder and what is in it. Links are left out, never followed.
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let (kind, target) = (entry.file_type()?, to.join(entry.file_name()));
+        if kind.is_symlink() {
+            continue;
+        } else if kind.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Move the data folder: a rename on the same drive, else a copy that is
+/// checked to have finished before the old folder is deleted. On failure
+/// the old folder is as it was and nothing half-copied is left.
+fn move_data(from: &Path, to: &Path) -> std::io::Result<()> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    if let Err(err) = copy_tree(from, to) {
+        let _ = std::fs::remove_dir_all(to);
+        return Err(err);
+    }
+    if let Err(err) = std::fs::remove_dir_all(from) {
+        elog!("setup: the old data in {} stays: {err}", from.display());
+    }
+    Ok(())
+}
+
 fn fail(quiet: bool, message: &str) -> i32 {
     elog!("setup: {message}");
     if !quiet {
@@ -110,31 +189,77 @@ fn fail(quiet: bool, message: &str) -> i32 {
     1
 }
 
-/// `Zeta-Setup.exe`, or `zeta --install [--quiet]`: install or update.
-pub fn install(quiet: bool) -> i32 {
-    let (Ok(me), Some(folder), Some(target)) = (std::env::current_exe(), folder(), installed_exe())
+/// `Zeta-Setup.exe`, or `zeta --install [--quiet] [--dir FOLDER]`: install,
+/// update, or move the install to another folder.
+pub fn install(quiet: bool, dir: Option<PathBuf>) -> i32 {
+    let (Ok(me), Some(usual), Some(local)) = (std::env::current_exe(), usual_folder(), local())
     else {
         return fail(quiet, "Could not work out where to install Zeta.");
     };
-    if same_file(&me, &target) {
+    let current = current_folder();
+    let mut folder = dir
+        .as_deref()
+        .map(placed)
+        .or_else(|| current.clone())
+        .unwrap_or_else(|| usual.clone());
+    if same_file(&me, &folder.join("zeta.exe")) {
         if !quiet {
             install::tell(TITLE, "This copy of Zeta is already installed.", false);
         }
         return 0;
     }
-    let updating = target.exists();
-    let question = if updating {
-        format!(
-            "Update Zeta to version {VERSION}?\n\nZeta closes for a moment and starts again. Your settings and data are kept."
-        )
-    } else {
-        format!(
-            "Install Zeta {VERSION} for this Windows account?\n\nIt goes in {}, with a Start menu shortcut and an entry in Installed apps. It starts when you sign in, which you can turn off in Settings > General. No administrator rights are needed.",
+    if !quiet && dir.is_none() {
+        let question = match &current {
+            Some(current) => format!(
+                "Update Zeta to version {VERSION}?\n\nIt is in {}. Zeta closes for a moment and starts again; your settings and data are kept.\n\nYes updates it there. No lets you move it to another folder.",
+                current.display()
+            ),
+            None => format!(
+                "Install Zeta {VERSION} for this Windows account?\n\nIt goes in {}, with a Start menu shortcut and an entry in Installed apps. It starts when you sign in, which you can turn off in Settings > General. No administrator rights are needed.\n\nYes installs it there. No lets you choose another folder or drive.",
+                usual.display()
+            ),
+        };
+        match install::choose(TITLE, &question) {
+            Some(true) => {}
+            Some(false) => {
+                let Some(picked) =
+                    zeta_win::folders::pick_folder(0, "Choose a folder to put Zeta in")
+                else {
+                    return 1;
+                };
+                folder = placed(&picked);
+            }
+            None => return 1,
+        }
+    }
+    let target = folder.join("zeta.exe");
+    if same_file(&me, &target) {
+        return 0;
+    }
+    // The data follows the program. What an earlier install left in the
+    // usual place is taken along too.
+    let old_data = data_of(current.as_deref().unwrap_or(&usual), &usual, &local);
+    let data = data_of(&folder, &usual, &local);
+    let moving = !same_file(&old_data, &data)
+        && old_data.join("settings.json").is_file()
+        && !data.join("settings.json").exists();
+    if !quiet && dir.is_none() && !same_file(&folder, current.as_deref().unwrap_or(&usual)) {
+        let about_data = if moving {
+            format!(
+                "Your settings and data move from {} to {}.",
+                old_data.display(),
+                data.display()
+            )
+        } else {
+            format!("Settings and data are kept in {}.", data.display())
+        };
+        let question = format!(
+            "Put Zeta in {}?\n\n{about_data} The folder must be one you can write to without administrator rights.",
             folder.display()
-        )
-    };
-    if !quiet && !install::ask(TITLE, &question, true) {
-        return 1;
+        );
+        if !install::ask(TITLE, &question, true) {
+            return 1;
+        }
     }
     if !stop_running() {
         return fail(
@@ -145,14 +270,34 @@ pub fn install(quiet: bool) -> i32 {
     if let Err(err) = std::fs::create_dir_all(&folder) {
         return fail(
             quiet,
-            &format!("Could not make {}: {err}", folder.display()),
+            &format!(
+                "Could not make {}: {err}\n\nChoose a folder you can write to without administrator rights.",
+                folder.display()
+            ),
         );
+    }
+    if moving && let Err(err) = move_data(&old_data, &data) {
+        return fail(
+            quiet,
+            &format!(
+                "Could not move your data to {}: {err}\n\nNothing was changed; it is still in {}.",
+                data.display(),
+                old_data.display()
+            ),
+        );
+    }
+    // The Data folder is how the installed copy knows where its data is.
+    if let Err(err) = std::fs::create_dir_all(&data) {
+        return fail(quiet, &format!("Could not make {}: {err}", data.display()));
     }
     if let Err(err) = copy_over(&me, &target) {
         return fail(
             quiet,
             &format!("Could not copy Zeta to {}: {err}", target.display()),
         );
+    }
+    if let Some(old) = current.filter(|old| !same_file(old, &folder)) {
+        remove_program(&old, same_file(&me, &old.join("zeta.exe")));
     }
     if let Some(menu) = install::start_menu() {
         let link = menu.join("Zeta.lnk");
@@ -177,7 +322,7 @@ pub fn install(quiet: bool) -> i32 {
         elog!("setup: Installed apps entry: {err}");
     }
     // The installed copy keeps this as the setting says each time it starts.
-    let start = Store::resolve().load().settings.start_at_login;
+    let start = Store::at(&data).load().settings.start_at_login;
     let command = format!("\"{}\"", target.display());
     if let Err(err) = install::set_login_command(NAME, start.then_some(command.as_str())) {
         elog!("setup: start at sign-in: {err}");
@@ -194,25 +339,25 @@ pub fn install(quiet: bool) -> i32 {
 
 /// `zeta --uninstall [--quiet] [--delete-data]`: what Installed apps runs.
 pub fn uninstall(quiet: bool, delete_data: bool) -> i32 {
-    let Some(folder) = folder() else {
+    let (Some(folder), Some(usual), Some(local)) = (folder(), usual_folder(), local()) else {
         return fail(quiet, "Could not work out where Zeta is installed.");
     };
     if !quiet && !install::ask(TITLE, "Remove Zeta from this Windows account?", false) {
         return 1;
     }
-    // Only the usual data folder is ever offered for deletion.
-    let data = std::env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join(NAME));
-    let delete_data = match &data {
-        Some(data) if data.is_dir() && !quiet => install::ask(
+    // Only this install's own data folder is ever offered for deletion.
+    let data = data_of(&folder, &usual, &local);
+    let delete_data = if data.is_dir() && !quiet {
+        install::ask(
             TITLE,
             &format!(
                 "Also delete your Zeta data?\n\nSettings, clipboard history, shelf and notes in {}. This cannot be undone. Choose No to keep them for a later install.",
                 data.display()
             ),
             false,
-        ),
-        Some(data) => delete_data && data.is_dir(),
-        None => false,
+        )
+    } else {
+        delete_data && data.is_dir()
     };
     if !stop_running() {
         return fail(
@@ -225,23 +370,14 @@ pub fn uninstall(quiet: bool, delete_data: bool) -> i32 {
     if let Some(menu) = install::start_menu() {
         let _ = std::fs::remove_file(menu.join("Zeta.lnk"));
     }
-    if delete_data
-        && let Some(data) = &data
-        && let Err(err) = std::fs::remove_dir_all(data)
-    {
+    if delete_data && let Err(err) = std::fs::remove_dir_all(&data) {
         elog!("uninstall: {}: {err}", data.display());
     }
     let inside = std::env::current_exe()
         .ok()
         .and_then(|me| me.parent().map(|dir| same_file(dir, &folder)))
         .unwrap_or(false);
-    if !folder.join("zeta.exe").is_file() {
-        // Nothing of ours there: leave the folder alone.
-    } else if inside {
-        remove_after_exit(&folder);
-    } else if let Err(err) = std::fs::remove_dir_all(&folder) {
-        elog!("uninstall: {}: {err}", folder.display());
-    }
+    remove_program(&folder, inside);
     out!("removed Zeta");
     if !quiet {
         install::tell(TITLE, "Zeta was removed.", false);
@@ -249,13 +385,32 @@ pub fn uninstall(quiet: bool, delete_data: bool) -> i32 {
     0
 }
 
+/// Take the program out of `folder`: its one file, then the folder if that
+/// left it empty. Anything else in there (kept data, the person's own
+/// files) stays. `running` means this very file is the one to go.
+fn remove_program(folder: &Path, running: bool) {
+    let exe = folder.join("zeta.exe");
+    if !exe.is_file() {
+        return;
+    }
+    if running {
+        remove_after_exit(folder);
+        return;
+    }
+    if let Err(err) = std::fs::remove_file(&exe) {
+        elog!("setup: {}: {err}", exe.display());
+    }
+    // Fails when anything is left in it, which is the point.
+    let _ = std::fs::remove_dir(folder);
+}
+
 /// A running program cannot delete its own file, so a hidden command
-/// waits for this one to end and then removes the install folder.
+/// waits for this one to end, deletes it and removes the folder if empty.
 fn remove_after_exit(folder: &Path) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let script = format!(
-        "/d /c \"ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"\"",
+        "/d /c \"ping -n 3 127.0.0.1 >nul & del /q \"{0}\\zeta.exe\" & rmdir \"{0}\"\"",
         folder.display()
     );
     let spawned = std::process::Command::new("cmd")
@@ -265,5 +420,56 @@ fn remove_after_exit(folder: &Path) {
         .spawn();
     if let Err(err) = spawned {
         elog!("uninstall: {}: {err}", folder.display());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picked_folder_gets_a_zeta_folder_inside() {
+        assert_eq!(
+            placed(Path::new(r"F:\Softwares")),
+            Path::new(r"F:\Softwares\Zeta")
+        );
+        assert_eq!(
+            placed(Path::new(r"F:\Apps\zeta")),
+            Path::new(r"F:\Apps\zeta")
+        );
+    }
+
+    #[test]
+    fn data_sits_beside_the_program_except_in_the_usual_folder() {
+        let (usual, local) = (
+            Path::new(r"C:\u\Local\Programs\Zeta"),
+            Path::new(r"C:\u\Local"),
+        );
+        assert_eq!(
+            data_of(Path::new(r"c:\u\local\programs\zeta\"), usual, local),
+            Path::new(r"C:\u\Local\Zeta")
+        );
+        assert_eq!(
+            data_of(Path::new(r"F:\Softwares\Zeta"), usual, local),
+            Path::new(r"F:\Softwares\Zeta\Data")
+        );
+    }
+
+    #[test]
+    fn data_moves_whole_and_leaves_nothing_behind() {
+        let root = std::env::temp_dir().join(format!("zeta-setup-test-{}", std::process::id()));
+        let (from, to) = (root.join("old"), root.join("new").join("Data"));
+        std::fs::create_dir_all(from.join("shelf-drops")).expect("dirs");
+        std::fs::write(from.join("settings.json"), "{}").expect("file");
+        std::fs::write(from.join("shelf-drops").join("a.txt"), "a").expect("file");
+        move_data(&from, &to).expect("moved");
+        assert!(!from.exists());
+        assert!(to.join("settings.json").is_file());
+        assert!(to.join("shelf-drops").join("a.txt").is_file());
+        // The copying path, as across drives.
+        let back = root.join("copied");
+        copy_tree(&to, &back).expect("copied");
+        assert!(back.join("shelf-drops").join("a.txt").is_file());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

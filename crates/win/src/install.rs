@@ -200,6 +200,22 @@ pub fn ask(title: &str, question: &str, yes_first: bool) -> bool {
     unsafe { MessageBoxW(None, &HSTRING::from(question), &HSTRING::from(title), style) == IDYES }
 }
 
+/// A question with Yes, No and Cancel; nothing for Cancel or a closed box.
+pub fn choose(title: &str, question: &str) -> Option<bool> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        IDNO, IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNOCANCEL, MessageBoxW,
+    };
+    let style = MB_YESNOCANCEL | MB_ICONQUESTION | MB_SETFOREGROUND;
+    // SAFETY: as in `ask`.
+    let answer =
+        unsafe { MessageBoxW(None, &HSTRING::from(question), &HSTRING::from(title), style) };
+    match answer {
+        a if a == IDYES => Some(true),
+        a if a == IDNO => Some(false),
+        _ => None,
+    }
+}
+
 /// Something to tell the user, in a plain Windows box.
 pub fn tell(title: &str, message: &str, problem: bool) {
     use windows::Win32::UI::WindowsAndMessaging::{

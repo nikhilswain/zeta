@@ -44,6 +44,8 @@ they land.
 Small and useful:
 - [x] Screen time: how long each app was in front, per day, as an island
       section and a settings page. Zeta's own, not in Vorssaint.
+- [x] Setup lets you choose the install folder; data lives beside the
+      program there, and setup can move an install with its data.
 - [ ] Screen time extras: a daily limit per app with a reminder on the
       island, time per website in browsers, a weekly summary.
 - [ ] Quick toggles: Wi-Fi, Bluetooth, dark mode, night light.
