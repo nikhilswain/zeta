@@ -1,22 +1,22 @@
 {
   "source": "upstream/Sources/Vorssaint/Core/FeatureCatalog.swift",
   "counts": {
-    "total": 79,
+    "total": 80,
     "verdict": {
       "adapt": 36,
       "drop": 12,
-      "native": 31
+      "native": 32
     },
     "tier": {
       "drop": 12,
       "later": 22,
       "now": 13,
-      "week1": 32
+      "week1": 33
     },
     "effort": {
       "-": 12,
       "L": 8,
-      "M": 31,
+      "M": 32,
       "S": 27,
       "XL": 1
     }
@@ -890,6 +890,17 @@
       "windowsApi": "-",
       "crate": "-",
       "note": "Needs per-vendor embedded-controller access and a signed kernel driver on modern Windows. Out of scope for a user-mode app."
+    },
+    {
+      "feature": "screenTime",
+      "group": "tools",
+      "groupTitle": "Everyday tools",
+      "verdict": "native",
+      "tier": "week1",
+      "effort": "M",
+      "windowsApi": "GetForegroundWindow + QueryFullProcessImageNameW + GetLastInputInfo, sampled",
+      "crate": "windows",
+      "note": "Not in upstream. Which app was in front for how long, kept per day on this PC."
     }
   ]
 }

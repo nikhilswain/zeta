@@ -5896,6 +5896,7 @@ dependencies = [
  "zeta-timer",
  "zeta-ui",
  "zeta-urlcleaner",
+ "zeta-usage",
  "zeta-win",
  "zeta-workspace",
 ]
@@ -6005,12 +6006,21 @@ dependencies = [
  "zeta-core",
  "zeta-shelf",
  "zeta-urlcleaner",
+ "zeta-usage",
  "zeta-workspace",
 ]
 
 [[package]]
 name = "zeta-urlcleaner"
 version = "0.1.0"
+
+[[package]]
+name = "zeta-usage"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "zeta-win"

@@ -49,6 +49,7 @@ mod monitor;
 mod picker;
 mod recorder;
 mod runtime;
+mod screen_time;
 mod self_update;
 mod setup;
 mod snap;
@@ -139,6 +140,7 @@ fn run() -> i32 {
             }
         }
         Some("--update-check") => self_update::probe(),
+        Some("--screen-time") => screen_time::probe(),
         Some("--selftest") => selftest(),
         Some("--keep-awake") => keep_awake_demo(args.get(1)),
         Some("--tray-smoke") => tray_smoke(args.get(1)),
@@ -1608,7 +1610,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 33] = [
+const SMOKE_PAGES: [&str; 34] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1638,6 +1640,7 @@ const SMOKE_PAGES: [&str; 33] = [
     "recorder",
     "app-updates",
     "displays",
+    "screen-time",
     "scratchpad",
     "scratchpad-calendars",
     "color-picker",
@@ -1697,6 +1700,9 @@ fn smoke_step(
         }
         if *page == "displays" {
             host.borrow().smoke_displays();
+        }
+        if *page == "screen-time" {
+            host.borrow().smoke_screen_time();
         }
     }
     let wait = if *page == "island-sections" {
@@ -1949,6 +1955,7 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                                 runtime.data_root(),
                                 settings.check_for_updates && !smoke,
                             );
+                            screen_time::sync(runtime.data_root(), settings, !smoke);
                             calendar::sync(
                                 runtime.data_root(),
                                 settings.is_installed(Feature::Scratchpad),
@@ -2003,6 +2010,7 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
     // drop on its own: take the icon away explicitly and break the cycle.
     tray.borrow_mut().remove_icon();
     tray.borrow_mut().set_waker(Box::new(|| {}));
+    screen_time::stop();
     runtime.borrow_mut().shutdown();
     if let Err(err) = result {
         elog!("event loop failed: {err}");

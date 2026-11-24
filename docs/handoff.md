@@ -111,6 +111,22 @@ The repo's remote is `origin`, the private GitHub repo `nikhilswain/zeta`
   with Windows, the island's switch buttons (pin, keep awake, mute mic,
   record) in daily use.
 
+## Screen time
+
+Zeta's own feature (not in `upstream/`), added 2026-11-24. Features Zeta
+adds go in `OWN` in `tools/windows_scope.py`; then run that script and
+`tools/gen_core_features.py`.
+
+- `crates/usage`: the log and the rules for what counts (tested).
+- `crates/win/src/front.rs`: which program is in front, and whether it is
+  playing sound.
+- `apps/zeta/src/screen_time.rs`: the thread that samples every two
+  seconds and saves `usage.json`; `zeta --screen-time` prints what it sees.
+- Island section: `crates/ui/src/island/usage.rs` and the Screen time part
+  of `island.slint`. Page: `pages/screen-time.slint`.
+- Not built: limits and reminders, per-site time, a weekly summary. Store
+  apps show under their own program but may have a plain icon.
+
 ## Known gaps
 
 - Island: width is adjustable, height is not. The button chooser does not

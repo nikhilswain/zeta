@@ -67,10 +67,11 @@ pub enum PageId {
     Recorder,
     AppUpdates,
     Displays,
+    ScreenTime,
 }
 
 impl PageId {
-    pub const ALL: [PageId; 19] = [
+    pub const ALL: [PageId; 20] = [
         PageId::KeepAwake,
         PageId::WindowLayout,
         PageId::Clipboard,
@@ -90,6 +91,7 @@ impl PageId {
         PageId::Recorder,
         PageId::AppUpdates,
         PageId::Displays,
+        PageId::ScreenTime,
     ];
 
     pub fn key(self) -> &'static str {
@@ -113,6 +115,7 @@ impl PageId {
             PageId::Recorder => "recorder",
             PageId::AppUpdates => "app-updates",
             PageId::Displays => "displays",
+            PageId::ScreenTime => "screen-time",
         }
     }
 
@@ -137,6 +140,7 @@ impl PageId {
             PageId::Recorder => "Screen recorder",
             PageId::AppUpdates => "App updates",
             PageId::Displays => "Displays",
+            PageId::ScreenTime => "Screen time",
         }
     }
 
@@ -162,6 +166,7 @@ impl PageId {
             PageId::Recorder => Feature::ScreenRecorder,
             PageId::AppUpdates => Feature::AppUpdates,
             PageId::Displays => Feature::Brightness,
+            PageId::ScreenTime => Feature::ScreenTime,
         }
     }
 }
@@ -186,6 +191,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         Feature::ScreenRecorder => Some(PageId::Recorder),
         Feature::AppUpdates => Some(PageId::AppUpdates),
         Feature::Brightness => Some(PageId::Displays),
+        Feature::ScreenTime => Some(PageId::ScreenTime),
         Feature::ScrollInverter
         | Feature::MouseNavigation
         | Feature::ScrollHorizontal

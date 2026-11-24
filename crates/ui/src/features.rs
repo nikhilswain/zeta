@@ -150,6 +150,7 @@ pub fn title_of(f: Feature) -> String {
         Feature::MonitorDisk => "Disk monitor".into(),
         Feature::MonitorPower => "Power monitor".into(),
         Feature::ConnectedDevices => "Connected devices".into(),
+        Feature::ScreenTime => "Screen time".into(),
         _ => humanize(f.id()),
     }
 }
@@ -233,6 +234,7 @@ pub(crate) fn blurb_of(f: Feature) -> &'static str {
         Feature::MonitorDisk => "Watch free space and disk activity.",
         Feature::MonitorPower => "Watch battery level and charging.",
         Feature::ConnectedDevices => "See USB and Bluetooth devices that are connected.",
+        Feature::ScreenTime => "See how long you use each app, per day, kept on this PC.",
         _ => "",
     }
 }

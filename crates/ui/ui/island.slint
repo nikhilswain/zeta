@@ -847,6 +847,189 @@ component AgentCard inherits Rectangle {
     }
 }
 
+/// One app on the Screen time tab.
+export struct UsageRowData {
+    name: string,
+    /// Shown when the app has no icon.
+    initial: string,
+    time: string,
+    /// Against the day's most used app, 0..1.
+    share: float,
+    icon: image,
+    has-icon: bool,
+    tint: color,
+}
+
+/// One day of the Screen time tab's week.
+export struct UsageDayData {
+    label: string,
+    time: string,
+    fill: float,
+    picked: bool,
+}
+
+component UsageRow inherits Rectangle {
+    in property <UsageRowData> app;
+    height: 34px;
+    border-radius: 8px;
+    background: touch.has-hover ? #ffffff14 : transparent;
+    animate background { duration: Motion.fast; }
+    if root.app.has-icon: Image {
+        x: 6px;
+        y: 6px;
+        width: 22px;
+        height: 22px;
+        source: root.app.icon;
+        image-fit: contain;
+    }
+    if !root.app.has-icon: Rectangle {
+        x: 6px;
+        y: 6px;
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        background: root.app.tint.with-alpha(0.3);
+        Text {
+            text: root.app.initial;
+            font-size: 11px;
+            font-weight: 600;
+            color: white;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: 36px;
+        y: 4px;
+        width: parent.width - 36px - 72px;
+        text: root.app.name;
+        font-size: 12px;
+        color: white;
+        overflow: elide;
+    }
+    Text {
+        x: parent.width - 8px - 64px;
+        y: 4px;
+        width: 64px;
+        text: root.app.time;
+        font-size: 12px;
+        font-weight: 600;
+        color: #ffffffd9;
+        horizontal-alignment: right;
+    }
+    Rectangle {
+        x: 36px;
+        y: 25px;
+        width: parent.width - 36px - 8px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: #ffffff14;
+        Rectangle {
+            x: 0;
+            width: max(3px, parent.width * root.app.share);
+            height: parent.height;
+            border-radius: 1.5px;
+            background: root.app.tint;
+            animate width { duration: Motion.normal; easing: ease-out; }
+        }
+    }
+    touch := TouchArea { }
+}
+
+/// Day or Week, on the Screen time tab.
+component UsageSwitch inherits Rectangle {
+    in-out property <int> view;
+    width: 92px;
+    height: 22px;
+    border-radius: 11px;
+    background: #ffffff14;
+    Rectangle {
+        x: root.view == 0 ? 2px : 46px;
+        y: 2px;
+        width: 44px;
+        height: 18px;
+        border-radius: 9px;
+        background: #ffffff2e;
+        animate x { duration: Motion.fast; easing: ease-out; }
+    }
+    for name[i] in ["Day", "Week"]: Rectangle {
+        x: 2px + i * 44px;
+        width: 44px;
+        accessible-role: button;
+        accessible-label: name;
+        accessible-action-default => { root.view = i; }
+        Text {
+            text: name;
+            font-size: 11px;
+            font-weight: root.view == i ? 600 : 400;
+            color: root.view == i ? white : #ffffff99;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            clicked => { root.view = i; }
+        }
+    }
+}
+
+/// The Screen time tab's bars: the day's hours, or the week's days.
+component UsageChart inherits Rectangle {
+    in property <int> view;
+    in property <[float]> hours;
+    in property <[UsageDayData]> week;
+    callback pick(int);
+    property <length> bars: self.height - 16px;
+    if root.view == 0: Rectangle {
+        for fill[i] in root.hours: Rectangle {
+            property <length> slot: root.width / 24;
+            x: i * self.slot + 1px;
+            width: self.slot - 2px;
+            height: fill > 0 ? max(3px, root.bars * fill) : 2px;
+            y: root.bars - self.height;
+            border-radius: 2px;
+            background: fill > 0 ? #7d7aff : #ffffff1f;
+        }
+        for mark[i] in ["12 AM", "6 AM", "12 PM", "6 PM"]: Text {
+            x: i * root.width / 4;
+            y: root.bars + 4px;
+            text: mark;
+            font-size: 10px;
+            color: #ffffff66;
+        }
+    }
+    if root.view == 1: Rectangle {
+        for day[i] in root.week: Rectangle {
+            property <length> slot: root.width / 7;
+            x: i * self.slot;
+            width: self.slot;
+            accessible-role: button;
+            accessible-label: day.label + " " + day.time;
+            accessible-action-default => { root.pick(i); }
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                width: min(parent.width - 8px, 22px);
+                height: day.fill > 0 ? max(3px, root.bars * day.fill) : 2px;
+                y: root.bars - self.height;
+                border-radius: 4px;
+                background: day.fill <= 0 ? #ffffff1f : day.picked ? #7d7aff : week-touch.has-hover ? #7d7aff99 : #7d7aff59;
+                animate background { duration: Motion.fast; }
+            }
+            Text {
+                y: root.bars + 4px;
+                width: parent.width;
+                text: day.label;
+                font-size: 10px;
+                font-weight: day.picked ? 600 : 400;
+                color: day.picked ? white : #ffffff66;
+                horizontal-alignment: center;
+            }
+            week-touch := TouchArea {
+                clicked => { root.pick(i); }
+            }
+        }
+    }
+}
+
 /// A file on the Downloads tab: click opens it, the folder button shows it
 /// in its folder.
 component FileRow inherits Rectangle {
@@ -1495,11 +1678,11 @@ export component Island inherits Window {
     property <bool> quick-room-right: root.pill-x + root.pill-w + 60px <= root.width;
     property <bool> quick-room-below: root.pill-y + root.pill-h + 60px <= root.height;
     pure function tab-name(tab: int) -> string {
-        tab == 9 ? "Explore" : tab == 0 ? "Shelf" : tab == 1 ? "Clipboard" : tab == 2 ? "Music" : tab == 3 ? "Timer" : tab == 4 ? "Mixer" : tab == 5 ? "System" : tab == 6 ? "Downloads" : tab == 8 ? "Agents" : "Workspace"
+        tab == 9 ? "Explore" : tab == 0 ? "Shelf" : tab == 1 ? "Clipboard" : tab == 2 ? "Music" : tab == 3 ? "Timer" : tab == 4 ? "Mixer" : tab == 5 ? "System" : tab == 6 ? "Downloads" : tab == 8 ? "Agents" : tab == 10 ? "Screen time" : "Workspace"
     }
     /// The section a pinned button opens is on offer.
     pure function quick-ok(kind: int) -> bool {
-        kind == -1 || kind == -2 || (kind >= 0 && kind <= 2) || (kind == 3 && root.timer-on) || (kind == 4 && root.mixer-on) || (kind == 5 && root.system-on) || (kind == 6 && root.downloads-on) || (kind == 7 && root.today-on) || (kind == 8 && root.agents-on) || kind == -3 || (kind == -4 && root.q-awake-on) || (kind == -5 && root.q-mic-on) || (kind == -6 && root.q-record-on)
+        kind == -1 || kind == -2 || (kind >= 0 && kind <= 2) || (kind == 3 && root.timer-on) || (kind == 4 && root.mixer-on) || (kind == 5 && root.system-on) || (kind == 6 && root.downloads-on) || (kind == 7 && root.today-on) || (kind == 8 && root.agents-on) || (kind == 10 && root.usage-on) || kind == -3 || (kind == -4 && root.q-awake-on) || (kind == -5 && root.q-mic-on) || (kind == -6 && root.q-record-on)
     }
     pure function quick-lit(kind: int) -> bool {
         kind == root.tab || (kind == -3 && root.q-pinned) || (kind == -4 && root.q-awake) || (kind == -5 && root.q-muted) || (kind == -6 && root.q-recording)
@@ -1541,6 +1724,20 @@ export component Island inherits Window {
     in property <int> agents-state;
     in property <[AgentCardData]> agent-cards;
     in property <string> agents-footer;
+    /// Screen time is installed.
+    in property <bool> usage-on;
+    /// 0 the day's hours, 1 the week.
+    in-out property <int> usage-view;
+    in property <string> usage-title;
+    in property <string> usage-total;
+    in property <string> usage-note;
+    in property <[float]> usage-hours;
+    in property <[UsageDayData]> usage-week;
+    in property <[UsageRowData]> usage-rows;
+    /// A day of the week's bars was clicked.
+    callback usage-pick(int);
+    /// Day or Week was chosen.
+    callback usage-viewed(int);
     /// Island downloads is installed.
     in property <bool> downloads-on;
     /// The Downloads folder could be read.
@@ -2013,7 +2210,7 @@ export component Island inherits Window {
                     visible: !self.gone;
                     label: s.tab == 0 && root.count > 0 ? "Shelf " + root.count : s.label;
                     icon: s.icon;
-                    full-width: self.gone ? 0px : s.tab == 7 ? 84px : s.tab == 1 || s.tab == 6 ? 78px : 60px;
+                    full-width: self.gone ? 0px : s.tab == 7 ? 84px : s.tab == 1 || s.tab == 6 ? 78px : s.tab == 10 ? 92px : 60px;
                     compact: root.many-tabs || (root.tab == 7 && s.tab != 7);
                     selected: root.tab == s.tab;
                     clicked => { root.go(s.tab); }
@@ -2525,6 +2722,78 @@ export component Island inherits Window {
                 color: #ffffff99;
                 overflow: elide;
                 horizontal-alignment: center;
+            }
+        }
+
+        // Screen time
+        if root.tab == 10 && root.usage-on: Rectangle {
+            x: 12px;
+            y: 48px;
+            width: parent.width - 24px;
+            height: parent.height - 48px - 10px;
+            property <length> side: self.width * 0.42;
+            Text {
+                x: 4px;
+                y: 3px;
+                width: parent.side - 4px - 100px;
+                text: root.usage-title;
+                font-size: 11px;
+                color: #ffffff99;
+                overflow: elide;
+            }
+            UsageSwitch {
+                x: parent.side - 8px - self.width;
+                y: 0;
+                view <=> root.usage-view;
+                changed view => { root.usage-viewed(self.view); }
+            }
+            Text {
+                x: 4px;
+                y: 22px;
+                text: root.usage-total;
+                font-size: 30px;
+                font-weight: 700;
+                color: white;
+            }
+            Text {
+                x: 4px;
+                y: 62px;
+                width: parent.side - 12px;
+                text: root.usage-note;
+                font-size: 11px;
+                color: #ffffffb0;
+                overflow: elide;
+            }
+            UsageChart {
+                x: 4px;
+                y: 88px;
+                width: parent.side - 12px;
+                height: parent.height - 88px;
+                view: root.usage-view;
+                hours: root.usage-hours;
+                week: root.usage-week;
+                pick(i) => { root.usage-pick(i); }
+            }
+            if root.usage-rows.length == 0: Text {
+                x: parent.side + 4px;
+                width: parent.width - parent.side - 4px;
+                text: "No apps yet";
+                font-size: 13px;
+                color: #ffffff99;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Flickable {
+                x: parent.side + 4px;
+                y: 0;
+                width: parent.width - parent.side - 4px;
+                height: parent.height;
+                content-height: root.usage-rows.length * 36px;
+                for row[i] in root.usage-rows: UsageRow {
+                    y: i * 36px;
+                    width: parent.width;
+                    app: row;
+                }
             }
         }
 

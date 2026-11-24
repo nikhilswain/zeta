@@ -564,7 +564,20 @@ VERDICTS = {
         "Needs per-vendor embedded-controller access and a signed kernel driver on modern "
         "Windows. Out of scope for a user-mode app.",
     ),
+    # --- Zeta's own ----------------------------------------------------------
+    "screenTime": (
+        "native", "week1", "M",
+        "GetForegroundWindow + QueryFullProcessImageNameW + GetLastInputInfo, sampled",
+        "windows",
+        "Not in upstream. Which app was in front for how long, kept per day on this PC.",
+    ),
 }
+
+# Features upstream does not have: (feature, group key). They come after the
+# upstream ones, so the upstream order never shifts.
+OWN = [
+    ("screenTime", "tools"),
+]
 
 
 def parse_catalog() -> list[tuple[str, str, str]]:
@@ -603,6 +616,9 @@ def parse_catalog() -> list[tuple[str, str, str]]:
             name = name.strip()
             if name:
                 order.append((name, *current))
+    titles = {key: title for _, key, title in GROUPS}
+    for name, key in OWN:
+        order.append((name, key, titles[key]))
     return order
 
 

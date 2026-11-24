@@ -5,7 +5,7 @@
 /// What a tile or a pinned button does: (key, name, icon, kind). The kind
 /// is the tab's index, -1 for Explore, -2 for Settings, or one of the
 /// switches below.
-pub const ACTIONS: [(&str, &str, &str, i32); 15] = [
+pub const ACTIONS: [(&str, &str, &str, i32); 16] = [
     ("explore", "Explore", "\u{E8A9}", -1),
     ("settings", "Settings", "\u{E713}", -2),
     ("workspace", "Workspace", "\u{E8A1}", 7),
@@ -17,6 +17,7 @@ pub const ACTIONS: [(&str, &str, &str, i32); 15] = [
     ("system", "System", "\u{E7F4}", 5),
     ("downloads", "Downloads", "\u{E896}", 6),
     ("agents", "Agents", "\u{E99A}", 8),
+    ("screentime", "Screen time", "\u{E823}", 10),
     ("pin", "Pin open", "\u{E718}", PIN),
     ("awake", "Keep awake", "\u{E708}", AWAKE),
     ("mic", "Mute mic", "\u{E720}", MIC),
@@ -34,7 +35,7 @@ pub const RECORD: i32 = -6;
 pub const WIDTHS: (f32, f32) = (520.0, 660.0);
 
 /// The island's sections, in their usual order.
-pub const SECTIONS: [&str; 9] = [
+pub const SECTIONS: [&str; 10] = [
     "workspace",
     "shelf",
     "clipboard",
@@ -44,10 +45,11 @@ pub const SECTIONS: [&str; 9] = [
     "system",
     "downloads",
     "agents",
+    "screentime",
 ];
 
 /// A colour per section, the same in Settings and in the island.
-const TINTS: [(&str, [u8; 3]); 9] = [
+const TINTS: [(&str, [u8; 3]); 10] = [
     ("workspace", [214, 158, 20]),
     ("shelf", [50, 173, 230]),
     ("clipboard", [162, 132, 94]),
@@ -57,6 +59,7 @@ const TINTS: [(&str, [u8; 3]); 9] = [
     ("system", [52, 199, 89]),
     ("downloads", [10, 132, 255]),
     ("agents", [217, 120, 87]),
+    ("screentime", [125, 122, 255]),
 ];
 
 pub fn tint(key: &str) -> [u8; 3] {
@@ -265,16 +268,16 @@ mod tests {
 
     #[test]
     fn sections_follow_the_owners_order_and_leave_out_hidden_ones() {
-        assert_eq!(shown(&[], &[]), [7, 0, 1, 2, 3, 4, 5, 6, 8]);
+        assert_eq!(shown(&[], &[]), [7, 0, 1, 2, 3, 4, 5, 6, 8, 10]);
         let mut order = vec!["music".to_string(), "nope".into(), "music".into()];
         assert_eq!(ordered(&order)[..3], ["music", "workspace", "shelf"]);
         move_section(&mut order, 0, 1);
         assert_eq!(order[..3], ["workspace", "music", "shelf"]);
-        move_section(&mut order, 8, 9);
+        move_section(&mut order, 9, 10);
         assert_eq!(order[..3], ["workspace", "music", "shelf"]);
         move_section(&mut order, 2, 0);
         assert_eq!(order[..3], ["shelf", "workspace", "music"]);
-        assert_eq!(order.len(), 9);
+        assert_eq!(order.len(), 10);
         // Timer's tile dropped on Shelf's, though hidden ones sit between.
         let mut by_tab = Vec::new();
         move_tab(&mut by_tab, 3, 0);
@@ -291,11 +294,11 @@ mod tests {
         set_hidden(&mut hidden, "shelf", true);
         set_hidden(&mut hidden, "nope", true);
         assert_eq!(hidden, ["shelf"]);
-        assert_eq!(shown(&order, &hidden), [7, 2, 1, 3, 4, 5, 6, 8]);
+        assert_eq!(shown(&order, &hidden), [7, 2, 1, 3, 4, 5, 6, 8, 10]);
         for key in SECTIONS {
             set_hidden(&mut hidden, key, true);
         }
-        assert_eq!(hidden.len(), 8, "one stays");
+        assert_eq!(hidden.len(), SECTIONS.len() - 1, "one stays");
         set_hidden(&mut hidden, "shelf", false);
         assert!(!hidden.contains(&"shelf".to_string()));
     }

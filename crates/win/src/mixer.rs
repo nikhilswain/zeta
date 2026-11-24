@@ -235,7 +235,7 @@ fn each(
     first
 }
 
-fn image_path(pid: u32) -> Option<String> {
+pub(crate) fn image_path(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;
     }
@@ -262,7 +262,7 @@ fn image_path(pid: u32) -> Option<String> {
 }
 
 /// The program's own name ("Google Chrome"), else its file name.
-fn app_name(path: &str, _pid: u32) -> String {
+pub(crate) fn app_name(path: &str, _pid: u32) -> String {
     if let Some(name) = NAMES.with(|names| names.borrow().get(path).cloned()) {
         return name;
     }

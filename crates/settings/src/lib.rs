@@ -25,7 +25,7 @@ pub const SCHEMA_VERSION: u32 = 3;
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 39] = [
+pub const IMPLEMENTED_FEATURES: [Feature; 40] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -65,6 +65,7 @@ pub const IMPLEMENTED_FEATURES: [Feature; 39] = [
     Feature::TextSnippets,
     Feature::MouseNavigation,
     Feature::NotchAgents,
+    Feature::ScreenTime,
 ];
 
 /// The whole persisted state.
@@ -92,6 +93,7 @@ pub struct Settings {
     pub screenshot: ScreenshotSettings,
     pub recorder: RecorderSettings,
     pub displays: DisplaySettings,
+    pub screen_time: ScreenTimeSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
@@ -110,6 +112,27 @@ pub struct Settings {
 pub struct DisplaySettings {
     pub mode_names: BTreeMap<String, String>,
     pub last_mode: BTreeMap<String, u32>,
+}
+
+/// Screen time: how long without input counts as away, whether an app
+/// playing sound in front still counts then, and the apps left out
+/// (program file names in lower case).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScreenTimeSettings {
+    pub idle_minutes: u32,
+    pub count_sound: bool,
+    pub skip: Vec<String>,
+}
+
+impl Default for ScreenTimeSettings {
+    fn default() -> Self {
+        ScreenTimeSettings {
+            idle_minutes: 3,
+            count_sound: true,
+            skip: Vec::new(),
+        }
+    }
 }
 
 /// Command bar: the shortcut that opens it.
@@ -540,6 +563,7 @@ impl Default for Settings {
             mouse: MouseSettings::default(),
             cleaner: CleanerSettings::default(),
             command_bar: CommandBarSettings::default(),
+            screen_time: ScreenTimeSettings::default(),
             screenshot: ScreenshotSettings::default(),
             recorder: RecorderSettings::default(),
             displays: DisplaySettings::default(),

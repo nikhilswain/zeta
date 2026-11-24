@@ -34,7 +34,7 @@ One lightweight tray host owns multiple independently installable utilities, one
 
 ## Capabilities and Constraints
 
-- 39 modules are implemented; `IMPLEMENTED` in `crates/core/src/lib.rs` is the list, and `docs/todo.md` says what is left.
+- 40 modules are implemented (39 ported, and Screen time, which is Zeta's own); `IMPLEMENTED` in `crates/core/src/lib.rs` is the list, and `docs/todo.md` says what is left.
 - Feature availability owns service startup and shutdown.
 - The Windows build uses supported system APIs where available and must fail safely around hooks, clipboard ownership, hotkeys, and system settings.
 - The visual and information architecture may reference the original macOS tool, but this port must not copy its protected name, logo, icon, bundle identity, or visual assets.

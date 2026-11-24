@@ -13,6 +13,7 @@ pub enum Tab {
     Downloads,
     Workspace,
     Agents,
+    ScreenTime,
     /// The grid of every section; not a tab in the header.
     Explore,
 }
@@ -30,6 +31,7 @@ impl Tab {
             Tab::Workspace => 7,
             Tab::Agents => 8,
             Tab::Explore => 9,
+            Tab::ScreenTime => 10,
         }
     }
 
@@ -44,6 +46,7 @@ impl Tab {
             7 => Tab::Workspace,
             8 => Tab::Agents,
             9 => Tab::Explore,
+            10 => Tab::ScreenTime,
             _ => Tab::Shelf,
         }
     }
@@ -63,6 +66,7 @@ pub fn panel_height(tab: Tab, shelf: usize, clips: usize) -> f32 {
         Tab::Downloads => downloads_height(ROWS_SHOWN),
         Tab::Workspace => WORKSPACE_SIZE.1,
         Tab::Agents => AGENTS_HEIGHT,
+        Tab::ScreenTime => SCREEN_TIME_HEIGHT,
         Tab::Explore => super::quick::explore_height(10),
     }
 }
@@ -87,6 +91,9 @@ pub fn panel_size(tab: Tab, shelf: usize, links: usize) -> (f32, f32) {
 
 /// The Agents tab: a card per agent and a line under them.
 pub const AGENTS_HEIGHT: f32 = 222.0;
+
+/// The Screen time tab: the day's total and bars beside five apps.
+pub const SCREEN_TIME_HEIGHT: f32 = 244.0;
 
 /// The Workspace tab: a bento grid of two rows under its header.
 pub const WORKSPACE_SIZE: (f32, f32) = (720.0, 340.0);
@@ -165,11 +172,12 @@ mod tests {
             Tab::Downloads,
             Tab::Workspace,
             Tab::Agents,
+            Tab::ScreenTime,
         ] {
             assert_eq!(Tab::from_index(tab.index()), tab);
         }
         assert_eq!(Tab::from_index(9), Tab::Explore);
-        assert_eq!(Tab::from_index(10), Tab::Shelf);
+        assert_eq!(Tab::from_index(11), Tab::Shelf);
         assert!(panel_height(Tab::Workspace, 0, 0) <= goo::HEIGHT - goo::TOP - 4.0);
     }
 

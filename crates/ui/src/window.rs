@@ -23,10 +23,12 @@ use crate::pages::monitor::MonitorView;
 use crate::pages::ports::{PortInput, PortRow, port_rows, summary};
 mod cleaner;
 mod displays;
+mod screen_time;
 mod uninstaller;
 mod updates;
 pub use cleaner::{CleanerAction, CleanerNews};
 pub use displays::{DisplayControl, DisplayView, DisplaysAction, DisplaysNews, ListView};
+pub use screen_time::{ScreenTimeChange, skipped_name};
 pub use uninstaller::{AppsAction, AppsNews};
 pub use updates::{UpdatesAction, UpdatesNews};
 
@@ -96,6 +98,8 @@ struct State {
 pub struct SettingsUi {
     window: SettingsWindow,
     state: Rc<RefCell<State>>,
+    /// The Screen time page's rows, by app key.
+    usage_keys: Rc<RefCell<Vec<String>>>,
 }
 
 impl SettingsUi {
@@ -219,7 +223,11 @@ impl SettingsUi {
             }
         });
 
-        let ui = Self { window, state };
+        let ui = Self {
+            window,
+            state,
+            usage_keys: Rc::default(),
+        };
         ui.set_installed(&[]);
         ui.set_page(Page::Home);
         Ok(ui)
@@ -2101,6 +2109,7 @@ pub fn page_icon(page: PageId) -> &'static str {
         PageId::Recorder => "\u{E714}",
         PageId::AppUpdates => "\u{E895}",
         PageId::Displays => "\u{E7F4}",
+        PageId::ScreenTime => "\u{E823}",
         PageId::Snippets => "\u{E8C8}",
     }
 }
@@ -2138,7 +2147,7 @@ mod tests {
             }),
         });
         let rows = ui.window.global::<Notch>().get_sections();
-        assert_eq!(rows.row_count(), 9);
+        assert_eq!(rows.row_count(), 10);
         let timer = rows.row_data(4).expect("timer");
         assert!(timer.name == "Timer" && !timer.shown && timer.installed);
         assert!(!rows.row_data(8).expect("agents").installed);

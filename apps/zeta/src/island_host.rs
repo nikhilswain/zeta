@@ -291,6 +291,8 @@ struct Surface {
     /// The Downloads tab's state last sent to this window.
     files_shown: Option<u64>,
     agents_shown: Option<u64>,
+    /// The Screen time log's version and the day last sent to this window.
+    usage_shown: Option<(u64, i64)>,
     /// Something downloads, so the resting pill says so.
     fetching: bool,
     /// The Workspace and calendar generations and the minute the Today tab
@@ -479,6 +481,7 @@ impl Surface {
             move || grip.set(true)
         });
         let dropped = Rc::new(RefCell::new(Vec::new()));
+        ui.set_usage_icons(usage_icon);
         wire(&ui, runtime, extras);
         let first = if popup {
             Pose::open(zeta_ui::island::open_height(1))
@@ -515,6 +518,7 @@ impl Surface {
             cards_shown: None,
             files_shown: None,
             agents_shown: None,
+            usage_shown: None,
             fetching: false,
             today_shown: None,
             board_shown: None,
@@ -1414,6 +1418,7 @@ impl Inner {
         self.show_system();
         let fetching = self.show_downloads();
         self.show_agents();
+        self.show_usage();
         let reminding = self.show_today(now);
         let typing = self.keep_typing(now);
         let lyrics_open = self
@@ -1938,6 +1943,35 @@ impl Inner {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs() as i64);
             top.ui.set_agents(agents.summary().as_ref(), now);
+        }
+    }
+
+    /// Show the Screen time log while the feature is installed. The log is
+    /// only copied while its tab is open, and when it or the day changed.
+    fn show_usage(&mut self) {
+        let (installed, skip) = {
+            let runtime = self.runtime.borrow();
+            let settings = runtime.settings();
+            (
+                settings.is_installed(Feature::ScreenTime),
+                settings.screen_time.skip.clone(),
+            )
+        };
+        let Some(top) = self.top.as_mut() else {
+            return;
+        };
+        top.ui.set_usage_on(installed);
+        if !installed {
+            top.usage_shown = None;
+            return;
+        }
+        if top.hidden || top.ui.tab() != Tab::ScreenTime {
+            return;
+        }
+        let now = (crate::screen_time::version(), crate::screen_time::today());
+        if top.usage_shown != Some(now) {
+            top.usage_shown = Some(now);
+            top.ui.set_usage(&crate::screen_time::shown(&skip), now.1);
         }
     }
 
@@ -3563,8 +3597,9 @@ fn widened(size: (f32, f32), width: f32) -> (f32, f32) {
 pub struct PreviewAsk {
     pub island: zeta_settings::IslandSettings,
     pub tab: Tab,
-    /// Timer, mixer, system, downloads, workspace and agents are installed.
-    pub on: [bool; 6],
+    /// Timer, mixer, system, downloads, workspace, agents and screen time
+    /// are installed.
+    pub on: [bool; 7],
     /// The room the picture has on the page, in pixels; nothing for as it comes.
     pub room: (u32, u32),
     pub shelf: Vec<Item>,
@@ -3599,7 +3634,7 @@ impl Preview {
     pub fn draw(&self, ask: &PreviewAsk, done: impl FnOnce(Image) + 'static) {
         use zeta_ui::island::quick;
         let (ui, tab, island) = (&self.ui, ask.tab, &ask.island);
-        let [timer, mixer, system, downloads, workspace, agents] = ask.on;
+        let [timer, mixer, system, downloads, workspace, agents, usage] = ask.on;
         ui.set_sections(&quick::shown(&island.sections, &island.hidden_sections));
         ui.set_tiles(&tiles(&ask.shelf), |_| None);
         let scene = match tab {
@@ -3611,6 +3646,7 @@ impl Preview {
             Tab::Downloads => "downloads",
             Tab::Workspace => "workspace",
             Tab::Agents => "agents",
+            Tab::ScreenTime => "screentime",
             Tab::Shelf | Tab::Explore => "open",
         };
         smoke_tab(ui, scene, &[]);
@@ -3630,6 +3666,7 @@ impl Preview {
         ui.set_system_on(system || tab == Tab::System);
         ui.set_downloads_on(downloads || tab == Tab::Downloads);
         ui.set_agents_on(agents || tab == Tab::Agents);
+        ui.set_usage_on(usage || tab == Tab::ScreenTime);
         ui.set_today_on(workspace || tab == Tab::Workspace);
         ui.set_tab(tab);
         ui.set_menu_grid(island.menu == "grid");
@@ -3903,6 +3940,12 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
         ("downloads", Pose::open(music::downloads_height(5)), false),
         ("rest-downloading", Pose::Rest { wide: true }, false),
         ("agents", Pose::open(music::AGENTS_HEIGHT), false),
+        ("screentime", Pose::open(music::SCREEN_TIME_HEIGHT), false),
+        (
+            "screentime-week",
+            Pose::open(music::SCREEN_TIME_HEIGHT),
+            false,
+        ),
         (
             "explore",
             Pose::open(zeta_ui::island::quick::explore_height(9)),
@@ -4054,7 +4097,7 @@ fn smoke_preview(
     let ask = PreviewAsk {
         island,
         tab,
-        on: [true, true, true, false, true, false],
+        on: [true, true, true, false, true, false, false],
         room: if turn == 0 { (0, 0) } else { (460, 280) },
         shelf: Vec::new(),
     };
@@ -4294,6 +4337,17 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
             } else {
                 Tab::Music
             });
+        }
+        "screentime" | "screentime-week" => {
+            ui.set_system_on(true);
+            ui.set_usage_on(true);
+            ui.set_tab(Tab::ScreenTime);
+            ui.set_usage_icons(usage_icon);
+            let today = 20_781;
+            ui.set_usage(&smoke_usage(today), today);
+            if name == "screentime-week" {
+                ui.show_usage_week(5);
+            }
         }
         "agents" => {
             ui.set_system_on(true);
@@ -4923,6 +4977,65 @@ fn smoke_samples(dir: &std::path::Path) -> std::io::Result<Vec<PathBuf>> {
     let report = dir.join("Quarterly report.pdf");
     std::fs::write(&report, "%PDF-1.4\n% sample\n")?;
     Ok(vec![report, notes, picture])
+}
+
+/// A program's icon for the Screen time tab, as the shell draws it.
+fn usage_icon(path: &str) -> Option<zeta_ui::island::IconPixels> {
+    let icon = zeta_win::icons::file_icon(std::path::Path::new(path))?;
+    Some((icon.width, icon.height, icon.rgba))
+}
+
+/// A week of sample screen time; the icons are real when the programs are
+/// on this PC, and letters when they are not.
+pub fn smoke_usage(today: i64) -> zeta_usage::Log {
+    let windir = std::env::var("WINDIR").unwrap_or_default();
+    let apps = [
+        ("code.exe", "Visual Studio Code", "explorer.exe", 100),
+        ("arc.exe", "Arc", "notepad.exe", 62),
+        ("discord.exe", "Discord", "HelpPane.exe", 31),
+        ("spotify.exe", "Spotify", "hh.exe", 18),
+        ("explorer.exe", "File Explorer", "write.exe", 9),
+        ("figma.exe", "Figma", "nowhere.exe", 6),
+        ("slack.exe", "Slack", "winhlp32.exe", 3),
+    ];
+    let mut log = zeta_usage::Log::default();
+    for (back, minutes) in [
+        (0, 252),
+        (1, 318),
+        (2, 95),
+        (3, 0),
+        (4, 401),
+        (5, 276),
+        (6, 188),
+    ] {
+        if minutes == 0 {
+            continue;
+        }
+        let day = log
+            .days
+            .entry(zeta_usage::day_key(today - back))
+            .or_default();
+        let weight: u32 = apps.iter().map(|a| a.3).sum();
+        for (key, name, file, share) in apps {
+            day.apps.insert(
+                key.into(),
+                zeta_usage::App {
+                    name: name.into(),
+                    path: format!("{windir}\\{file}"),
+                    secs: minutes * 60 * share / weight,
+                    opens: share,
+                },
+            );
+        }
+        day.hours = [
+            0, 0, 0, 0, 0, 0, 0, 0, 5, 38, 52, 60, 24, 0, 41, 60, 47, 12, 0, 0, 30, 44, 8, 0,
+        ]
+        .iter()
+        .map(|m| m * 60 * minutes / 421)
+        .map(|secs: u32| secs.min(3600))
+        .collect();
+    }
+    log
 }
 
 fn smoke_agents() -> zeta_agents::Summary {

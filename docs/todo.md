@@ -16,7 +16,7 @@ they land.
 - [x] Update check: reads `zeta.zerro.dev/version.json` once a day, shows
       "Zeta X is available" on Home and General. The site still has to
       publish that file.
-- [ ] Website catches up with `docs/website-updates.md` (count is 39).
+- [ ] Website catches up with `docs/website-updates.md` (count is 40).
 - [x] Tray flyout restyled like the website's.
 
 ## Island redesign (in progress)
@@ -42,6 +42,10 @@ they land.
 ## Later (add-ons after release)
 
 Small and useful:
+- [x] Screen time: how long each app was in front, per day, as an island
+      section and a settings page. Zeta's own, not in Vorssaint.
+- [ ] Screen time extras: a daily limit per app with a reminder on the
+      island, time per website in browsers, a weekly summary.
 - [ ] Quick toggles: Wi-Fi, Bluetooth, dark mode, night light.
 - [ ] Switcher: an Alt+Tab-style window picker (the Command bar already finds
       windows by name).

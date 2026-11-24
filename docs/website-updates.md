@@ -9,11 +9,36 @@ features, product claims only from `src/content/features/*.md`, name only in
 `site.config.ts`, and run `npm run build` (the SEO check) before pushing.
 
 The site's feature count and the demo's `IMPLEMENTED` list should match the
-app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-12 that is
-**39**: the site's list minus `quickLauncher`, plus `screenRecorder`,
-`appUpdates`, `connectedDevices` and `brightness` (shown as Displays).
+app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-24 that is
+**40**: the site's list minus `quickLauncher`, plus `screenRecorder`,
+`appUpdates`, `connectedDevices`, `brightness` (shown as Displays) and
+`screenTime`.
 
 ## To do
+
+### 2026-11-24 · Screen time (new feature, not in Vorssaint)
+
+- New feature **Screen time** (`screenTime`, Everyday tools; the count is
+  now 40). It shows how long each app was in front, per day. It is Zeta's
+  own: the macOS app has nothing like it, so the feature list needs a new
+  entry rather than a renamed one.
+- **Island section "Screen time"** (clock icon, indigo tile in Explore):
+  on the left the day's total ("4h 11m"), a line under it ("7 apps · you
+  average 4h 15m a day", or "1h 2m more than your average" for another
+  day), a Day/Week switch, and bars: the day's 24 hours, or the last seven
+  days (click a day to see it). On the right the apps, most used first,
+  each with its icon, its time and a bar in the icon's own colour.
+- **Settings page** (Everyday tools > Screen time): today's total and apps
+  ("1h 50m · opened 12 times") with Leave out on each, Away after (1, 2, 3,
+  5 or 10 minutes; 3 by default), Keep counting while sound plays (on by
+  default: a video, call or game in the front app counts with no input),
+  the apps left out with Count again, and Delete history.
+- For the privacy text: it notes only which program is in front, every two
+  seconds. No window titles, web addresses or keystrokes; nothing leaves
+  the PC. The lock screen, sleep and time away are not counted. 90 days
+  are kept in `usage.json` in Zeta's data folder.
+- Not built: per-site time in browsers, app limits and reminders, a weekly
+  report. Do not claim them.
 
 ### 2026-11-23 · Update check (the site must publish a file)
 

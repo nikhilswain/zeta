@@ -21,7 +21,7 @@ pub use permission::Permission;
 pub use windows_generated::{WindowsSupport, windows_support};
 
 /// The features that have a working Windows implementation today.
-pub const IMPLEMENTED: [Feature; 39] = [
+pub const IMPLEMENTED: [Feature; 40] = [
     Feature::KeepAwake,
     Feature::WindowLayout,
     Feature::ClipboardHistory,
@@ -61,6 +61,7 @@ pub const IMPLEMENTED: [Feature; 39] = [
     Feature::TextSnippets,
     Feature::MouseNavigation,
     Feature::NotchAgents,
+    Feature::ScreenTime,
 ];
 
 pub fn is_implemented(feature: Feature) -> bool {
@@ -109,10 +110,10 @@ mod windows_support_tests {
     }
 
     #[test]
-    fn native_plus_adapt_is_67() {
+    fn native_plus_adapt_is_68() {
         assert_eq!(
             count(WindowsSupport::Native) + count(WindowsSupport::Adapt),
-            67
+            68
         );
     }
 

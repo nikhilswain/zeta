@@ -86,6 +86,7 @@ fn section_installed(runtime: &Runtime, key: &str) -> bool {
         "system" => runtime.measures().iter().any(|on| *on),
         "downloads" => settings.is_installed(Feature::NotchDownloads),
         "agents" => settings.is_installed(Feature::NotchAgents),
+        "screentime" => settings.is_installed(Feature::ScreenTime),
         _ => true,
     }
 }
@@ -143,6 +144,7 @@ fn sync_preview(ui: &Rc<SettingsUi>, runtime: &Runtime, state: &PreviewState) {
             "downloads",
             "workspace",
             "agents",
+            "screentime",
         ]
         .map(|key| section_installed(runtime, key)),
         room: ui.island_preview_room(),
@@ -234,6 +236,14 @@ impl UiHost {
         if let Some(ui) = &self.ui {
             ui.smoke_processes();
         }
+    }
+
+    /// A sample day for the screenshot run; nothing is tracked then.
+    pub fn smoke_screen_time(&self) {
+        let Some(ui) = &self.ui else { return };
+        let today = 20_781;
+        ui.set_screen_time(&crate::island_host::smoke_usage(today), today);
+        ui.set_screen_time_options(3, true, &["Steam".into()]);
     }
 
     /// Sample screens for the screenshot run; no monitor is asked.
@@ -1266,6 +1276,39 @@ impl UiHost {
             runtime.borrow_mut().update(|s| s.screenshot.copy = on);
         });
 
+        let runtime = self.runtime.clone();
+        ui.on_screen_time(move |change| {
+            use zeta_ui::window::ScreenTimeChange;
+            match change {
+                ScreenTimeChange::IdleMinutes(minutes) => {
+                    runtime
+                        .borrow_mut()
+                        .update(|s| s.screen_time.idle_minutes = minutes);
+                }
+                ScreenTimeChange::CountSound(on) => {
+                    runtime
+                        .borrow_mut()
+                        .update(|s| s.screen_time.count_sound = on);
+                }
+                ScreenTimeChange::Skip(key) => {
+                    runtime.borrow_mut().update(|s| {
+                        if !s.screen_time.skip.contains(&key) {
+                            s.screen_time.skip.push(key);
+                        }
+                    });
+                }
+                ScreenTimeChange::CountAgain(index) => {
+                    runtime.borrow_mut().update(|s| {
+                        if index < s.screen_time.skip.len() {
+                            s.screen_time.skip.remove(index);
+                        }
+                    });
+                }
+                ScreenTimeChange::Clear => crate::screen_time::clear(),
+            }
+            crate::screen_time::touch();
+        });
+
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
         ui.on_recorder(move |change| {
             use zeta_ui::window::RecorderChange;
@@ -1814,6 +1857,21 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
         let send = ui.apps_sink();
         std::thread::spawn(move || crate::uninstaller::list(send));
     }
+    if runtime.settings().is_installed(Feature::ScreenTime) {
+        thread_local! {
+            static SHOWN: std::cell::Cell<Option<(u64, i64)>> = const { std::cell::Cell::new(None) };
+        }
+        let now = (crate::screen_time::version(), crate::screen_time::today());
+        if SHOWN.replace(Some(now)) != Some(now) {
+            let options = &runtime.settings().screen_time;
+            ui.set_screen_time(&crate::screen_time::shown(&options.skip), now.1);
+            ui.set_screen_time_options(
+                options.idle_minutes,
+                options.count_sound,
+                &crate::screen_time::names(&options.skip),
+            );
+        }
+    }
     if ui.showing(PageId::Displays)
         && runtime.settings().is_installed(Feature::Brightness)
         && ui.displays_wants_read()
@@ -2353,6 +2411,7 @@ impl StatusSource for Runtime {
             PageId::Recorder => "Record part of the screen to a video".into(),
             PageId::AppUpdates => "Every app winget can update, one click each".into(),
             PageId::Displays => "Brightness, picture mode and input for each screen".into(),
+            PageId::ScreenTime => "How long you use each app, per day".into(),
             PageId::Scratchpad => "Notes one shortcut away".into(),
             PageId::ColorPicker => "Copy any color on screen".into(),
             PageId::Snippets => "Short triggers that type longer text".into(),

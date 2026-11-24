@@ -91,5 +91,6 @@ pub fn windows_support(feature: Feature) -> WindowsSupport {
         Feature::MonitorPower => WindowsSupport::Native,
         Feature::ConnectedDevices => WindowsSupport::Adapt,
         Feature::FanControl => WindowsSupport::Drop,
+        Feature::ScreenTime => WindowsSupport::Native,
     }
 }

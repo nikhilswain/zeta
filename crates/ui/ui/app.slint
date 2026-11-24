@@ -23,6 +23,7 @@ import { ScreenshotPage, Snaps } from "pages/screenshot.slint";
 import { RecorderPage, Recorder } from "pages/recorder.slint";
 import { AppUpdatesPage, Updates, UpdateRowData } from "pages/app-updates.slint";
 import { DisplaysPage, Displays, DisplayData } from "pages/displays.slint";
+import { ScreenTimePage, ScreenTime, UsageAppData } from "pages/screen-time.slint";
 import { SnippetsPage, Snips, SnippetRowData } from "pages/snippets.slint";
 import { ColorPickerPage, Swatches, SwatchData } from "pages/color-picker.slint";
 import { CleanUrlPage, CleanUrl, PickerParamData, RuleRowData, RuleGroupData } from "pages/clean-url.slint";
@@ -34,7 +35,7 @@ export { TextGrab, GrabToast } from "text-grab.slint";
 export { ShotEditor, ToolData } from "snap.slint";
 export { RecordPill } from "recorder.slint";
 export { Island, ShelfTileData, ClipEntryData, MusicData, OutputData, LyricsData, TimerData, ChannelData, CardData, RowData } from "island.slint";
-export { Displays, DisplayData, Updates, UpdateRowData, Shortcuts, Commands, ScreenText, Snaps, Recorder, Pins, PinRowData, Snips, SnippetRowData, Swatches, SwatchData, Pad, FeedRowData, Ports, PortRowData, Procs, ProcRowData, Sweep, CleanRowData, Apps, AppRowData, Wheel, Notch, SectionRow, CleanUrl, PickerParamData, RuleRowData, RuleGroupData, Nav, NavEntry, Crumb, SearchRow, Motion, Home, HomeCardData, ReleaseData, Features, FeatureRowData, FeatureGroupData, Gauges, MeasureData, General, Awake, WindowLayout, ShortcutData, Clips, ClipRowData }
+export { ScreenTime, UsageAppData, Displays, DisplayData, Updates, UpdateRowData, Shortcuts, Commands, ScreenText, Snaps, Recorder, Pins, PinRowData, Snips, SnippetRowData, Swatches, SwatchData, Pad, FeedRowData, Ports, PortRowData, Procs, ProcRowData, Sweep, CleanRowData, Apps, AppRowData, Wheel, Notch, SectionRow, CleanUrl, PickerParamData, RuleRowData, RuleGroupData, Nav, NavEntry, Crumb, SearchRow, Motion, Home, HomeCardData, ReleaseData, Features, FeatureRowData, FeatureGroupData, Gauges, MeasureData, General, Awake, WindowLayout, ShortcutData, Clips, ClipRowData }
 
 export component SettingsWindow inherits Window {
     /// False when Windows gives us no Mica (transparency off, high contrast, Windows 10).
@@ -79,6 +80,7 @@ export component SettingsWindow inherits Window {
         if Nav.current == "recorder": RecorderPage { }
         if Nav.current == "app-updates": AppUpdatesPage { }
         if Nav.current == "displays": DisplaysPage { }
+        if Nav.current == "screen-time": ScreenTimePage { }
         // The Monitor group has one page of its own, not a list of pages.
         if Nav.current == "monitor": MonitorPage { }
         // Every other key is a sidebar group (windowsDock, mouseKeyboard, ...).
@@ -86,7 +88,7 @@ export component SettingsWindow inherits Window {
             && Nav.current != "keep-awake" && Nav.current != "window-layout"
             && Nav.current != "clipboard" && Nav.current != "clean-url"
             && Nav.current != "scrolling" && Nav.current != "island" && Nav.current != "ports" && Nav.current != "processes" && Nav.current != "cleaner" && Nav.current != "uninstaller" && Nav.current != "scratchpad"
-            && Nav.current != "color-picker" && Nav.current != "snippets" && Nav.current != "command-bar" && Nav.current != "screen-text" && Nav.current != "screenshot" && Nav.current != "recorder" && Nav.current != "app-updates" && Nav.current != "displays"
+            && Nav.current != "color-picker" && Nav.current != "snippets" && Nav.current != "command-bar" && Nav.current != "screen-text" && Nav.current != "screenshot" && Nav.current != "recorder" && Nav.current != "app-updates" && Nav.current != "displays" && Nav.current != "screen-time"
             && Nav.current != "monitor": GroupPage { group: Nav.current; }
     }
     TipLayer {

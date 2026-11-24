@@ -31,9 +31,9 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn catalog_size_matches_upstream() {
-        assert_eq!(COUNT, 79);
-        assert_eq!(Feature::ALL.len(), 79);
+    fn catalog_is_upstream_plus_our_own() {
+        assert_eq!(COUNT, 80);
+        assert_eq!(Feature::ALL.len(), 80);
     }
 
     #[test]
@@ -46,7 +46,7 @@ mod tests {
             assert!(!id.is_empty());
             assert!(
                 id.chars().next().is_some_and(|c| c.is_ascii_lowercase()),
-                "upstream ids are lowerCamelCase: {id}"
+                "ids are lowerCamelCase: {id}"
             );
         }
         assert_eq!(Feature::from_id("notAFeature"), None);
@@ -61,7 +61,7 @@ mod tests {
             (FeatureGroup::ClipboardFiles, 7),
             (FeatureGroup::Sound, 5),
             (FeatureGroup::EnergyDisplay, 4),
-            (FeatureGroup::Tools, 16),
+            (FeatureGroup::Tools, 17),
             (FeatureGroup::Developer, 4),
             (FeatureGroup::DynamicIsland, 13),
             (FeatureGroup::Monitor, 8),

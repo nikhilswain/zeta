@@ -13,6 +13,7 @@ pub mod presence;
 pub mod quick;
 pub mod system;
 pub mod today;
+pub mod usage;
 pub mod workspace;
 
 use std::cell::RefCell;
@@ -480,6 +481,86 @@ pub struct IslandUi {
     quick_stale: std::cell::Cell<bool>,
     quick_names: RefCell<std::collections::BTreeMap<String, String>>,
     quick_shown: RefCell<Option<[Vec<String>; 3]>>,
+    usage: Rc<UsageState>,
+}
+
+/// An app's icon as pixels: width, height and RGBA.
+pub type IconPixels = (u32, u32, Vec<u8>);
+/// An app's icon ready to draw, and its bar colour; nothing for no icon.
+type Drawn = Option<(Image, [u8; 3])>;
+type IconLookup = Box<dyn Fn(&str) -> Option<IconPixels>>;
+
+/// What the Screen time tab draws from; shared with its own buttons, which
+/// change the day on show without the host.
+#[derive(Default)]
+struct UsageState {
+    log: RefCell<zeta_usage::Log>,
+    today: std::cell::Cell<i64>,
+    /// How many days before today the week has picked.
+    back: std::cell::Cell<i64>,
+    /// Each program's icon and bar colour, looked up once.
+    icons: RefCell<std::collections::HashMap<String, Drawn>>,
+    lookup: RefCell<Option<IconLookup>>,
+}
+
+impl UsageState {
+    fn fill(&self, window: &crate::Island) {
+        let today = self.today.get();
+        let view = usage::view(&self.log.borrow(), today, today - self.back.get());
+        let rows: Vec<crate::UsageRowData> = view
+            .apps
+            .iter()
+            .map(|app| {
+                let found = self
+                    .icons
+                    .borrow_mut()
+                    .entry(app.path.clone())
+                    .or_insert_with(|| {
+                        let lookup = self.lookup.borrow();
+                        let (width, height, rgba) = lookup.as_ref()?(&app.path)?;
+                        let tint = usage::tint_of(&rgba);
+                        let pixels =
+                            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                                &rgba, width, height,
+                            );
+                        Some((Image::from_rgba8(pixels), tint))
+                    })
+                    .clone();
+                let [r, g, b] = found.as_ref().map_or([200, 200, 205], |f| f.1);
+                crate::UsageRowData {
+                    name: app.name.as_str().into(),
+                    initial: app
+                        .name
+                        .chars()
+                        .next()
+                        .map(|c| c.to_uppercase().to_string())
+                        .unwrap_or_default()
+                        .into(),
+                    time: app.time.as_str().into(),
+                    share: app.share,
+                    has_icon: found.is_some(),
+                    icon: found.map(|f| f.0).unwrap_or_default(),
+                    tint: slint::Color::from_rgb_u8(r, g, b),
+                }
+            })
+            .collect();
+        let week: Vec<crate::UsageDayData> = view
+            .week
+            .iter()
+            .map(|day| crate::UsageDayData {
+                label: day.label.as_str().into(),
+                time: day.time.as_str().into(),
+                fill: day.fill,
+                picked: day.picked,
+            })
+            .collect();
+        window.set_usage_title(view.title.into());
+        window.set_usage_total(view.total.into());
+        window.set_usage_note(view.note.into());
+        window.set_usage_hours(slint::ModelRc::new(VecModel::from(view.hours.to_vec())));
+        window.set_usage_week(slint::ModelRc::new(VecModel::from(week)));
+        window.set_usage_rows(slint::ModelRc::new(VecModel::from(rows)));
+    }
 }
 
 impl IslandUi {
@@ -500,6 +581,26 @@ impl IslandUi {
         let slots = Rc::new(VecModel::default());
         window.set_ws_slots(slots.clone().into());
         window.set_grain(grain());
+        let usage: Rc<UsageState> = Rc::default();
+        {
+            let (state, weak) = (usage.clone(), window.as_weak());
+            window.on_usage_pick(move |index| {
+                state.back.set((6 - i64::from(index)).clamp(0, 6));
+                if let Some(window) = weak.upgrade() {
+                    state.fill(&window);
+                }
+            });
+            let (state, weak) = (usage.clone(), window.as_weak());
+            window.on_usage_viewed(move |view| {
+                // Day is always today; Week remembers the day picked.
+                if view == 0 {
+                    state.back.set(0);
+                }
+                if let Some(window) = weak.upgrade() {
+                    state.fill(&window);
+                }
+            });
+        }
         let ui = Self {
             window,
             mixer_apps,
@@ -515,6 +616,7 @@ impl IslandUi {
             quick_stale: std::cell::Cell::new(false),
             quick_names: RefCell::default(),
             quick_shown: RefCell::default(),
+            usage,
         };
         ui.explore_count();
         Ok(ui)
@@ -786,6 +888,37 @@ impl IslandUi {
         if !on && self.tab() == music::Tab::Agents {
             self.set_tab(music::Tab::Shelf);
         }
+    }
+
+    /// Offer the Screen time tab; without it an open one goes back to the
+    /// shelf.
+    pub fn set_usage_on(&self, on: bool) {
+        self.window.set_usage_on(on);
+        self.explore_count();
+        if !on && self.tab() == music::Tab::ScreenTime {
+            self.set_tab(music::Tab::Shelf);
+        }
+    }
+
+    /// How the Screen time tab finds a program's icon, by its path.
+    pub fn set_usage_icons(&self, lookup: impl Fn(&str) -> Option<IconPixels> + 'static) {
+        *self.usage.lookup.borrow_mut() = Some(Box::new(lookup));
+    }
+
+    /// Show the usage log as it is now; `today` is the local day number.
+    pub fn set_usage(&self, log: &zeta_usage::Log, today: i64) {
+        if self.usage.today.replace(today) != today {
+            self.usage.back.set(0);
+        }
+        self.usage.log.borrow_mut().clone_from(log);
+        self.usage.fill(&self.window);
+    }
+
+    /// Turn the Screen time tab to its week with one day picked (0 is six
+    /// days ago, 6 today).
+    pub fn show_usage_week(&self, index: i32) {
+        self.window.set_usage_view(1);
+        self.window.invoke_usage_pick(index);
     }
 
     /// `None` while the logs are first read.
@@ -1477,6 +1610,7 @@ impl IslandUi {
             6 => w.get_downloads_on(),
             7 => w.get_today_on(),
             8 => w.get_agents_on(),
+            10 => w.get_usage_on(),
             _ => true,
         };
         let mut tabs: Vec<i32> = self

@@ -12,6 +12,7 @@ zeta-agents.workspace = true
 zeta-cleaner.workspace = true
 zeta-clipboard.workspace = true
 zeta-urlcleaner.workspace = true
+zeta-usage.workspace = true
 zeta-shelf.workspace = true
 zeta-workspace.workspace = true
 slint.workspace = true

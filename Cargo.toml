@@ -18,6 +18,7 @@ members = [
     "crates/timer",
     "crates/ui",
     "crates/urlcleaner",
+    "crates/usage",
     "crates/workspace",
     "crates/win",
     "xtask",
@@ -46,6 +47,7 @@ zeta-snippets = { path = "crates/snippets" }
 zeta-timer = { path = "crates/timer" }
 zeta-ui = { path = "crates/ui" }
 zeta-urlcleaner = { path = "crates/urlcleaner" }
+zeta-usage = { path = "crates/usage" }
 zeta-win = { path = "crates/win" }
 zeta-workspace = { path = "crates/workspace" }
 serde = { version = "1", features = ["derive"] }

@@ -1,0 +1,153 @@
+// Screen time: today's apps, what counts as away, apps left out, history.
+
+import { Button, ComboBox, Palette } from "std-widgets.slint";
+import { CardGroup, InfoBar, OnOffSwitch, SettingCard, Tone } from "../controls.slint";
+
+export struct UsageAppData {
+    name: string,
+    /// "1h 50m · opened 12 times"
+    detail: string,
+}
+
+export global ScreenTime {
+    /// "4h 12m today"
+    in property <string> total;
+    in property <string> note;
+    /// Today's apps, the most used first.
+    in property <[UsageAppData]> apps;
+    /// The apps left out, by name.
+    in property <[string]> skipped;
+    /// Which of the away times is chosen.
+    in-out property <int> idle;
+    in-out property <bool> count-sound: true;
+    in-out property <bool> asking;
+    callback set-idle(int);
+    callback set-count-sound(bool);
+    callback skip(int);
+    callback count-again(int);
+    callback clear();
+}
+
+component SectionTitle inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Palette.foreground;
+}
+
+export component ScreenTimePage inherits VerticalLayout {
+    spacing: 4px;
+
+    if ScreenTime.asking: InfoBar {
+        warning: true;
+        asks: true;
+        cancelled => { ScreenTime.asking = false; }
+        message: "Delete every day of screen time recorded so far? It can't be undone.";
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            padding-right: 12px;
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Delete";
+                    primary: true;
+                    clicked => {
+                        ScreenTime.asking = false;
+                        ScreenTime.clear();
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: "Cancel";
+                    clicked => { ScreenTime.asking = false; }
+                }
+            }
+        }
+    }
+    SettingCard {
+        icon: "\u{E823}";
+        title: ScreenTime.total;
+        description: ScreenTime.note;
+    }
+
+    if ScreenTime.apps.length > 0: Rectangle { height: 16px; }
+    if ScreenTime.apps.length > 0: SectionTitle { text: "Today's apps"; }
+    if ScreenTime.apps.length > 0: Rectangle { height: 2px; }
+    if ScreenTime.apps.length > 0: CardGroup {
+        for app[index] in ScreenTime.apps: SettingCard {
+            title: app.name;
+            description: app.detail;
+            Button {
+                text: "Leave out";
+                accessible-label: "Leave out " + app.name;
+                clicked => { ScreenTime.skip(index); }
+            }
+        }
+    }
+
+    Rectangle { height: 16px; }
+    SectionTitle { text: "What counts"; }
+    Rectangle { height: 2px; }
+    CardGroup {
+        SettingCard {
+            icon: "\u{E916}";
+            title: "Away after";
+            description: "With no keyboard or mouse for this long, time stops counting";
+            ComboBox {
+                width: 200px;
+                model: ["1 minute", "2 minutes", "3 minutes", "5 minutes", "10 minutes"];
+                current-index <=> ScreenTime.idle;
+                accessible-label: "Away after";
+                selected => { ScreenTime.set-idle(self.current-index); }
+            }
+        }
+        SettingCard {
+            icon: "\u{E767}";
+            title: "Keep counting while sound plays";
+            description: "A video, a call or a game in the front app counts even when you touch nothing";
+            OnOffSwitch {
+                checked: ScreenTime.count-sound;
+                label: "Keep counting while sound plays";
+                toggled(on) => { ScreenTime.set-count-sound(on); }
+            }
+        }
+    }
+
+    if ScreenTime.skipped.length > 0: Rectangle { height: 16px; }
+    if ScreenTime.skipped.length > 0: SectionTitle { text: "Left out"; }
+    if ScreenTime.skipped.length > 0: Rectangle { height: 2px; }
+    if ScreenTime.skipped.length > 0: CardGroup {
+        for name[index] in ScreenTime.skipped: SettingCard {
+            title: name;
+            description: "Not counted, and not in the list";
+            Button {
+                text: "Count again";
+                accessible-label: "Count " + name + " again";
+                clicked => { ScreenTime.count-again(index); }
+            }
+        }
+    }
+
+    Rectangle { height: 16px; }
+    SectionTitle { text: "History"; }
+    Rectangle { height: 2px; }
+    SettingCard {
+        icon: "\u{E74D}";
+        title: "Delete history";
+        description: "The last 90 days are kept on this PC, in Zeta's data folder";
+        Button {
+            text: "Delete\u{2026}";
+            enabled: !ScreenTime.asking;
+            clicked => { ScreenTime.asking = true; }
+        }
+    }
+    Rectangle { height: 4px; }
+    Text {
+        text: "Zeta notes which program is in front every two seconds. It never reads window titles, web addresses or what you type, and nothing leaves this PC. The lock screen and sleep are not counted. Open the island's Screen time section for the day's hours and the week.";
+        font-size: 12px;
+        color: Tone.secondary-text;
+        wrap: word-wrap;
+    }
+}
