@@ -14,6 +14,7 @@ use zeta_core::Feature;
 use zeta_shelf::Item;
 use zeta_ui::flyout::Rect;
 use zeta_ui::island::Repeat as RepeatView;
+use zeta_ui::island::beat::BARS;
 use zeta_ui::island::calendar as cal;
 use zeta_ui::island::editor::{self, EditorView};
 use zeta_ui::island::glance;
@@ -67,6 +68,9 @@ const PRUNE: Duration = Duration::from_secs(10);
 const THUMB_LIMIT: u64 = 20 * 1024 * 1024;
 /// How often the Music tab's clock moves on.
 const MUSIC_TICK: Duration = Duration::from_millis(500);
+/// How often the output's meter is opened afresh, as the default output
+/// may have changed.
+const METER_REOPEN: Duration = Duration::from_secs(3);
 /// After a jump, the timeline trusts where it was sent this long, while the
 /// app catches up with its own report.
 const SEEK_HOLD: Duration = Duration::from_millis(2000);
@@ -218,6 +222,12 @@ struct Inner {
     /// What is playing, when it was sampled, its cover, and the watcher's
     /// change counter.
     music: Option<(NowPlaying, Instant)>,
+    /// The output's loudness for the resting bars, and when it was last
+    /// opened or tried: the default output can change under it.
+    meter: Option<zeta_win::mixer::Meter>,
+    meter_at: Option<Instant>,
+    beat: zeta_ui::island::beat::Beat,
+    beat_at: Option<Instant>,
     art: Option<Image>,
     music_seen: u64,
     music_gen: u64,
@@ -397,6 +407,10 @@ impl IslandHost {
             clip_signature: Vec::new(),
             clip_thumbs: HashMap::new(),
             music: None,
+            meter: None,
+            meter_at: None,
+            beat: Default::default(),
+            beat_at: None,
             art: None,
             music_seen: 0,
             music_gen: 1,
@@ -1449,6 +1463,7 @@ impl Inner {
         }
         let music = self.music_view(now);
         let playing = music.as_ref().is_some_and(|m| m.playing);
+        let beat = self.beat_now(playing, now);
         let (lyrics_on, online, mixer_on, mic_muted, mic_failed) = {
             let runtime = self.runtime.borrow();
             let settings = runtime.settings();
@@ -1544,6 +1559,9 @@ impl Inner {
                     top.music_gen = self.music_gen;
                     top.music_at = Some(now);
                     top.ui.set_music(music.as_ref());
+                }
+                if playing && !top.presence.is_open() {
+                    top.ui.set_beat(beat);
                 }
                 if top.file_over.get() {
                     top.ui.set_tab(Tab::Shelf);
@@ -2232,6 +2250,28 @@ impl Inner {
     }
 
     /// What the Music tab shows now, its clock run on since the sample.
+    /// The resting bars' heights while something plays, from how loud the
+    /// output is; nothing when Windows will not say.
+    fn beat_now(&mut self, playing: bool, now: Instant) -> Option<[f32; BARS]> {
+        if !playing {
+            (self.meter, self.meter_at, self.beat_at) = (None, None, None);
+            return None;
+        }
+        if self
+            .meter_at
+            .is_none_or(|at| now.duration_since(at) >= METER_REOPEN)
+        {
+            self.meter_at = Some(now);
+            self.meter = zeta_win::mixer::Meter::open().ok();
+        }
+        let peak = self.meter.as_ref()?.peak();
+        let dt = self
+            .beat_at
+            .map_or(0.0, |at| now.duration_since(at).as_secs_f32());
+        self.beat_at = Some(now);
+        Some(self.beat.feed(peak, dt))
+    }
+
     fn music_view(&self, now: Instant) -> Option<MusicView> {
         let (playing, sampled) = self.music.as_ref()?;
         let (from, since) = match self.sought {
@@ -3960,6 +4000,7 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             false,
         ),
         ("rest-playing", Pose::Rest { wide: true }, false),
+        ("at-top-round-playing", Pose::Rest { wide: true }, false),
         (
             "clipboard",
             Pose::open(panel_height(Tab::Clipboard, 0, 4)),
@@ -4533,9 +4574,15 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                 ui.set_system_detail(None);
             }
         }
-        "music" | "music-outputs" | "music-lyrics" | "music-lyrics-ask" | "rest-playing" => {
+        "music"
+        | "music-outputs"
+        | "music-lyrics"
+        | "music-lyrics-ask"
+        | "rest-playing"
+        | "at-top-round-playing" => {
             ui.set_tab(Tab::Music);
             ui.set_music(Some(&music));
+            ui.set_beat(Some([0.55, 0.95, 0.7, 0.4]));
             ui.set_outputs_open(name == "music-outputs");
             ui.set_lyrics_open(name.starts_with("music-lyrics"));
             let lines: Vec<String> = [

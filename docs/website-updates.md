@@ -16,6 +16,13 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-24 that is
 
 ## To do
 
+### 2026-11-24 · Live bars on the closed island
+
+- While something plays, the bars on the closed pill now **move with the
+  sound**: they jump on a beat and sink in a quiet passage (four bars, was
+  three moving on their own).
+- The **drop** and the upright pill on a side edge show the same bars in
+  their middle while something plays; before they showed nothing.
 ### 2026-11-24 · Choose where Zeta is installed
 
 - **Setup asks where to put Zeta.** The first box offers the usual folder

@@ -35,7 +35,7 @@ they land.
 - [ ] Pinned buttons for actions (keep awake, mic, screenshot, record), and
       on every side when the island sits in a corner.
 - [ ] Gestures on the closed island: scroll for volume, swipe to skip.
-- [ ] Live equalizer bars on the closed pill or drop.
+- [x] Live bars on the closed pill and drop, moved by how loud the sound is.
 - [ ] Accessories: a Bluetooth headset's battery when it connects.
 - Later island extras: calendar, notifications, media queue, watch faces.
 

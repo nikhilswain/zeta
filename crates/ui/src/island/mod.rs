@@ -2,6 +2,7 @@
 //! The island: a liquid overlay at the top of the screen holding the shelf.
 
 pub mod agents;
+pub mod beat;
 pub mod calendar;
 pub mod downloads;
 pub mod editor;
@@ -711,6 +712,16 @@ impl IslandUi {
 
     pub fn clip_pinned_only(&self) -> bool {
         self.window.get_clip_pinned()
+    }
+
+    /// The resting bars' heights from the sound itself; `None` when the
+    /// sound cannot be read, and the bars move on their own.
+    pub fn set_beat(&self, levels: Option<[f32; beat::BARS]>) {
+        self.window.set_beat_live(levels.is_some());
+        if let Some(levels) = levels {
+            self.window
+                .set_beat(Rc::new(VecModel::from(levels.to_vec())).into());
+        }
     }
 
     /// `None` when nothing is playing.

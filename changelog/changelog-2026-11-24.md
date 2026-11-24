@@ -10,3 +10,4 @@
 ## Changed
 
 - 16:00 — Dragging the island no longer flashes a second drop beside it: the window now moves on the same frame as its picture.
+- 20:32 — The bars on the closed island move with the sound, and the drop shows them too while something plays.

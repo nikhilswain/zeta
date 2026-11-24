@@ -116,6 +116,28 @@ fn session_path(control: &IAudioSessionControl2, pid: u32) -> Option<String> {
     Some(path)
 }
 
+/// How loud the default output is this moment. Read-only; made and used on
+/// one thread.
+pub struct Meter(IAudioMeterInformation);
+
+impl Meter {
+    pub fn open() -> windows::core::Result<Self> {
+        // SAFETY: plain COM calls on interfaces this thread created.
+        unsafe {
+            let devices: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let device = devices.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
+            Ok(Self(device.Activate(CLSCTX_ALL, None)?))
+        }
+    }
+
+    /// 0..1, the loudest sample of the last few milliseconds.
+    pub fn peak(&self) -> f32 {
+        // SAFETY: as above.
+        unsafe { self.0.GetPeakValue() }.unwrap_or(0.0)
+    }
+}
+
 /// Every app with sound on the default output, one row each, by name (a
 /// steady order, so rows do not jump as apps start and stop); Windows' own
 /// sounds last.

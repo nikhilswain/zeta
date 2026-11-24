@@ -1602,11 +1602,16 @@ component ListRow inherits Rectangle {
 /// Three bars that dance while music plays.
 component Bars inherits Rectangle {
     in property <bool> moving;
-    width: 14px;
+    /// The bars follow `levels`, the sound itself, not a made-up wave.
+    in property <bool> live;
+    in property <[float]> levels;
+    width: 18px;
     height: 12px;
-    property <float> t: root.moving ? animation-tick() / 1ms / 1000 : 0;
-    for i in 3: Rectangle {
-        property <float> level: root.moving ? 0.35 + 0.65 * abs(sin((root.t * 5.5 + i * 1.7) * 1rad)) : 0.35;
+    property <float> t: root.moving && !root.live ? animation-tick() / 1ms / 1000 : 0;
+    for i in 4: Rectangle {
+        property <float> level: !root.moving ? 0.25
+            : root.live ? max(0.2, min(1, root.levels[i]))
+            : 0.35 + 0.65 * abs(sin((root.t * 5.5 + i * 1.7) * 1rad));
         x: i * 5px;
         width: 3px;
         height: root.height * self.level;
@@ -1872,6 +1877,9 @@ export component Island inherits Window {
     callback reveal-file(int);
     callback open-downloads();
     /// Every mic is held muted: the pill says so.
+    /// The resting bars' heights, 0..1, while `beat-live`.
+    in property <[float]> beat;
+    in property <bool> beat-live;
     in property <bool> mic-muted;
     /// A mic would not mute: the pill warns instead.
     in property <bool> mic-failed;
@@ -2025,7 +2033,18 @@ export component Island inherits Window {
             x: parent.width - 12px - self.width;
             y: (parent.height - self.height) / 2;
             moving: root.playing && root.rest-opacity > 0;
+            live: root.beat-live;
+            levels: root.beat;
         }
+    }
+    // Closed as a drop or an upright pill there is no room for more.
+    if root.round && root.playing && !root.timing && !root.fetching: Bars {
+        x: root.pill-x + (root.pill-w - self.width) / 2;
+        y: root.pill-y + (root.pill-h - self.height) / 2;
+        opacity: max(0, 1 - root.content * 3 - root.drop-r / 10px);
+        moving: self.opacity > 0;
+        live: root.beat-live;
+        levels: root.beat;
     }
     if !root.playing && !root.timing && !root.fetching && root.count > 0: HorizontalLayout {
         x: root.pill-x;
@@ -2053,7 +2072,7 @@ export component Island inherits Window {
     // Mics held muted: a red mark on whatever the pill shows, or the pill's
     // whole message when it shows nothing else.
     if root.mic-muted && (root.timing || root.fetching || root.playing || root.count > 0): Icon {
-        x: root.pill-x + root.pill-w - (root.playing && !root.timing && !root.fetching ? 46px : 24px);
+        x: root.pill-x + root.pill-w - (root.playing && !root.timing && !root.fetching ? 50px : 24px);
         y: root.pill-y;
         width: 16px;
         height: root.pill-h;
