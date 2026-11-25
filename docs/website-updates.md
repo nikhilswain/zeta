@@ -16,6 +16,12 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-24 that is
 
 ## To do
 
+### 2026-11-25 · Displays page keeps up
+
+- Fix: the Displays page showed an old brightness after leaving it and
+  coming back, and did not notice a change made in the tray panel. It now
+  asks the screens again each time it is opened.
+
 ### 2026-11-24 · Pinned buttons in corners, and a Screenshot button
 
 - **Pinned buttons no longer vanish when the island sits in a corner or at

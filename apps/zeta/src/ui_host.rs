@@ -1873,10 +1873,10 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
             );
         }
     }
-    if ui.showing(PageId::Displays)
-        && runtime.settings().is_installed(Feature::Brightness)
-        && ui.displays_wants_read()
-    {
+    let displays_shown =
+        ui.showing(PageId::Displays) && runtime.settings().is_installed(Feature::Brightness);
+    let displays_back = ui.displays_visited(displays_shown, crate::displays::last);
+    if displays_shown && (ui.displays_wants_read() || displays_back) {
         crate::displays::know(&runtime.settings().displays);
         crate::displays::submit(zeta_ui::window::DisplaysAction::Read, ui.displays_sink());
     }

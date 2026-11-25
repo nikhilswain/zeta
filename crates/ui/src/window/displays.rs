@@ -69,6 +69,10 @@ struct State {
     items: Vec<DisplayView>,
     loading: bool,
     listed: bool,
+    /// The page is on show; coming back to it asks the screens again.
+    shown: bool,
+    /// Sample screens are on show: no monitor is ever asked.
+    sample: bool,
     status: String,
     /// An input switch waiting for a yes: (screen, position in the list).
     pending: Option<(usize, usize)>,
@@ -233,12 +237,37 @@ impl SettingsUi {
         wants
     }
 
+    /// Tell the page whether it is on show. True when it has just come
+    /// back: its sliders are redrawn from `known` (what was last set, here
+    /// or in the tray flyout) and the screens should be asked again.
+    pub fn displays_visited(
+        &self,
+        showing: bool,
+        known: impl FnOnce() -> Vec<DisplayView>,
+    ) -> bool {
+        let mut back = false;
+        update(false, |s| {
+            back = showing && !s.shown && s.listed && !s.sample;
+            s.shown = showing;
+        });
+        if back {
+            update(true, |s| {
+                let known = known();
+                if known.len() == s.items.len() {
+                    s.items = known;
+                }
+            });
+        }
+        back
+    }
+
     /// Sample screens for the screenshot run.
     pub fn smoke_displays(&self, items: Vec<DisplayView>) {
         update(true, |s| {
             s.items = items;
             s.listed = true;
             s.loading = false;
+            s.sample = true;
         });
     }
 
@@ -265,7 +294,10 @@ impl SettingsUi {
 
     pub fn on_displays(&self, f: impl Fn(DisplaysAction) + 'static) {
         let g = self.window.global::<Displays>();
-        update(false, |s| s.window = Some(self.window.as_weak()));
+        update(false, |s| {
+            s.window = Some(self.window.as_weak());
+            s.shown = false;
+        });
         let f = Rc::new(f);
         let h = f.clone();
         g.on_refresh(move || {
