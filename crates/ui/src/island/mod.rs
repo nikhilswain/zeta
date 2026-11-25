@@ -1724,8 +1724,9 @@ impl IslandUi {
     }
 
     /// Which switches are on (pinned, awake, microphone muted, recording)
-    /// and which are there to use (keep awake, microphone, recorder).
-    pub fn set_quick_state(&self, lit: [bool; 4], on: [bool; 3]) {
+    /// and which are there to use (keep awake, microphone, recorder,
+    /// screenshot).
+    pub fn set_quick_state(&self, lit: [bool; 4], on: [bool; 4]) {
         let w = &self.window;
         w.set_q_pinned(lit[0]);
         w.set_q_awake(lit[1]);
@@ -1734,6 +1735,7 @@ impl IslandUi {
         w.set_q_awake_on(on[0]);
         w.set_q_mic_on(on[1]);
         w.set_q_record_on(on[2]);
+        w.set_q_snap_on(on[3]);
     }
 
     /// A switch button was pressed: one of `quick::PIN` and the rest.

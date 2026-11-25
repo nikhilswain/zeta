@@ -12,3 +12,4 @@
 
 - 16:00 — Dragging the island no longer flashes a second drop beside it: the window now moves on the same frame as its picture.
 - 20:32 — The bars on the closed island move with the sound, and the drop shows them too while something plays.
+- 21:10 — Pinned island buttons move to a side with room when the island sits in a corner or at the bottom, and Screenshot can be pinned.

@@ -1673,6 +1673,7 @@ export component Island inherits Window {
     in property <bool> q-awake-on;
     in property <bool> q-mic-on;
     in property <bool> q-record-on;
+    in property <bool> q-snap-on;
     callback quick-action(int);
     /// The tab to go back to from Explore.
     property <int> last-tab;
@@ -1682,12 +1683,24 @@ export component Island inherits Window {
     property <bool> quick-room-left: root.pill-x >= 60px;
     property <bool> quick-room-right: root.pill-x + root.pill-w + 60px <= root.width;
     property <bool> quick-room-below: root.pill-y + root.pill-h + 60px <= root.height;
+    // A side with no room sends its buttons to the far side: a second
+    // column there, or a row above (as `quick::spots` has it).
+    property <bool> quick-room-left2: root.pill-x >= 114px;
+    property <bool> quick-room-right2: root.pill-x + root.pill-w + 114px <= root.width;
+    property <bool> quick-left-ok: root.quick-room-left || (root.quick-right.length > 0 ? root.quick-room-right2 : root.quick-room-right);
+    property <bool> quick-right-ok: root.quick-room-right || (root.quick-left.length > 0 ? root.quick-room-left2 : root.quick-room-left);
+    property <bool> quick-bottom-ok: root.quick-room-below || root.pill-y >= 60px;
+    property <length> quick-left-x: root.quick-room-left ? root.pill-x - 56px
+        : root.pill-x + root.pill-w + 12px + (root.quick-right.length > 0 ? 54px : 0px);
+    property <length> quick-right-x: root.quick-room-right ? root.pill-x + root.pill-w + 12px
+        : root.pill-x - 56px - (root.quick-left.length > 0 ? 54px : 0px);
+    property <length> quick-bottom-y: root.quick-room-below ? root.pill-y + root.pill-h + 12px : root.pill-y - 56px;
     pure function tab-name(tab: int) -> string {
         tab == 9 ? "Explore" : tab == 0 ? "Shelf" : tab == 1 ? "Clipboard" : tab == 2 ? "Music" : tab == 3 ? "Timer" : tab == 4 ? "Mixer" : tab == 5 ? "System" : tab == 6 ? "Downloads" : tab == 8 ? "Agents" : tab == 10 ? "Screen time" : "Workspace"
     }
     /// The section a pinned button opens is on offer.
     pure function quick-ok(kind: int) -> bool {
-        kind == -1 || kind == -2 || (kind >= 0 && kind <= 2) || (kind == 3 && root.timer-on) || (kind == 4 && root.mixer-on) || (kind == 5 && root.system-on) || (kind == 6 && root.downloads-on) || (kind == 7 && root.today-on) || (kind == 8 && root.agents-on) || (kind == 10 && root.usage-on) || kind == -3 || (kind == -4 && root.q-awake-on) || (kind == -5 && root.q-mic-on) || (kind == -6 && root.q-record-on)
+        kind == -1 || kind == -2 || (kind >= 0 && kind <= 2) || (kind == 3 && root.timer-on) || (kind == 4 && root.mixer-on) || (kind == 5 && root.system-on) || (kind == 6 && root.downloads-on) || (kind == 7 && root.today-on) || (kind == 8 && root.agents-on) || (kind == 10 && root.usage-on) || kind == -3 || (kind == -4 && root.q-awake-on) || (kind == -5 && root.q-mic-on) || (kind == -6 && root.q-record-on) || (kind == -7 && root.q-snap-on)
     }
     pure function quick-lit(kind: int) -> bool {
         kind == root.tab || (kind == -3 && root.q-pinned) || (kind == -4 && root.q-awake) || (kind == -5 && root.q-muted) || (kind == -6 && root.q-recording)
@@ -3496,11 +3509,11 @@ export component Island inherits Window {
         width: root.width;
         height: root.height;
     }
-    // Buttons pinned around the open island; a side with no room has none.
+    // Buttons pinned around the open island.
     for q[i] in root.quick-left: QuickButton {
-        x: root.pill-x - 56px;
+        x: root.quick-left-x;
         y: root.pill-y + 8px + i * 54px;
-        visible: root.quick-show > 0 && root.quick-room-left && root.quick-ok(q.kind);
+        visible: root.quick-show > 0 && root.quick-left-ok && root.quick-ok(q.kind);
         opacity: root.quick-show;
         icon: q.kind == -1 && root.tab == 9 ? "\u{E7A7}" : q.icon;
         label: q.kind == -1 && root.tab == 9 ? "Back" : q.label;
@@ -3508,9 +3521,9 @@ export component Island inherits Window {
         clicked => { root.quick-act(q.kind); }
     }
     for q[i] in root.quick-right: QuickButton {
-        x: root.pill-x + root.pill-w + 12px;
+        x: root.quick-right-x;
         y: root.pill-y + 8px + i * 54px;
-        visible: root.quick-show > 0 && root.quick-room-right && root.quick-ok(q.kind);
+        visible: root.quick-show > 0 && root.quick-right-ok && root.quick-ok(q.kind);
         opacity: root.quick-show;
         icon: q.kind == -1 && root.tab == 9 ? "\u{E7A7}" : q.icon;
         label: q.kind == -1 && root.tab == 9 ? "Back" : q.label;
@@ -3519,8 +3532,8 @@ export component Island inherits Window {
     }
     for q[i] in root.quick-bottom: QuickButton {
         x: root.pill-x + root.pill-w / 2 + (i - (root.quick-bottom.length - 1) / 2) * 54px - 22px;
-        y: root.pill-y + root.pill-h + 12px;
-        visible: root.quick-show > 0 && root.quick-room-below && root.quick-ok(q.kind);
+        y: root.quick-bottom-y;
+        visible: root.quick-show > 0 && root.quick-bottom-ok && root.quick-ok(q.kind);
         opacity: root.quick-show;
         icon: q.kind == -1 && root.tab == 9 ? "\u{E7A7}" : q.icon;
         label: q.kind == -1 && root.tab == 9 ? "Back" : q.label;

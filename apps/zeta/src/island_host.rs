@@ -1010,6 +1010,18 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
                     crate::recorder::toggle(&settings, dark);
                 });
             }
+            quick::SNAP => {
+                let settings = rt.borrow().settings().clone();
+                if !settings.is_installed(Feature::Screenshot) {
+                    return;
+                }
+                let dark = crate::ui_host::is_dark(settings.appearance);
+                keep.pinned.set(false);
+                keep.close_island.set(true);
+                slint::Timer::single_shot(Duration::from_millis(350), move || {
+                    crate::snap::start(dark, settings.screenshot.copy);
+                });
+            }
             _ => {}
         }
     });
@@ -1445,6 +1457,7 @@ impl Inner {
                         settings.is_installed(Feature::KeepAwake),
                         settings.is_installed(Feature::MicMute),
                         settings.is_installed(Feature::ScreenRecorder),
+                        settings.is_installed(Feature::Screenshot),
                     ],
                 ),
             )
@@ -4103,6 +4116,16 @@ pub fn smoke(data_root: &std::path::Path) -> i32 {
             false,
         ),
         ("quick", Pose::open(panel_height(Tab::Music, 0, 0)), false),
+        (
+            "at-top-left-quick",
+            Pose::open(panel_height(Tab::Music, 0, 0)),
+            false,
+        ),
+        (
+            "at-bottom-quick",
+            Pose::open(panel_height(Tab::Music, 0, 0)),
+            false,
+        ),
         ("workspace", workspace_pose(), false),
         ("rest-reminder", Pose::Rest { wide: true }, true),
         ("rest-evening", Pose::Rest { wide: true }, true),
@@ -4475,7 +4498,7 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                 ],
             );
         }
-        "explore" | "quick" => {
+        "explore" | "quick" | "at-top-left-quick" | "at-bottom-quick" => {
             ui.set_system_on(true);
             ui.set_mixer_on(true);
             ui.set_downloads_on(true);
@@ -4486,7 +4509,7 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                 vec!["settings".into(), "mixer".into()],
                 vec!["music".into(), "pin".into(), "awake".into()],
             ]));
-            ui.set_quick_state([true, false, false, false], [true, false, false]);
+            ui.set_quick_state([true, false, false, false], [true, false, false, true]);
             ui.explore_count();
             ui.set_tab(if name == "explore" {
                 Tab::Explore

@@ -5,7 +5,7 @@
 /// What a tile or a pinned button does: (key, name, icon, kind). The kind
 /// is the tab's index, -1 for Explore, -2 for Settings, or one of the
 /// switches below.
-pub const ACTIONS: [(&str, &str, &str, i32); 16] = [
+pub const ACTIONS: [(&str, &str, &str, i32); 17] = [
     ("explore", "Explore", "\u{E8A9}", -1),
     ("settings", "Settings", "\u{E713}", -2),
     ("workspace", "Workspace", "\u{E8A1}", 7),
@@ -22,14 +22,16 @@ pub const ACTIONS: [(&str, &str, &str, i32); 16] = [
     ("awake", "Keep awake", "\u{E708}", AWAKE),
     ("mic", "Mute mic", "\u{E720}", MIC),
     ("record", "Record", "\u{E714}", RECORD),
+    ("screenshot", "Screenshot", "\u{E722}", SNAP),
 ];
 
 /// Keep the island open; keep the PC awake; mute the microphone; start or
-/// stop a screen recording.
+/// stop a screen recording; take a screenshot.
 pub const PIN: i32 = -3;
 pub const AWAKE: i32 = -4;
 pub const MIC: i32 = -5;
 pub const RECORD: i32 = -6;
+pub const SNAP: i32 = -7;
 
 /// How wide the open island may be made.
 pub const WIDTHS: (f32, f32) = (520.0, 660.0);
@@ -166,39 +168,56 @@ pub struct Box {
     pub h: f32,
 }
 
-/// Where each side's buttons go around `pill` in a window of `window`:
-/// (centre x, centre y) for left, right and below, or nothing for a side
-/// with no room. The island's own drawing follows the same rule.
+/// Where each group of buttons goes around `pill` in a window of `window`:
+/// (centre x, centre y) for the left, right and bottom groups. A group
+/// whose side has no room (the island sits in a corner or at the bottom)
+/// moves to the far side: a second column, or a row above. Nothing when
+/// that has no room either. The island's own drawing follows the same rule.
 pub fn spots(pill: Box, window: (f32, f32), counts: [usize; 3]) -> [Vec<(f32, f32)>; 3] {
-    let reach = GAP + DIAMETER;
+    let reach = GAP + DIAMETER + EDGE;
     let column = |cx: f32, n: usize| -> Vec<(f32, f32)> {
         (0..n)
             .map(|i| (cx, pill.y + INSET + DIAMETER / 2.0 + i as f32 * STEP))
             .collect()
     };
-    let left = if pill.x >= reach + EDGE {
-        column(pill.x - GAP - DIAMETER / 2.0, counts[0])
+    // `nth`: 0 for the column next to the island, 1 for the one beyond.
+    let room_left = |nth: f32| pill.x >= reach + nth * STEP;
+    let room_right = |nth: f32| pill.x + pill.w + reach + nth * STEP <= window.0;
+    let left_x = |nth: f32| pill.x - GAP - DIAMETER / 2.0 - nth * STEP;
+    let right_x = |nth: f32| pill.x + pill.w + GAP + DIAMETER / 2.0 + nth * STEP;
+    let beyond = |others: usize| if others > 0 { 1.0 } else { 0.0 };
+    let left = if room_left(0.0) {
+        column(left_x(0.0), counts[0])
+    } else if room_right(beyond(counts[1])) {
+        column(right_x(beyond(counts[1])), counts[0])
     } else {
         Vec::new()
     };
-    let right = if pill.x + pill.w + reach + EDGE <= window.0 {
-        column(pill.x + pill.w + GAP + DIAMETER / 2.0, counts[1])
+    let right = if room_right(0.0) {
+        column(right_x(0.0), counts[1])
+    } else if room_left(beyond(counts[0])) {
+        column(left_x(beyond(counts[0])), counts[1])
     } else {
         Vec::new()
     };
-    let below = if pill.y + pill.h + reach + EDGE <= window.1 {
-        let n = counts[2];
+    let row_y = if pill.y + pill.h + reach <= window.1 {
+        Some(pill.y + pill.h + GAP + DIAMETER / 2.0)
+    } else if pill.y >= reach {
+        Some(pill.y - GAP - DIAMETER / 2.0)
+    } else {
+        None
+    };
+    let n = counts[2];
+    let below = row_y.map_or_else(Vec::new, |y| {
         (0..n)
             .map(|i| {
                 (
                     pill.x + pill.w / 2.0 + (i as f32 - (n as f32 - 1.0) / 2.0) * STEP,
-                    pill.y + pill.h + GAP + DIAMETER / 2.0,
+                    y,
                 )
             })
             .collect()
-    } else {
-        Vec::new()
-    };
+    });
     [left, right, below]
 }
 
@@ -206,15 +225,24 @@ pub fn spots(pill: Box, window: (f32, f32), counts: [usize; 3]) -> [Vec<(f32, f3
 /// The gap counts so that crossing it does not close a hovered island.
 pub fn hit(pill: Box, window: (f32, f32), counts: [usize; 3], x: f32, y: f32) -> bool {
     let r = DIAMETER / 2.0 + 3.0;
-    let [left, right, below] = spots(pill, window, counts);
-    let span = |spots: &[(f32, f32)]| {
-        let (first, last) = (spots.first()?, spots.last()?);
-        Some((first.0 - r, first.1 - r, last.0 + r, last.1 + r))
-    };
-    let within = |(x0, y0, x1, y1): (f32, f32, f32, f32)| x >= x0 && x <= x1 && y >= y0 && y <= y1;
-    span(&left).is_some_and(|(x0, y0, _, y1)| within((x0, y0, pill.x, y1)))
-        || span(&right).is_some_and(|(_, y0, x1, y1)| within((pill.x + pill.w, y0, x1, y1)))
-        || span(&below).is_some_and(|(x0, _, x1, y1)| within((x0, pill.y + pill.h, x1, y1)))
+    spots(pill, window, counts).iter().any(|group| {
+        let (Some(first), Some(last)) = (group.first(), group.last()) else {
+            return false;
+        };
+        let (mut x0, mut y0, mut x1, mut y1) = (first.0 - r, first.1 - r, last.0 + r, last.1 + r);
+        // Stretch the group's box to the island's edge on whichever side
+        // of the island it sits.
+        if first.0 < pill.x {
+            x1 = pill.x;
+        } else if first.0 > pill.x + pill.w {
+            x0 = pill.x + pill.w;
+        } else if first.1 > pill.y + pill.h {
+            y0 = pill.y + pill.h;
+        } else {
+            y1 = pill.y;
+        }
+        x >= x0 && x <= x1 && y >= y0 && y <= y1
+    })
 }
 
 #[cfg(test)]
@@ -249,6 +277,38 @@ mod tests {
         let [left, right, below] = spots(wide, WINDOW, [3, 3, 3]);
         assert!(left.is_empty() && right.is_empty() && below.is_empty());
         assert!(!hit(wide, WINDOW, [3, 3, 3], 10.0, 40.0));
+    }
+
+    #[test]
+    fn in_a_corner_buttons_move_to_the_side_with_room() {
+        // Top left: nothing fits on the left.
+        let corner = Box {
+            x: 8.0,
+            y: 8.0,
+            w: 520.0,
+            h: 200.0,
+        };
+        let [left, right, _] = spots(corner, WINDOW, [2, 1, 0]);
+        assert_eq!(right, [(562.0, 38.0)]);
+        assert_eq!(left, [(616.0, 38.0), (616.0, 92.0)], "a second column");
+        assert!(
+            hit(corner, WINDOW, [2, 1, 0], 590.0, 60.0),
+            "between the two"
+        );
+        let [alone, none, _] = spots(corner, WINDOW, [2, 0, 0]);
+        assert_eq!(alone[0], (562.0, 38.0), "the first column when it is free");
+        assert!(none.is_empty());
+        // At the bottom: the row goes above.
+        let low = Box {
+            x: 130.0,
+            y: 172.0,
+            w: 520.0,
+            h: 200.0,
+        };
+        let [_, _, row] = spots(low, WINDOW, [0, 0, 1]);
+        assert_eq!(row, [(390.0, 138.0)]);
+        assert!(hit(low, WINDOW, [0, 0, 1], 390.0, 165.0), "gap above");
+        assert!(!hit(low, WINDOW, [0, 0, 1], 390.0, 100.0));
     }
 
     #[test]

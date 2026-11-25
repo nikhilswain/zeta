@@ -16,6 +16,15 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-24 that is
 
 ## To do
 
+### 2026-11-24 · Pinned buttons in corners, and a Screenshot button
+
+- **Pinned buttons no longer vanish when the island sits in a corner or at
+  the bottom.** A side with no room sends its buttons to the far side (a
+  second column there); with the island at the bottom of the screen, the
+  bottom row sits above it.
+- New pinned action: **Screenshot** (camera icon). It closes the island and
+  starts a screenshot, as the shortcut does. Shown only when Screenshots is
+  installed.
 ### 2026-11-24 · Scroll on the closed island
 
 - **Scroll up or down on the closed island** to change the volume; the pill
