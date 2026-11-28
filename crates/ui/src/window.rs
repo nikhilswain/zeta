@@ -1570,6 +1570,35 @@ impl SettingsUi {
         general.set_update_checking(checking);
     }
 
+    /// What the tray panel can show, for the chips on General.
+    pub fn set_panel_choices(
+        &self,
+        buttons: &[crate::flyout::Choice],
+        sections: &[crate::flyout::Choice],
+    ) {
+        let rows = |choices: &[crate::flyout::Choice]| {
+            let rows: Vec<crate::PanelOption> = choices
+                .iter()
+                .map(|c| crate::PanelOption {
+                    key: c.key.into(),
+                    label: c.label.into(),
+                    on: c.on,
+                })
+                .collect();
+            model(rows)
+        };
+        let general = self.window.global::<General>();
+        general.set_panel_buttons(rows(buttons));
+        general.set_panel_sections(rows(sections));
+    }
+
+    /// `f(key, show)`: a chip was pressed.
+    pub fn on_panel_toggled(&self, f: impl Fn(&str, bool) + 'static) {
+        self.window
+            .global::<General>()
+            .on_panel_toggled(move |key, on| f(key.as_str(), on));
+    }
+
     pub fn set_check_updates(&self, on: bool) {
         self.window.global::<General>().set_check_updates(on);
     }

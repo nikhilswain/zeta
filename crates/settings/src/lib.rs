@@ -94,6 +94,7 @@ pub struct Settings {
     pub recorder: RecorderSettings,
     pub displays: DisplaySettings,
     pub screen_time: ScreenTimeSettings,
+    pub tray_panel: TrayPanelSettings,
     /// Settings window placement; read from the old `panel` key too.
     #[serde(alias = "panel")]
     pub window: WindowSettings,
@@ -408,6 +409,22 @@ impl Default for IslandSettings {
     }
 }
 
+/// The panel that opens from the tray icon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TrayPanelSettings {
+    /// Buttons and sections the owner took out, by key.
+    pub hidden: Vec<String>,
+}
+
+impl Default for TrayPanelSettings {
+    fn default() -> Self {
+        Self {
+            hidden: vec!["clipboard".into()],
+        }
+    }
+}
+
 /// App theme. `System` follows Windows' "Choose your app mode".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -568,6 +585,7 @@ impl Default for Settings {
             cleaner: CleanerSettings::default(),
             command_bar: CommandBarSettings::default(),
             screen_time: ScreenTimeSettings::default(),
+            tray_panel: TrayPanelSettings::default(),
             screenshot: ScreenshotSettings::default(),
             recorder: RecorderSettings::default(),
             displays: DisplaySettings::default(),

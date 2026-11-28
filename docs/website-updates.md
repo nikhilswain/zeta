@@ -16,6 +16,29 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-24 that is
 
 ## To do
 
+### 2026-11-29 · New tray panel
+
+The panel that opens with a click on Zeta's tray icon was redone. Any
+screenshot or description of the old one (three tiles and a long "Recent
+clipboard" list) is out of date.
+
+- **Header**: "Zeta" and a gear that opens Settings (the wide "Open
+  settings" button at the bottom is gone).
+- **Buttons**, three to a row, up to six: Keep awake, Mute mic, Screenshot,
+  Record screen, Clean links, Reverse scroll. Switches light up when on;
+  Screenshot and Record screen close the panel and start at once (Record
+  reads "Stop recording" while one runs). Only installed features show.
+- **Sliders** in one card: **Volume** (new; the speaker icon mutes) and
+  **Brightness** for each screen.
+- **Screen time today**: the day's total and the two most used apps
+  ("3h 12m", "Visual Studio Code 1h 45m · Chrome 52m"); a click opens the
+  Screen time page.
+- **Recent clipboard** is now optional and off by default; when on it shows
+  the last three entries.
+- **You choose what it shows**: Settings > General > Tray panel has a chip
+  for each button and section.
+- Suggested site copy: "One click on the tray icon: your switches, volume,
+  brightness and today's screen time."
 ### 2026-11-25 · Displays page keeps up
 
 - Fix: the Displays page showed an old brightness after leaving it and

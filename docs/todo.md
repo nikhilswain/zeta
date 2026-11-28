@@ -18,6 +18,8 @@ they land.
       publish that file.
 - [ ] Website catches up with `docs/website-updates.md` (count is 40).
 - [x] Tray flyout restyled like the website's.
+- [x] Tray panel redone: buttons, volume, brightness, screen time; the owner
+      chooses what it shows in General.
 
 ## Island redesign (in progress)
 

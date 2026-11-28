@@ -1,4 +1,6 @@
-// The tray flyout: quick toggles and recent clipboard entries, over Acrylic.
+// The panel that opens from the tray icon, over Acrylic: a few buttons, the
+// volume and brightness sliders, today's screen time and, if wanted, the
+// last clipboard entries.
 
 import { Palette, Slider } from "std-widgets.slint";
 import { Icon, Tone, Motion } from "controls.slint";
@@ -8,6 +10,8 @@ export struct TileData {
     label: string,
     icon: string,
     on: bool,
+    /// Pressed, not switched.
+    action: bool,
 }
 
 component TileButton inherits Rectangle {
@@ -15,17 +19,18 @@ component TileButton inherits Rectangle {
     callback toggled(bool);
 
     width: 104px;
-    height: 96px;
+    height: 72px;
     border-radius: 8px;
     background: root.tile.on
         ? (touch.has-hover ? Tone.filled-hover : Tone.filled)
+        : touch.pressed ? Tone.subtle-selected
         : (touch.has-hover ? Tone.card-hover : Tone.card);
     border-width: root.tile.on ? 0px : 1px;
     border-color: Tone.card-border;
     animate background { duration: Motion.fast; }
-    accessible-role: checkbox;
+    accessible-role: button;
     accessible-label: root.tile.label;
-    accessible-checkable: true;
+    accessible-checkable: !root.tile.action;
     accessible-checked: root.tile.on;
     accessible-action-default => { root.toggled(!root.tile.on); }
 
@@ -38,44 +43,43 @@ component TileButton inherits Rectangle {
         width: 20px;
         height: 20px;
         text: root.tile.icon;
-        font-size: 18px;
+        font-size: 16px;
         color: root.tile.on ? Tone.on-filled : Palette.foreground;
     }
     Text {
         x: 12px;
-        y: 44px;
+        y: 40px;
         width: parent.width - 20px;
-        height: 40px;
+        height: 22px;
         text: root.tile.label;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: root.tile.on ? 600 : 400;
-        wrap: word-wrap;
         overflow: elide;
-        vertical-alignment: bottom;
+        vertical-alignment: center;
         color: root.tile.on ? Tone.on-filled : Palette.foreground;
     }
 }
 
-component WideButton inherits Rectangle {
-    in property <string> text;
+component HeaderButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
     callback clicked;
 
-    height: 36px;
+    width: 30px;
+    height: 30px;
     border-radius: 6px;
-    background: touch.pressed ? Tone.subtle-selected : touch.has-hover ? Tone.card-hover : Tone.card;
-    border-width: 1px;
-    border-color: Tone.card-border;
+    background: touch.pressed ? Tone.subtle-selected : touch.has-hover ? Tone.subtle-hover : transparent;
     animate background { duration: Motion.fast; }
     accessible-role: button;
-    accessible-label: root.text;
+    accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
 
     touch := TouchArea {
         clicked => { root.clicked(); }
     }
-    Text {
-        text: root.text;
-        font-size: 13px;
+    Icon {
+        text: root.icon;
+        font-size: 15px;
         color: Palette.foreground;
     }
 }
@@ -86,48 +90,67 @@ export struct ScreenLevel {
     top: int,
 }
 
-component BrightnessRow inherits HorizontalLayout {
-    in property <ScreenLevel> screen;
-    callback moved(int);
+/// A slider with what it sets in front and its value behind.
+component LevelRow inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> name;
+    in property <string> said;
+    /// The icon is a button (the speaker mutes).
+    in property <bool> pressable;
+    in property <bool> dim;
+    callback icon-pressed;
     spacing: 10px;
-    height: 32px;
-    Icon {
-        text: "\u{E706}";
-        font-size: 14px;
-        width: 16px;
-        color: Tone.secondary-text;
+    height: 34px;
+    Rectangle {
+        width: 26px;
+        border-radius: 5px;
+        background: !root.pressable ? transparent
+            : glyph-touch.pressed ? Tone.subtle-selected
+            : glyph-touch.has-hover ? Tone.subtle-hover : transparent;
+        accessible-role: button;
+        accessible-label: root.said;
+        accessible-action-default => { root.icon-pressed(); }
+        glyph-touch := TouchArea {
+            enabled: root.pressable;
+            clicked => { root.icon-pressed(); }
+        }
+        Icon {
+            text: root.icon;
+            font-size: 15px;
+            color: root.dim ? Tone.secondary-text : Palette.foreground;
+        }
     }
     Text {
-        text: root.screen.name;
-        width: 104px;
+        text: root.name;
+        width: 88px;
         font-size: 13px;
         vertical-alignment: center;
         overflow: elide;
         color: Palette.foreground;
     }
-    slider := Slider {
-        horizontal-stretch: 1;
-        minimum: 0;
-        maximum: root.screen.top;
-        value: root.screen.level;
-        accessible-label: "Brightness of " + root.screen.name;
-        changed(v) => { root.moved(round(v)); }
-    }
-    Text {
-        width: 34px;
-        text: round(slider.value / max(1, root.screen.top) * 100) + "%";
-        font-size: 12px;
-        horizontal-alignment: right;
-        vertical-alignment: center;
-        color: Tone.secondary-text;
-    }
+    @children
+}
+
+component Percent inherits Text {
+    width: 34px;
+    font-size: 12px;
+    horizontal-alignment: right;
+    vertical-alignment: center;
+    color: Tone.secondary-text;
+}
+
+component Card inherits Rectangle {
+    border-radius: 8px;
+    background: Tone.card;
+    border-width: 1px;
+    border-color: Tone.card-border;
 }
 
 component RecentRow inherits Rectangle {
     in property <string> label;
     callback clicked;
 
-    height: 36px;
+    height: 34px;
     border-radius: 4px;
     background: touch.pressed ? Tone.subtle-selected : touch.has-hover ? Tone.subtle-hover : transparent;
     animate background { duration: Motion.fast; }
@@ -139,8 +162,8 @@ component RecentRow inherits Rectangle {
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
+        padding-left: 12px;
+        padding-right: 12px;
         spacing: 10px;
         Icon {
             text: "\u{E8C8}";
@@ -164,12 +187,23 @@ export component Flyout inherits Window {
     in property <bool> dark: true;
     in property <[TileData]> tiles;
     in property <[string]> recent;
+    in property <bool> show-clipboard;
     in property <[ScreenLevel]> screens;
+    in property <bool> show-volume;
+    /// The output's volume, 0..100.
+    in-out property <float> volume;
+    in property <bool> muted;
+    in property <bool> show-usage;
+    in property <string> usage-total;
+    in property <string> usage-detail;
     /// Logical height the content wants; the app sizes and places the window with it.
     out property <length> wanted-height: content.preferred-height;
     callback toggle(int, bool);
     callback copy(int);
     callback brightness(int, int);
+    callback volume-moved(float);
+    callback mute-pressed();
+    callback usage();
     /// The content grew or shrank while open.
     callback resized();
     changed wanted-height => { self.resized(); }
@@ -203,58 +237,137 @@ export component Flyout inherits Window {
 
     content := VerticalLayout {
         padding: 16px;
+        padding-top: 12px;
         spacing: 12px;
 
-        Text {
-            text: "Zeta";
-            font-size: 14px;
-            font-weight: 600;
-            color: Palette.foreground;
+        HorizontalLayout {
+            height: 30px;
+            Text {
+                text: "Zeta";
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                color: Palette.foreground;
+            }
+            HeaderButton {
+                icon: "\u{E713}";
+                label: "Open settings";
+                clicked => { root.settings(); }
+            }
         }
 
         if root.tiles.length > 0: Rectangle {
-            height: (Math.ceil(root.tiles.length / 3) * 104px) - 8px;
+            height: (Math.ceil(root.tiles.length / 3) * 80px) - 8px;
             for tile[index] in root.tiles: TileButton {
                 x: Math.mod(index, 3) * 112px;
-                y: Math.floor(index / 3) * 104px;
+                y: Math.floor(index / 3) * 80px;
                 tile: tile;
                 toggled(on) => { root.toggle(tile.id, on); }
             }
         }
 
-        if root.screens.length > 0: VerticalLayout {
-            spacing: 2px;
-            for screen[index] in root.screens: BrightnessRow {
-                screen: screen;
-                moved(v) => { root.brightness(index, v); }
+        if root.show-volume || root.screens.length > 0: Card {
+            VerticalLayout {
+                padding: 6px;
+                padding-left: 8px;
+                padding-right: 12px;
+                if root.show-volume: LevelRow {
+                    icon: root.muted || root.volume < 0.5 ? "\u{E74F}" : "\u{E767}";
+                    name: "Volume";
+                    said: root.muted ? "Unmute" : "Mute";
+                    pressable: true;
+                    dim: root.muted;
+                    icon-pressed => { root.mute-pressed(); }
+                    Slider {
+                        horizontal-stretch: 1;
+                        minimum: 0;
+                        maximum: 100;
+                        value <=> root.volume;
+                        accessible-label: "Volume";
+                        changed(v) => { root.volume-moved(v); }
+                    }
+                    Percent { text: root.muted ? "Off" : round(root.volume) + "%"; }
+                }
+                for screen[index] in root.screens: LevelRow {
+                    icon: "\u{E706}";
+                    name: screen.name;
+                    said: "Brightness of " + screen.name;
+                    light := Slider {
+                        horizontal-stretch: 1;
+                        minimum: 0;
+                        maximum: screen.top;
+                        value: screen.level;
+                        accessible-label: "Brightness of " + screen.name;
+                        changed(v) => { root.brightness(index, round(v)); }
+                    }
+                    Percent { text: round(light.value / max(1, screen.top) * 100) + "%"; }
+                }
             }
         }
 
-        Text {
-            text: "Recent clipboard";
-            font-size: 14px;
-            font-weight: 600;
-            color: Palette.foreground;
-        }
-        if root.recent.length == 0: HorizontalLayout {
-            padding-left: 10px;
-            Text {
-                text: "Nothing copied yet";
-                font-size: 13px;
-                color: Tone.secondary-text;
+        if root.show-usage: Card {
+            height: 52px;
+            background: usage-touch.pressed ? Tone.subtle-selected : usage-touch.has-hover ? Tone.card-hover : Tone.card;
+            animate background { duration: Motion.fast; }
+            accessible-role: button;
+            accessible-label: "Screen time today, " + root.usage-total;
+            accessible-action-default => { root.usage(); }
+            usage-touch := TouchArea {
+                clicked => { root.usage(); }
             }
-        }
-        if root.recent.length > 0: VerticalLayout {
-            spacing: 2px;
-            for label[index] in root.recent: RecentRow {
-                label: label;
-                clicked => { root.copy(index); }
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 12px;
+                spacing: 10px;
+                Icon {
+                    width: 26px;
+                    text: "\u{E823}";
+                    font-size: 15px;
+                    color: Palette.foreground;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    spacing: 1px;
+                    Text {
+                        text: "Screen time today";
+                        font-size: 13px;
+                        color: Palette.foreground;
+                    }
+                    Text {
+                        text: root.usage-detail;
+                        font-size: 12px;
+                        overflow: elide;
+                        color: Tone.secondary-text;
+                    }
+                }
+                Text {
+                    text: root.usage-total;
+                    font-size: 14px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    color: Palette.foreground;
+                }
             }
         }
 
-        WideButton {
-            text: "Open settings";
-            clicked => { root.settings(); }
+        if root.show-clipboard: Card {
+            VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                if root.recent.length == 0: Text {
+                    height: 34px;
+                    text: "   Nothing copied yet";
+                    font-size: 13px;
+                    vertical-alignment: center;
+                    color: Tone.secondary-text;
+                }
+                for label[index] in root.recent: RecentRow {
+                    label: label;
+                    clicked => { root.copy(index); }
+                }
+            }
         }
     }
 }

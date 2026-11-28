@@ -4,7 +4,7 @@ import { Shell, Nav, NavEntry, Crumb, SearchRow } from "shell.slint";
 import { Motion, Tone, Shortcuts } from "controls.slint";
 import { HomePage, GroupPage, Home, HomeCardData, ReleaseData } from "pages/home.slint";
 import { FeaturesPage, Features, FeatureRowData, FeatureGroupData } from "pages/features.slint";
-import { GeneralPage, General } from "pages/general.slint";
+import { GeneralPage, General, PanelOption } from "pages/general.slint";
 import { KeepAwakePage, Awake } from "pages/keep-awake.slint";
 import { WindowLayoutPage, WindowLayout, ShortcutData } from "pages/window-layout.slint";
 import { ClipboardPage, Clips, ClipRowData } from "pages/clipboard.slint";
@@ -35,7 +35,7 @@ export { TextGrab, GrabToast } from "text-grab.slint";
 export { ShotEditor, ToolData } from "snap.slint";
 export { RecordPill } from "recorder.slint";
 export { Island, ShelfTileData, ClipEntryData, MusicData, OutputData, LyricsData, TimerData, ChannelData, CardData, RowData } from "island.slint";
-export { ScreenTime, UsageAppData, Displays, DisplayData, Updates, UpdateRowData, Shortcuts, Commands, ScreenText, Snaps, Recorder, Pins, PinRowData, Snips, SnippetRowData, Swatches, SwatchData, Pad, FeedRowData, Ports, PortRowData, Procs, ProcRowData, Sweep, CleanRowData, Apps, AppRowData, Wheel, Notch, SectionRow, CleanUrl, PickerParamData, RuleRowData, RuleGroupData, Nav, NavEntry, Crumb, SearchRow, Motion, Home, HomeCardData, ReleaseData, Features, FeatureRowData, FeatureGroupData, Gauges, MeasureData, General, Awake, WindowLayout, ShortcutData, Clips, ClipRowData }
+export { PanelOption, ScreenTime, UsageAppData, Displays, DisplayData, Updates, UpdateRowData, Shortcuts, Commands, ScreenText, Snaps, Recorder, Pins, PinRowData, Snips, SnippetRowData, Swatches, SwatchData, Pad, FeedRowData, Ports, PortRowData, Procs, ProcRowData, Sweep, CleanRowData, Apps, AppRowData, Wheel, Notch, SectionRow, CleanUrl, PickerParamData, RuleRowData, RuleGroupData, Nav, NavEntry, Crumb, SearchRow, Motion, Home, HomeCardData, ReleaseData, Features, FeatureRowData, FeatureGroupData, Gauges, MeasureData, General, Awake, WindowLayout, ShortcutData, Clips, ClipRowData }
 
 export component SettingsWindow inherits Window {
     /// False when Windows gives us no Mica (transparency off, high contrast, Windows 10).

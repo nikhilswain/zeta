@@ -1764,8 +1764,8 @@ fn smoke_flyout(
                 failed.set(true);
             }
         }
-        // Open settings sits at the bottom and puts the flyout away.
-        let position = slint::LogicalPosition::new(180.0, flyout.wanted_height() - 34.0);
+        // The gear in the header opens settings and puts the panel away.
+        let position = slint::LogicalPosition::new(329.0, 27.0);
         let button = PointerEventButton::Left;
         let window = flyout.window();
         window.dispatch_event(WindowEvent::PointerMoved { position });

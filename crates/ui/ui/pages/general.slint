@@ -1,7 +1,14 @@
 // General: theme, startup, about and where Zeta keeps its data.
 
 import { Button, ComboBox, Palette } from "std-widgets.slint";
-import { SettingCard, CardGroup, OnOffSwitch, Tone } from "../controls.slint";
+import { SettingCard, CardGroup, OnOffSwitch, Tone, Icon, Motion } from "../controls.slint";
+
+/// A button or a section of the panel that opens from the tray icon.
+export struct PanelOption {
+    key: string,
+    label: string,
+    on: bool,
+}
 
 export global General {
     /// 0 follow Windows, 1 light, 2 dark.
@@ -23,6 +30,62 @@ export global General {
     callback set-check-updates(bool);
     callback check-now();
     callback get-update();
+    /// What the tray panel can show: its buttons, then its sections.
+    in property <[PanelOption]> panel-buttons;
+    in property <[PanelOption]> panel-sections;
+    callback panel-toggled(string, bool);
+}
+
+/// One thing the tray panel can show; pressed in or out.
+component PanelChip inherits Rectangle {
+    in property <PanelOption> option;
+    callback toggled(bool);
+    height: 32px;
+    border-radius: 16px;
+    background: root.option.on
+        ? (touch.has-hover ? Tone.filled-hover : Tone.filled)
+        : (touch.has-hover ? Tone.card-hover : Tone.card);
+    border-width: root.option.on ? 0px : 1px;
+    border-color: Tone.card-border;
+    animate background { duration: Motion.fast; }
+    accessible-role: checkbox;
+    accessible-label: root.option.label;
+    accessible-checkable: true;
+    accessible-checked: root.option.on;
+    accessible-action-default => { root.toggled(!root.option.on); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.option.on); }
+    }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        if root.option.on: Icon {
+            text: "\u{E73E}";
+            font-size: 11px;
+            color: Tone.on-filled;
+        }
+        Text {
+            text: root.option.label;
+            font-size: 13px;
+            vertical-alignment: center;
+            color: root.option.on ? Tone.on-filled : Palette.foreground;
+        }
+    }
+}
+
+/// Chips three to a row.
+component PanelChips inherits Rectangle {
+    in property <[PanelOption]> options;
+    callback toggled(string, bool);
+    height: Math.ceil(root.options.length / 3) * 40px - 8px;
+    for option[i] in root.options: PanelChip {
+        x: Math.mod(i, 3) * (self.width + 8px);
+        y: Math.floor(i / 3) * 40px;
+        width: (parent.width - 16px) / 3;
+        option: option;
+        toggled(on) => { root.toggled(option.key, on); }
+    }
 }
 
 component SectionTitle inherits Text {
@@ -61,6 +124,46 @@ export component GeneralPage inherits VerticalLayout {
             enabled: General.can-start-at-login;
             label: "Start with Windows";
             toggled(on) => { General.set-start-at-login(on); }
+        }
+    }
+
+    Rectangle { height: 20px; }
+    SectionTitle { text: "Tray panel"; }
+    Rectangle { height: 2px; }
+    Rectangle {
+        border-radius: 4px;
+        background: Tone.card;
+        border-width: 1px;
+        border-color: Tone.card-border;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+            Text {
+                text: "Click Zeta's icon by the clock to open the panel. Choose what it shows.";
+                font-size: 13px;
+                wrap: word-wrap;
+                color: Tone.secondary-text;
+            }
+            if General.panel-buttons.length > 0: Text {
+                text: "Buttons";
+                font-size: 12px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+            if General.panel-buttons.length > 0: PanelChips {
+                options: General.panel-buttons;
+                toggled(key, on) => { General.panel-toggled(key, on); }
+            }
+            Text {
+                text: "Sections";
+                font-size: 12px;
+                font-weight: 600;
+                color: Palette.foreground;
+            }
+            PanelChips {
+                options: General.panel-sections;
+                toggled(key, on) => { General.panel-toggled(key, on); }
+            }
         }
     }
 

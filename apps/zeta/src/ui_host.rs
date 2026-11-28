@@ -474,6 +474,14 @@ impl UiHost {
             now: 60,
             max: 100,
         }]);
+        flyout.set_volume(Some((0.62, false)));
+        flyout.set_usage(Some(flyout::usage_line(
+            11_520,
+            &[
+                ("Visual Studio Code".into(), 6_300),
+                ("Chrome".into(), 3_120),
+            ],
+        )));
         flyout.set_look(false, is_dark(self.runtime.borrow().settings().appearance));
         flyout
             .window()
@@ -502,12 +510,15 @@ impl UiHost {
             },
         };
         fill_flyout(&flyout, &self.runtime.borrow());
-        if self
-            .runtime
-            .borrow()
-            .settings()
-            .is_installed(Feature::Brightness)
-        {
+        let brightness = {
+            let runtime = self.runtime.borrow();
+            flyout::shows(
+                "brightness",
+                &StatusSource::installed(&*runtime),
+                &runtime.settings().tray_panel.hidden,
+            )
+        };
+        if brightness {
             // What was last seen at once, then what the screens say now.
             flyout.set_screens(crate::displays::dimmable(&crate::displays::last()));
             let sink = flyout.screens_sink();
@@ -587,15 +598,39 @@ impl UiHost {
             self.runtime.clone(),
             self.tray.clone(),
         );
-        flyout.on_toggle(move |feature, on| {
+        flyout.on_press(move |key, on| {
+            if matches!(key, "screenshot" | "record") {
+                // The panel gets out of the picture before the screen is
+                // shown for choosing what to capture.
+                if let Some(flyout) = weak.upgrade() {
+                    let _ = flyout.window().hide();
+                }
+                let settings = runtime.borrow().settings().clone();
+                let dark = is_dark(settings.appearance);
+                if key == "record" && crate::recorder::active() {
+                    crate::recorder::toggle(&settings, dark);
+                    return;
+                }
+                slint::Timer::single_shot(Duration::from_millis(300), move || {
+                    if key == "record" {
+                        crate::recorder::toggle(&settings, dark);
+                    } else {
+                        crate::snap::start(dark, settings.screenshot.copy);
+                    }
+                });
+                return;
+            }
             {
                 let mut runtime = runtime.borrow_mut();
-                match feature {
-                    Feature::KeepAwake => {
+                match key {
+                    "awake" => {
                         runtime.set_enabled(Feature::KeepAwake, on);
                     }
-                    Feature::UrlCleaner => runtime.update(|s| s.url_cleaner.auto_clean = on),
-                    Feature::ScrollInverter => runtime.update(|s| s.scroll.enabled = on),
+                    "mic" => {
+                        runtime.set_mic_muting(on);
+                    }
+                    "links" => runtime.update(|s| s.url_cleaner.auto_clean = on),
+                    "scroll" => runtime.update(|s| s.scroll.enabled = on),
                     _ => {}
                 }
                 runtime.sync_tray(&mut tray.borrow_mut());
@@ -603,6 +638,25 @@ impl UiHost {
             if let Some(flyout) = weak.upgrade() {
                 fill_flyout(&flyout, &runtime.borrow());
             }
+        });
+
+        flyout.on_volume(|level| {
+            if let Ok(output) = zeta_win::volume::Output::open() {
+                let _ = output.set_volume(level);
+            }
+        });
+        flyout.on_mute(|muted| {
+            if let Ok(output) = zeta_win::volume::Output::open() {
+                let _ = output.set_muted(muted);
+            }
+        });
+        let (weak, tray) = (Rc::downgrade(&flyout), self.tray.clone());
+        flyout.on_usage(move || {
+            if let Some(flyout) = weak.upgrade() {
+                let _ = flyout.window().hide();
+            }
+            tray.borrow_mut()
+                .queue(TrayEvent::ShowSettings(Some("screen-time".into())));
         });
 
         let (weak, runtime) = (Rc::downgrade(&flyout), self.runtime.clone());
@@ -736,6 +790,15 @@ impl UiHost {
                 .borrow_mut()
                 .update(|settings| settings.start_at_login = on);
             crate::setup::sync_login(on);
+        });
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_panel_toggled(move |key, show| {
+            runtime
+                .borrow_mut()
+                .update(|settings| flyout::set_hidden(&mut settings.tray_panel.hidden, key, !show));
+            if let Some(ui) = weak.upgrade() {
+                show_panel_choices(&ui, &runtime.borrow());
+            }
         });
         let runtime = self.runtime.clone();
         ui.on_check_updates(move |on| {
@@ -1790,6 +1853,7 @@ fn show_update(ui: &SettingsUi, runtime: &Runtime) {
 fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     show_update(ui, runtime);
     ui.set_check_updates(runtime.settings().check_for_updates);
+    show_panel_choices(ui, runtime);
     ui.set_installed(&runtime.installed());
     ui.set_settings_kept(&runtime.settings_kept());
     ui.set_appearance(match runtime.settings().appearance {
@@ -2454,22 +2518,51 @@ impl StatusSource for Runtime {
     }
 }
 
-/// Quick toggles reflect what each feature really does: auto-clean and the
-/// wheel hook are settings switches, so they read as on only when set.
+fn show_panel_choices(ui: &SettingsUi, runtime: &Runtime) {
+    let installed = StatusSource::installed(runtime);
+    let (buttons, sections) = flyout::choices(&installed, &runtime.settings().tray_panel.hidden);
+    ui.set_panel_choices(&buttons, &sections);
+}
+
+/// The panel's buttons say what each feature really does: auto-clean and
+/// the wheel hook are settings switches, so they read as on only when set.
 fn fill_flyout(flyout: &FlyoutUi, runtime: &Runtime) {
     let settings = runtime.settings();
     let installed = StatusSource::installed(runtime);
-    let tiles = flyout::tiles(&installed, |feature| match feature {
-        Feature::UrlCleaner if !settings.url_cleaner.auto_clean => FeatureStatus::Off,
-        Feature::ScrollInverter if !settings.scroll.enabled => FeatureStatus::Off,
-        Feature::UrlCleaner => FeatureStatus::Running,
-        feature => Runtime::status(runtime, feature),
+    let hidden = &settings.tray_panel.hidden;
+    let tiles = flyout::tiles(&installed, hidden, |key| match key {
+        "awake" => Runtime::status(runtime, Feature::KeepAwake) == FeatureStatus::Running,
+        "mic" => runtime.mic_muting(),
+        "record" => crate::recorder::active(),
+        "links" => settings.url_cleaner.auto_clean,
+        "scroll" => settings.scroll.enabled,
+        _ => false,
     });
+    let clipboard = flyout::shows("clipboard", &installed, hidden);
     let recent = runtime
         .history()
-        .map(|history| flyout::recent(history, 5))
+        .filter(|_| clipboard)
+        .map(|history| flyout::recent(history, 3))
         .unwrap_or_default();
-    flyout.set_content(tiles, recent);
+    flyout.set_content(tiles, recent, clipboard);
+    let volume = flyout::shows("volume", &installed, hidden)
+        .then(|| {
+            zeta_win::volume::Output::open()
+                .and_then(|o| o.level())
+                .ok()
+        })
+        .flatten();
+    flyout.set_volume(volume.map(|level| (level.volume, level.muted)));
+    flyout.set_usage(flyout::shows("screentime", &installed, hidden).then(|| {
+        let today = crate::screen_time::today();
+        let log = crate::screen_time::shown(&settings.screen_time.skip);
+        let apps: Vec<(String, u32)> = log
+            .rows(today)
+            .into_iter()
+            .map(|row| (row.name, row.secs))
+            .collect();
+        flyout::usage_line(log.total(today), &apps)
+    }));
 }
 
 fn place_flyout(flyout: &FlyoutUi, tray: &Tray) {
