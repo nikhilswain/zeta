@@ -84,6 +84,14 @@ impl PickHook {
 impl Drop for PickHook {
     fn drop(&mut self) {
         ACTIVE.store(false, Ordering::SeqCst);
+        // The click that picked is still down. Stay until its release is
+        // held back too, or the app below gets a release without a press.
+        let waited = std::time::Instant::now();
+        while (HELD_LEFT.load(Ordering::SeqCst) || HELD_RIGHT.load(Ordering::SeqCst))
+            && waited.elapsed() < std::time::Duration::from_millis(600)
+        {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         // SAFETY: posting to the hook thread's queue; it unhooks on WM_QUIT.
         unsafe {
             let _ = PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
