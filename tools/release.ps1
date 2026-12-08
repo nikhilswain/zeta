@@ -28,14 +28,15 @@ Get-FileHash $setup, $zip -Algorithm SHA256 |
     Set-Content $sums -Encoding ascii
 
 # This version's part of the release notes, without its heading.
-$lines = Get-Content $notes
+$lines = Get-Content $notes -Encoding UTF8
 $start = [array]::IndexOf($lines, "## $version") + 1
 $rest = $lines[$start..($lines.Count - 1)]
 $next = 0
 while ($next -lt $rest.Count -and $rest[$next] -notmatch '^## ') { $next++ }
-($rest[0..($next - 1)] -join "`n").Trim() | Set-Content $body -Encoding utf8
+# Written this way so the file starts with no byte-order mark.
+[IO.File]::WriteAllText($body, ($rest[0..($next - 1)] -join "`n").Trim() + "`n")
 
 Get-ChildItem $setup, $zip, $sums | ForEach-Object { '{0,-36} {1,8:N1} MB' -f $_.Name, ($_.Length / 1MB) }
 ''
 'To publish (after pushing main):'
-"  gh release create v$version dist\Zeta-Setup.exe `"$zip`" dist\SHA256SUMS.txt --title `"Zeta $version`" --notes-file dist\release-body.md"
+"  gh release create v$version dist\Zeta-Setup.exe dist\Zeta-$version-windows-x64.zip dist\SHA256SUMS.txt --title `"Zeta $version`" --notes-file dist\release-body.md"
