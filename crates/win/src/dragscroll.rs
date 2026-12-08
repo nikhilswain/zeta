@@ -56,6 +56,8 @@ pub struct Config {
 
 /// Pointer travel before a held button counts as a scroll, not a click.
 const SLOP: i32 = 10;
+/// A hold that scrolled nothing is still a click if the hand stayed this near.
+const CLICK_REACH: f32 = 24.0;
 /// Wheel units per pixel swiped at normal speed (a notch is 120).
 const PER_PIXEL: f32 = 3.0;
 /// Degrees turned per notch at normal speed.
@@ -140,6 +142,9 @@ struct Shared {
     tracker: Tracker,
     /// Whether this hold has scrolled anything yet.
     sent: bool,
+    /// Where the hand is from where it pressed, and the farthest it got.
+    offset: (f32, f32),
+    reach: f32,
     worker: Option<mpsc::Sender<Out>>,
 }
 
@@ -153,6 +158,8 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
         heading: None,
     },
     sent: false,
+    offset: (0.0, 0.0),
+    reach: 0.0,
     worker: None,
 });
 
@@ -294,6 +301,11 @@ fn shift_held() -> bool {
     unsafe { (GetAsyncKeyState(i32::from(VK_SHIFT.0)) as u16 & 0x8000) != 0 }
 }
 
+/// Whether letting go of the trigger button should press it for real.
+fn is_click(sent: bool, reach: f32) -> bool {
+    !sent && reach <= CLICK_REACH
+}
+
 /// How far this move would take the pointer from where it is now.
 fn travel(to: POINT) -> (f32, f32) {
     let mut at = POINT::default();
@@ -326,6 +338,10 @@ fn handle(message: u32, info: &MSLLHOOKSTRUCT) -> bool {
     };
     let scroll = |shared: &mut Shared| {
         let (dx, dy) = travel(info.pt);
+        shared.offset = (shared.offset.0 + dx, shared.offset.1 + dy);
+        shared.reach = shared
+            .reach
+            .max(shared.offset.0.abs().max(shared.offset.1.abs()));
         let (v, h) = shared.tracker.feed(dx, dy, &config);
         if (v, h) != (0, 0)
             && let Some(worker) = &shared.worker
@@ -344,7 +360,9 @@ fn handle(message: u32, info: &MSLLHOOKSTRUCT) -> bool {
             }
             Phase::Idle => false,
             Phase::Pending(x, y) => {
-                let far = (info.pt.x - x).abs().max((info.pt.y - y).abs()) > SLOP;
+                shared.offset = ((info.pt.x - x) as f32, (info.pt.y - y) as f32);
+                shared.reach = shared.offset.0.abs().max(shared.offset.1.abs());
+                let far = shared.reach > SLOP as f32;
                 if far {
                     shared.phase = Phase::Scrolling;
                     shared.tracker.reset();
@@ -373,13 +391,15 @@ fn handle(message: u32, info: &MSLLHOOKSTRUCT) -> bool {
         (Some(true), _) => {
             shared.phase = Phase::Pending(info.pt.x, info.pt.y);
             shared.sent = false;
+            shared.offset = (0.0, 0.0);
+            shared.reach = 0.0;
             true
         }
-        // Released before anything scrolled: a click with an unsteady
-        // hand is still a click.
+        // A click with an unsteady hand is still a click; a drag that
+        // scrolled nothing (a straight line in Circle) is not.
         (Some(false), Phase::Pending(..) | Phase::Scrolling) => {
             shared.phase = Phase::Idle;
-            if !shared.sent
+            if is_click(shared.sent, shared.reach)
                 && let Some(worker) = &shared.worker
             {
                 let _ = worker.send(Out::Click(config.trigger));
@@ -503,6 +523,15 @@ mod tests {
         t.reset();
         assert_eq!(total(&mut t, &[(6.0, 0.0); 10], &c), (0, 0));
         assert_eq!(t.feed(-12.0, 0.5, &c), (0, 0));
+    }
+
+    #[test]
+    fn only_a_hold_that_stayed_put_is_a_click() {
+        assert!(is_click(false, 0.0));
+        assert!(is_click(false, 14.0));
+        // A long drag that scrolled nothing, like a straight line in Circle.
+        assert!(!is_click(false, 80.0));
+        assert!(!is_click(true, 3.0));
     }
 
     #[test]
