@@ -16,6 +16,25 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-24 that is
 
 ## To do
 
+### 2026-12-08 · Scroll without a wheel, fixes
+- The Ctrl+Alt trigger is now **Ctrl and the left Alt** (the right Alt is
+  AltGr on many keyboards). While it scrolls, Zeta lifts those keys for other
+  apps so the scroll is a plain scroll, not Ctrl+Alt+wheel (which Windows
+  reads as Magnifier zoom and browsers as zoom). It starts after the mouse
+  has moved 10 px. Pressing another key gives the keys back, so shortcuts
+  still work.
+- This uses a keyboard hook that exists only while the Ctrl+Alt trigger is
+  chosen and looks only at Ctrl and Alt. If `about.astro` lists the hooks,
+  add it.
+- Letting go of a trigger button after a drag that scrolled nothing no
+  longer clicks it (it used to send Back in a browser with the Back side
+  button and the Circle gesture). A click with a slightly unsteady hand
+  (within 24 px) still clicks.
+
+### 2026-12-08 · Clipboard history
+- Copying or pasting an entry from the island, the tray panel or Settings no
+  longer records it again as a new copy; the entry keeps its place and time.
+
 ### 2026-11-29 · New tray panel
 
 The panel that opens with a click on Zeta's tray icon was redone. Any
