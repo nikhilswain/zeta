@@ -105,6 +105,25 @@ From `docs/todo.md`, in order:
 The repo's remote is `origin`, the private GitHub repo `nikhilswain/zeta`
 (made 2026-11-23). Push after each commit.
 
+## Releasing
+
+Downloads live on GitHub Releases of `nikhilswain/zeta`. The site links to
+`releases/latest/download/Zeta-Setup.exe` and serves `version.json`, which
+the app's update check reads.
+
+1. Set `version` in `Cargo.toml` and add a `## x.y.z` part at the top of
+   `release-notes.md`, one line per bullet (Home shows them).
+2. `cargo xtask all`, commit, push.
+3. `powershell -File tools\release.ps1` builds `dist\Zeta-Setup.exe`, a zip
+   of it, `SHA256SUMS.txt` and `release-body.md`, and prints the publish
+   command. It publishes nothing.
+4. Install that setup file on this PC and try it before publishing.
+5. Run the printed `gh release create vX.Y.Z ...`.
+6. In the site repo, set the same version in `public/version.json`.
+
+The setup file must keep a name that starts with `Zeta-Setup`: that name is
+how a double-clicked copy knows to install instead of just running.
+
 ## Needs the owner
 
 - Review two items built on a general go-ahead and flagged in `SAFETY.md`:

@@ -11,3 +11,4 @@
 - 21:26 — Clipboard history: a text copy is no longer missed when another app holds the clipboard for a moment right after the copy.
 - 21:26 — Color picker: the release of the click that picks or cancels no longer reaches the app underneath.
 - 21:26 — Setup writes a fresh copy of the program beside the old one and swaps it in, so a failed update leaves the old copy whole and the installed copy does not carry the downloaded-file mark.
+- 21:26 — Release 0.1.0 prepared: release notes, tools/release.ps1 (setup file, zip, SHA-256 sums), a Download section in the README, a Releasing section in the handoff.

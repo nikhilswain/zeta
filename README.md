@@ -1,4 +1,21 @@
-# Zeta — Rust port workspace
+# Zeta
+
+Small tools for Windows 11 in one tray app: an island at the top of the
+screen, window snapping, clipboard history, screenshots and screen recording,
+a command bar and more. Each tool is installed or removed on its own.
+Website: <https://zeta.zerro.dev>
+
+## Download
+
+Get `Zeta-Setup.exe` from the
+[latest release](https://github.com/nikhilswain/zeta/releases/latest). It
+installs for your account only, without administrator rights. Setup is not
+code-signed yet, so Windows SmartScreen asks first: choose More info, then
+Run anyway. `release-notes.md` says what each version brings.
+
+The rest of this file is for people working on the code.
+
+## Rust port workspace
 
 This folder is the working home for a **Rust equivalent of
 [`vorssaint/vorssaint-utils`](https://github.com/vorssaint/vorssaint-utils)** —

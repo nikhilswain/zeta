@@ -16,6 +16,25 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-24 that is
 
 ## To do
 
+### 2026-12-08 · Release 0.1.0: downloads and version.json
+- Downloads are on GitHub Releases of `nikhilswain/zeta` (public from
+  0.1.0). Links that always give the newest release:
+  - setup: `https://github.com/nikhilswain/zeta/releases/latest/download/Zeta-Setup.exe`
+  - release page: `https://github.com/nikhilswain/zeta/releases/latest`
+  - the zip is named per version (`Zeta-0.1.0-windows-x64.zip`), so link it
+    from the release page or update the link each release.
+- The site cannot host the setup file itself: it is about 30 MB and
+  Cloudflare's static assets stop at 25 MB a file.
+- Publish `public/version.json` so the app's update check works (until then
+  General says "Could not check for updates"). Exactly:
+  `{"version":"0.1.0","url":"https://zeta.zerro.dev/download"}`.
+  `url` must start with `https://zeta.zerro.dev/` or the app falls back to
+  the home page; it is the page the app opens, so it should exist and hold
+  the download button. Bump `version` with every release.
+- Download buttons and any "coming soon" wording can go live. Say it is
+  not code-signed yet: SmartScreen shows More info, then Run anyway.
+- Source is public now: link the repo where the site mentions GPL.
+
 ### 2026-12-08 · Scroll without a wheel, fixes
 - The Ctrl+Alt trigger is now **Ctrl and the left Alt** (the right Alt is
   AltGr on many keyboards). While it scrolls, Zeta lifts those keys for other
