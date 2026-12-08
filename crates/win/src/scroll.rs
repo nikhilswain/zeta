@@ -38,7 +38,6 @@ use crate::{Error, Result};
 /// low half, so a wider tag would never compare equal.
 pub(crate) const ZETA_TAG: usize = 0x5A45_5441; // "ZETA"
 
-const TIMER_ID: usize = 1;
 /// One frame every 16 ms; eight frames is a ~130 ms glide per notch.
 const FRAME_MS: u32 = 16;
 /// Frames waiting to be emitted; beyond this the original event passes through.
@@ -57,6 +56,9 @@ struct Emission {
     next_due: Option<std::time::Instant>,
     failures: u32,
     blocked: bool,
+    /// The frame timer's id, 0 when none runs. A thread timer gets its id
+    /// from Windows; asking with any other id makes one more timer.
+    timer: usize,
 }
 
 struct Shared {
@@ -153,10 +155,8 @@ impl Shared {
         emission.next_due = None;
         emission.failures = 0;
         emission.blocked = false;
-        // SAFETY: our own thread's timer; absent is fine.
-        unsafe {
-            let _ = KillTimer(None, TIMER_ID);
-        }
+        // The timer belongs to the hook thread: its next tick finds the
+        // queue empty and stops it.
     }
 }
 
@@ -268,15 +268,11 @@ fn pump_due_frames() {
 
     if emission.queue.is_empty() {
         emission.next_due = None;
-        // SAFETY: stopping our own timer.
+        // SAFETY: stopping this thread's own timer.
         unsafe {
-            let _ = KillTimer(None, TIMER_ID);
+            let _ = KillTimer(None, emission.timer);
         }
-    } else {
-        // SAFETY: keeping our own timer alive for the next frame.
-        unsafe {
-            SetTimer(None, TIMER_ID, FRAME_MS, None);
-        }
+        emission.timer = 0;
     }
 }
 
@@ -369,7 +365,10 @@ fn deliver(shared: &Shared, horizontal: bool, delta: i32, frames: u32) -> bool {
 
     // SAFETY: a timer on this thread. If it cannot start, take the frames back
     // and let the original event through instead of swallowing it.
-    let timer = unsafe { SetTimer(None, TIMER_ID, FRAME_MS, None) };
+    let timer = unsafe { SetTimer(None, emission.timer, FRAME_MS, None) };
+    if timer != 0 {
+        emission.timer = timer;
+    }
     if timer == 0 {
         for _ in 0..pieces.len() {
             emission.queue.pop_back();

@@ -7,3 +7,4 @@
 - 21:09 — Scroll without a wheel: letting go of the trigger button after a drag that scrolled nothing no longer clicks it (no more Back in the browser after a straight drag in Circle); a click with a slightly unsteady hand still clicks.
 - 21:09 — Clipboard history: copying or pasting an entry from the island, the tray or Settings no longer records it again as a new copy.
 - 21:14 — Scroll without a wheel: the Ctrl+Alt trigger lifts Ctrl and the left Alt for other apps while it scrolls, so the scroll is plain scrolling and Windows no longer takes it for Ctrl+Alt+wheel (Magnifier). A keyboard hook, there only while that trigger is chosen, gives the keys back for shortcuts. The right Alt (AltGr) no longer triggers it.
+- 21:26 — Scrolling: smooth and reverse scrolling no longer start one more frame timer with every wheel notch (they piled up, used the processor and could end with scrolling passing through unchanged).
