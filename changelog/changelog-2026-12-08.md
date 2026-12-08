@@ -10,3 +10,4 @@
 - 21:26 — Scrolling: smooth and reverse scrolling no longer start one more frame timer with every wheel notch (they piled up, used the processor and could end with scrolling passing through unchanged).
 - 21:26 — Clipboard history: a text copy is no longer missed when another app holds the clipboard for a moment right after the copy.
 - 21:26 — Color picker: the release of the click that picks or cancels no longer reaches the app underneath.
+- 21:26 — Setup writes a fresh copy of the program beside the old one and swaps it in, so a failed update leaves the old copy whole and the installed copy does not carry the downloaded-file mark.

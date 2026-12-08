@@ -132,13 +132,21 @@ fn stop_running() -> bool {
     false
 }
 
-/// Copy, trying again while the old copy is still letting go of its file.
+/// Put a fresh copy in place, trying again while the old copy is still
+/// letting go of its file. Written beside and renamed, so a failure leaves
+/// the old copy whole. Not `fs::copy`: that carries over the mark Windows
+/// puts on a downloaded file, and it would warn each time Zeta starts.
 fn copy_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    let beside = to.with_extension("exe.new");
+    std::fs::write(&beside, std::fs::read(from)?)?;
     let started = Instant::now();
     loop {
-        match std::fs::copy(from, to) {
-            Ok(_) => return Ok(()),
-            Err(err) if started.elapsed() > Duration::from_secs(6) => return Err(err),
+        match std::fs::rename(&beside, to) {
+            Ok(()) => return Ok(()),
+            Err(err) if started.elapsed() > Duration::from_secs(6) => {
+                let _ = std::fs::remove_file(&beside);
+                return Err(err);
+            }
             Err(_) => std::thread::sleep(Duration::from_millis(200)),
         }
     }
