@@ -2384,8 +2384,9 @@ pub(crate) fn copy_entry(runtime: &Runtime, index: usize, at: u64) {
         }
         None => zeta_win::clipboard::write_text(&entry.text).map_err(|err| err.to_string()),
     };
-    if let Err(err) = result {
-        elog!("cannot copy the clipboard entry: {err}");
+    match result {
+        Ok(()) => zeta_win::clipboard::mark_replayed(),
+        Err(err) => elog!("cannot copy the clipboard entry: {err}"),
     }
 }
 

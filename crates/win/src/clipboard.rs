@@ -282,6 +282,20 @@ pub fn sequence() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
 }
 
+static REPLAYED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Call right after putting a history entry back on the clipboard, so the
+/// listener can tell it from a new copy.
+pub fn mark_replayed() {
+    REPLAYED.store(sequence(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the clipboard still holds what `mark_replayed` saw.
+pub fn is_replayed() -> bool {
+    let now = sequence();
+    now != 0 && now == REPLAYED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

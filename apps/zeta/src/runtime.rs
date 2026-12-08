@@ -852,6 +852,10 @@ impl<S: Services> Runtime<S> {
     }
 
     fn record_clipboard(&mut self) {
+        // An entry Zeta put back itself is not a new copy.
+        if zeta_win::clipboard::is_replayed() {
+            return;
+        }
         let cleaner_on =
             self.settings.is_installed(Feature::UrlCleaner) && self.settings.url_cleaner.auto_clean;
         let rules = url_rules(&self.settings);
