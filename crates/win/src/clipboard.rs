@@ -206,9 +206,10 @@ pub fn read_text() -> Option<String> {
         return None;
     }
 
+    // Another app often holds the clipboard for a moment right after a copy.
+    open()?;
     // SAFETY: open/close pairs this call; the handle is borrowed, not freed.
     unsafe {
-        OpenClipboard(None).ok()?;
         let data = GetClipboardData(CF_UNICODETEXT).ok();
         let text = data.and_then(|handle| {
             let global = HGLOBAL(handle.0);
