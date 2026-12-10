@@ -189,6 +189,13 @@ fn move_data(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The installed version, when this setup file would take it backwards.
+fn going_back(installed: Option<&str>, this: &str) -> Option<String> {
+    installed
+        .filter(|installed| crate::self_update::newer(installed, this))
+        .map(str::to_owned)
+}
+
 fn fail(quiet: bool, message: &str) -> i32 {
     elog!("setup: {message}");
     if !quiet {
@@ -215,6 +222,26 @@ pub fn install(quiet: bool, dir: Option<PathBuf>) -> i32 {
             install::tell(TITLE, "This copy of Zeta is already installed.", false);
         }
         return 0;
+    }
+    let installed = install::registered_version(NAME);
+    if let Some(newer) = current
+        .as_ref()
+        .and_then(|_| going_back(installed.as_deref(), VERSION))
+    {
+        if quiet {
+            return fail(
+                quiet,
+                &format!(
+                    "Zeta {newer} is installed, which is newer than this setup file ({VERSION}). Nothing was changed; run setup without --quiet to go back to the older version."
+                ),
+            );
+        }
+        let question = format!(
+            "Zeta {newer} is installed, which is newer than this setup file ({VERSION}).\n\nGo back to the older version? Your settings and data are kept, but the older version may not understand settings the newer one made."
+        );
+        if !install::ask(TITLE, &question, false) {
+            return 1;
+        }
     }
     if !quiet && dir.is_none() {
         let question = match &current {
@@ -307,11 +334,16 @@ pub fn install(quiet: bool, dir: Option<PathBuf>) -> i32 {
     if let Some(old) = current.filter(|old| !same_file(old, &folder)) {
         remove_program(&old, same_file(&me, &old.join("zeta.exe")));
     }
-    if let Some(menu) = install::start_menu() {
-        let link = menu.join("Zeta.lnk");
-        if let Err(err) = install::create_shortcut(&link, &target, "Zeta") {
-            elog!("setup: Start menu shortcut: {err}");
+    // Zeta is in place from here on; what fails below is said, not fatal.
+    let mut missed: Vec<String> = Vec::new();
+    match install::start_menu() {
+        Some(menu) => {
+            let link = menu.join("Zeta.lnk");
+            if let Err(err) = install::create_shortcut(&link, &target, "Zeta") {
+                missed.push(format!("The Start menu shortcut could not be made: {err}"));
+            }
         }
+        None => missed.push("The Start menu folder was not found, so there is no shortcut.".into()),
     }
     let size_kb = std::fs::metadata(&target).map_or(0, |m| (m.len() / 1024) as u32);
     let registered = install::register_app(
@@ -327,16 +359,31 @@ pub fn install(quiet: bool, dir: Option<PathBuf>) -> i32 {
         },
     );
     if let Err(err) = registered {
-        elog!("setup: Installed apps entry: {err}");
+        missed.push(format!(
+            "Zeta could not be added to Installed apps: {err}\nTo remove it later, run \"{}\" --uninstall.",
+            target.display()
+        ));
     }
     // The installed copy keeps this as the setting says each time it starts.
     let start = Store::at(&data).load().settings.start_at_login;
     let command = format!("\"{}\"", target.display());
     if let Err(err) = install::set_login_command(NAME, start.then_some(command.as_str())) {
-        elog!("setup: start at sign-in: {err}");
+        missed.push(format!("Starting when you sign in could not be set: {err}"));
     }
     out!("installed Zeta {VERSION} in {}", folder.display());
-    match std::process::Command::new(&target).arg("--ui").spawn() {
+    for line in &missed {
+        elog!("setup: {line}");
+    }
+    let started = std::process::Command::new(&target).arg("--ui").spawn();
+    if !quiet && !missed.is_empty() {
+        let message = format!(
+            "Zeta {VERSION} is installed in {}, but not everything worked:\n\n{}",
+            folder.display(),
+            missed.join("\n\n")
+        );
+        install::tell(TITLE, &message, true);
+    }
+    match started {
         Ok(_) => 0,
         Err(err) => fail(
             quiet,
@@ -434,6 +481,15 @@ fn remove_after_exit(folder: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_older_setup_file_goes_back() {
+        assert_eq!(going_back(Some("0.2.0"), "0.1.0"), Some("0.2.0".into()));
+        assert_eq!(going_back(Some("0.1.0"), "0.1.0"), None);
+        assert_eq!(going_back(Some("0.1.0"), "0.1.1"), None);
+        assert_eq!(going_back(None, "0.1.0"), None);
+        assert_eq!(going_back(Some("not a version"), "0.1.0"), None);
+    }
 
     #[test]
     fn a_picked_folder_gets_a_zeta_folder_inside() {

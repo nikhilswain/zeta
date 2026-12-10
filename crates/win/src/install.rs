@@ -145,6 +145,11 @@ pub fn registered_folder(id: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// The version the app registered under `id` said it was.
+pub fn registered_version(id: &str) -> Option<String> {
+    text(&apps_key(id), "DisplayVersion").filter(|version| !version.is_empty())
+}
+
 /// Take the app out of this user's list of installed apps.
 pub fn unregister_app(id: &str) {
     // SAFETY: deletes the one key `register_app` wrote; absent is fine.
