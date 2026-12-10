@@ -9,12 +9,42 @@ features, product claims only from `src/content/features/*.md`, name only in
 `site.config.ts`, and run `npm run build` (the SEO check) before pushing.
 
 The site's feature count and the demo's `IMPLEMENTED` list should match the
-app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-11-24 that is
+app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-12-11 the site shows
 **40**: the site's list minus `quickLauncher`, plus `screenRecorder`,
 `appUpdates`, `connectedDevices`, `brightness` (shown as Displays) and
 `screenTime`.
 
 ## To do
+
+### 2026-11-24 · Pinned buttons in corners, and a Screenshot button (demo only)
+- The Island feature page says this. The island demo does not show it yet:
+  round buttons there appear beside and below the open island only, and
+  there is no Screenshot button among them.
+
+## Done
+
+Everything below went live on 2026-12-11 with these site commits
+(`nikhilswain/zeta-site`):
+
+- `2eee1c1` feature pages, guides and topics: five new tools, the Quick
+  launcher folded into the Command bar (with a redirect), 40 tools, released
+  wording.
+- `1e0668b` demo: the new Settings pages, the tray panel, pins and
+  press-to-record shortcut boxes, the app icon.
+- `36d4d77` release 0.1.0: downloads from GitHub Releases with checksums,
+  Download and About rewritten for the installer and the update check,
+  `/version.json` (made from the site's config and checked by the build),
+  the release note, and a social image address that changes with the count.
+- `1c6bb8c` island demo: eight spots, drag, look, border, Explore, round
+  buttons, sound bars, scroll on the closed island, Screen time, and its
+  Settings page.
+- `edab750`, `a0105ae` Screen time on the home page's island tabs; blur
+  behind the demo's panels.
+
+For the next release: set `version`, `release.date` and the downloads'
+`sha256` and `sizeBytes` in the site's `src/site.config.ts` and add a note in
+`src/content/releases/`. `version.json` follows the config.
+
 
 ### 2026-12-08 · Release 0.1.0: downloads and version.json
 - Downloads are on GitHub Releases of `nikhilswain/zeta` (public from
@@ -401,7 +431,3 @@ clipboard" list) is out of date.
 - Confirm questions (clear clipboard, Cleaner delete, Kill process, Uninstall)
   answer Cancel on Esc; the calendar, snippet and pin website forms cancel on
   Esc. Probably not worth a site line on its own; fold into pages if useful.
-
-## Done
-
-(Nothing yet.)
