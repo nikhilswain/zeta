@@ -623,6 +623,7 @@ impl UiHost {
             {
                 let mut runtime = runtime.borrow_mut();
                 match key {
+                    "island" => runtime.update(|s| s.island.enabled = on),
                     "awake" => {
                         runtime.set_enabled(Feature::KeepAwake, on);
                     }
@@ -2532,6 +2533,7 @@ fn fill_flyout(flyout: &FlyoutUi, runtime: &Runtime) {
     let installed = StatusSource::installed(runtime);
     let hidden = &settings.tray_panel.hidden;
     let tiles = flyout::tiles(&installed, hidden, |key| match key {
+        "island" => settings.island.enabled,
         "awake" => Runtime::status(runtime, Feature::KeepAwake) == FeatureStatus::Running,
         "mic" => runtime.mic_muting(),
         "record" => crate::recorder::active(),

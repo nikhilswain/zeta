@@ -221,7 +221,8 @@ export component Flyout inherits Window {
     always-on-top: true;
     width: 360px;
     height: content.preferred-height;
-    background: root.backdrop ? transparent : Palette.background;
+    // A strong tint: Acrylic alone lets a bright desktop wash the panel out.
+    background: !root.backdrop ? Palette.background : root.dark ? #202020eb : #f3f3f3eb;
     default-font-family: "Segoe UI Variable Text";
     forward-focus: keys;
 

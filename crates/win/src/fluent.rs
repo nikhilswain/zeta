@@ -14,11 +14,11 @@ use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::Shell::{NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, IsIconic, SPI_GETCLIENTAREAANIMATION,
+    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_TOPMOST, IsIconic, SPI_GETCLIENTAREAANIMATION,
     SPI_GETHIGHCONTRAST, SPI_GETWORKAREA, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, SystemParametersInfoW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST,
+    WS_EX_TOPMOST, WS_SYSMENU,
 };
 use windows::core::{PCWSTR, w};
 
@@ -367,13 +367,18 @@ pub fn pick_file(owner: isize, title: &str, filter: &str) -> Option<std::path::P
 }
 
 /// For the tray flyout: no taskbar or Alt+Tab entry, but unlike an overlay it
-/// may take focus, so Esc and clicking elsewhere reach it.
+/// may take focus, so Esc and clicking elsewhere reach it. It has no system
+/// menu either: with the backdrop behind the whole window, Windows would
+/// draw a close button in the corner that nothing answers.
 pub fn make_popup(hwnd: HWND) {
     // SAFETY: style reads and writes on our own window.
     unsafe {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
         let want = (ex | WS_EX_TOOLWINDOW.0) & !(WS_EX_APPWINDOW.0 | WS_EX_NOACTIVATE.0);
-        if want != ex {
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        let plain = style & !WS_SYSMENU.0;
+        if want != ex || plain != style {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, plain as isize);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, want as isize);
             let _ = SetWindowPos(
                 hwnd,

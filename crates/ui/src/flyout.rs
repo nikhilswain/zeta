@@ -11,7 +11,8 @@ use zeta_core::Feature;
 
 /// The buttons the panel can show: (key, name, icon, the feature behind
 /// it, pressed rather than switched).
-pub const BUTTONS: [(&str, &str, &str, Feature, bool); 6] = [
+pub const BUTTONS: [(&str, &str, &str, Feature, bool); 7] = [
+    ("island", "Island", "\u{E8BD}", Feature::Notch, false),
     ("awake", "Keep awake", "\u{E708}", Feature::KeepAwake, false),
     ("mic", "Mute mic", "\u{E720}", Feature::MicMute, false),
     (
@@ -477,6 +478,11 @@ mod tests {
         let fewer = tiles(&installed, &["scroll".into()], |_| true);
         assert_eq!(fewer.len(), 2);
         assert_eq!(fewer[1].label, "Stop recording");
+        let island = tiles(&[Feature::KeepAwake, Feature::Notch], &[], |key| {
+            key == "island"
+        });
+        assert_eq!(island[0].key, "island", "the island's switch leads");
+        assert!(island[0].on && !island[0].action);
     }
 
     #[test]
