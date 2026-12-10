@@ -7,6 +7,7 @@
 - 04:55 — Website backlog closed: every entry in docs/website-updates.md is live except the island demo's pinned buttons in corners
 - 05:26 — Clipboard history: stored pictures stop at 200 MB in total, the oldest unpinned going first; picture files no entry points at are removed when the app starts
 - 05:26 — Setup asks before an older setup file replaces a newer version (and refuses with --quiet), and tells the person when the Start menu shortcut, the Installed apps entry or start at sign-in could not be set
+- 05:26 — Side buttons and Scroll without a wheel share the Back button: hold and move scrolls, a plain click goes Back in a listed app (SAFETY.md row 2026-12-11)
 
 ## Verified
 

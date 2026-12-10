@@ -154,6 +154,18 @@ fn run_hook(ready: mpsc::Sender<Result<u32>>) {
     }
 }
 
+/// Whether the hook should look at this side button event. A press made by
+/// another program is not ours to change. With the Back button as the trigger
+/// of Scroll without a wheel, the hand's own presses of it belong to that,
+/// and the click it sends afterwards (`from_scroll`) stands for the hand's.
+pub fn ours(button: u16, injected: bool, from_scroll: bool, scroll_takes_back: bool) -> bool {
+    match button {
+        1 if scroll_takes_back => from_scroll,
+        1 | 2 => !injected,
+        _ => false,
+    }
+}
+
 /// What a side button event should do: `None` passes it on.
 pub fn decide(
     down: bool,
@@ -183,7 +195,13 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
         let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
         let button = (info.mouseData >> 16) as u16;
         let injected = info.flags & LLMHF_INJECTED != 0;
-        if !injected && (button == 1 || button == 2) {
+        let from_scroll = injected && info.dwExtraInfo == crate::scroll::ZETA_TAG;
+        if ours(
+            button,
+            injected,
+            from_scroll,
+            crate::dragscroll::takes_back(),
+        ) {
             let slot = &HELD[usize::from(button - 1)];
             let down = message == WM_XBUTTONDOWN;
             let shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
@@ -268,6 +286,22 @@ fn press(nav: Nav) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_back_button_is_shared_with_scroll_without_a_wheel() {
+        // Alone: the hand's presses, never another program's.
+        assert!(ours(1, false, false, false));
+        assert!(ours(2, false, false, false));
+        assert!(!ours(1, true, false, false));
+        assert!(!ours(1, true, true, false));
+        // Back is the scroll trigger: only the click it sends after a hold
+        // that scrolled nothing. Forward is untouched by all this.
+        assert!(!ours(1, false, false, true));
+        assert!(ours(1, true, true, true));
+        assert!(!ours(1, true, false, true));
+        assert!(ours(2, false, false, true));
+        assert!(!ours(3, false, false, false));
+    }
 
     #[test]
     fn only_listed_apps_get_back_and_forward() {

@@ -13,6 +13,7 @@
 //! is let go.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -232,6 +233,16 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
     worker: None,
 });
 
+/// The Back side button is the trigger right now.
+static BACK: AtomicBool = AtomicBool::new(false);
+
+/// Whether Scroll without a wheel is holding the Back side button for
+/// itself. Side buttons then leaves real presses of it alone and acts on the
+/// click this module sends once it knows the press was not a scroll.
+pub fn takes_back() -> bool {
+    BACK.load(Ordering::Relaxed)
+}
+
 pub struct DragScroll {
     thread_id: u32,
     thread: Option<JoinHandle<()>>,
@@ -254,6 +265,7 @@ impl DragScroll {
             shared.config = Some(config);
             shared.phase = Phase::Idle;
         }
+        BACK.store(config.trigger == Trigger::Back, Ordering::Relaxed);
         let (ready, started) = mpsc::channel();
         let keys = config.trigger == Trigger::Keys;
         let thread = std::thread::Builder::new()
@@ -280,6 +292,7 @@ impl DragScroll {
             shared.config = Some(config);
             shared.tracker.reset();
             drop(shared);
+            BACK.store(config.trigger == Trigger::Back, Ordering::Relaxed);
             let keys = usize::from(config.trigger == Trigger::Keys);
             // SAFETY: posting to the hook thread's queue.
             unsafe {
@@ -291,6 +304,7 @@ impl DragScroll {
 
 impl Drop for DragScroll {
     fn drop(&mut self) {
+        BACK.store(false, Ordering::Relaxed);
         end_keys(&mut SHARED.lock().unwrap_or_else(|e| e.into_inner()), None);
         // SAFETY: posting to the hook thread's queue; it unhooks on WM_QUIT.
         unsafe {
