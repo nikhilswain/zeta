@@ -16,7 +16,11 @@ they land.
 - [x] Update check: reads `zeta.zerro.dev/version.json` once a day, shows
       "Zeta X is available" on Home and General. The site still has to
       publish that file.
-- [ ] Website catches up with `docs/website-updates.md` (count is 40).
+- [x] Website catches up with `docs/website-updates.md` (count is 40).
+- [x] 0.1.0 published on GitHub Releases (2026-12-11); the repo is public.
+- [ ] Setup: refuse or confirm a downgrade; show an error when the Start
+      menu or start-with-Windows step fails.
+- [ ] Clipboard history: a size cap for stored pictures.
 - [x] Tray flyout restyled like the website's.
 - [x] Tray panel redone: buttons, volume, brightness, screen time; the owner
       chooses what it shows in General.

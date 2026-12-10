@@ -89,21 +89,28 @@ drop redrawn as a liquid teardrop (2026-11-23).
   editor take the app icon. The shortcut and Installed apps read the exe.
 - `zeta --selftest` fails if the icons are not in the exe.
 
-## Left before release
+## Released
 
-From `docs/todo.md`, in order:
+0.1.0 went out on 2026-12-11: the repo `nikhilswain/zeta` is public, and
+the setup file, a zip of it and `SHA256SUMS.txt` are on its Releases page
+as `v0.1.0`. The website offers them on `/download` and serves
+`version.json` for the update check (`apps/zeta/src/self_update.rs`;
+`zeta --update-check` tries it).
 
-- Code signing, so SmartScreen does not warn. The owner chose to release
-  unsigned for now (2026-11-23).
-- Release build pass on a clean account or VM: first run and fresh-install
-  defaults, every feature switched on once.
-- Website catches up with `docs/website-updates.md`. It must also publish
-  `version.json` for the update check (`apps/zeta/src/self_update.rs`;
-  `zeta --update-check` tries it); until then General says "Could not
-  check for updates".
+Still open from `docs/todo.md`:
 
-The repo's remote is `origin`, the private GitHub repo `nikhilswain/zeta`
-(made 2026-11-23). Push after each commit.
+- Code signing, so SmartScreen does not warn. Released unsigned by the
+  owner's choice (2026-11-23).
+- A pass on a clean account or VM: first run and fresh-install defaults,
+  every feature switched on once. 0.1.0 was installed and run only on the
+  owner's PC.
+- Found in the pre-release review and left: setup has no downgrade check; a
+  failed Start menu or start-with-Windows step during setup is only logged;
+  clipboard pictures have no size cap; the Back trigger of Scroll without a
+  wheel and Side buttons both take the first side button.
+
+The repo's remote is `origin`. Push after each commit; the repo is public,
+so a push is published at once.
 
 ## Releasing
 
