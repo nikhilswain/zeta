@@ -44,7 +44,9 @@ mod tests {
     }
 
     #[test]
-    fn shipped_notes_parse() {
-        assert_eq!(parse_notes(NOTES)[0].version, "0.1.0");
+    fn shipped_notes_start_with_this_version() {
+        let newest = &parse_notes(NOTES)[0];
+        assert_eq!(newest.version, env!("CARGO_PKG_VERSION"));
+        assert!(!newest.bullets.is_empty());
     }
 }

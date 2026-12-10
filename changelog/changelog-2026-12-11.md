@@ -13,3 +13,4 @@
 ## Verified
 
 - 04:21 — 0.1.0 is on GitHub Releases and the repo is public; the website offers the download, lists 40 tools and serves version.json, and zeta --update-check reads it
+- 05:26 — Version 0.1.1 with its release notes; not published yet. cargo xtask all passes

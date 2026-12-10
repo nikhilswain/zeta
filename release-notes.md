@@ -2,6 +2,13 @@
 
 Each bullet stays on one line: Home shows them as they are.
 
+## 0.1.1
+
+- Tray panel: a darker background, an Island switch, and no stray close button in its corner.
+- The Back side button works for both Scroll without a wheel and Side buttons at once.
+- Clipboard history: stored pictures stop at 200 MB, the oldest unpinned ones going first.
+- Setup asks before replacing a newer version with an older one, and says so when a step did not work.
+
 ## 0.1.0
 
 - First public release: small tools for Windows 11 in one tray app, each installed or removed on its own.

@@ -16,10 +16,39 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-12-11 the site shows
 
 ## To do
 
-### 2026-11-24 · Pinned buttons in corners, and a Screenshot button (demo only)
-- The Island feature page says this. The island demo does not show it yet:
-  round buttons there appear beside and below the open island only, and
-  there is no Screenshot button among them.
+These are in 0.1.1, which is not published yet. Put them on the site with
+that release, not before: the site describes what the download does. They
+are already written on the site repo's local branch `release-0.1.1` (not
+pushed): merge it into `main` at the release, then set the version, date and
+checksums in `src/site.config.ts` and add the release note.
+
+### 2026-12-11 · Tray panel: an Island switch
+- A seventh button, first in the grid: **Island** (glyph E8BD), a switch for
+  the island itself, the same setting as Settings > Island > Island. Shown
+  when the island is installed, on unless the island was turned off, and it
+  has a chip under Settings > General > Tray panel like the others.
+- The panel's background is darker (a strong tint over Acrylic).
+- For the site: `src/demos/settings/pages/tray-data.ts` BUTTONS, the
+  `tileOn` and `tileSay` tables in `src/demos/os/os.ts`, and the "up to six"
+  sentence in `src/content/features/island.md` (now up to seven).
+
+### 2026-12-11 · Clipboard history: pictures stop at 200 MB
+- Stored pictures are capped at 200 MB in total. Past that, the oldest
+  unpinned pictures go; pinned ones and the newest stay. Text is unaffected.
+  `clipboard-history.md` says how much is kept ("It keeps 200 entries...").
+
+### 2026-12-11 · Side buttons and Scroll without a wheel share the Back button
+- With the Back side button as the scroll trigger and the same button set to
+  Back in a listed app: hold and move scrolls, a plain click goes Back.
+  Before, one of the two stopped working. `side-buttons.md` and
+  `scrolling.md` can say so.
+
+### 2026-12-11 · Setup
+- Running an older setup file over a newer install asks first ("Go back to
+  the older version?"); with `--quiet` it refuses and changes nothing.
+- If the Start menu shortcut, the Installed apps entry or start at sign-in
+  could not be set, setup says so at the end instead of only logging it.
+  `download.astro` lists what setup does.
 
 ## Done
 
@@ -40,6 +69,11 @@ Everything below went live on 2026-12-11 with these site commits
   Settings page.
 - `edab750`, `a0105ae` Screen time on the home page's island tabs; blur
   behind the demo's panels.
+- `8210af0` island demo: the Screenshot round button; the buttons already
+  moved to the far side in corners (now tested for every spot).
+
+### 2026-11-24 · Pinned buttons in corners, and a Screenshot button (demo)
+- The island demo lacked the Screenshot button; done in `8210af0`.
 
 For the next release: set `version`, `release.date` and the downloads'
 `sha256` and `sizeBytes` in the site's `src/site.config.ts` and add a note in

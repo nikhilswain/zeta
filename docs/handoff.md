@@ -104,10 +104,12 @@ Still open from `docs/todo.md`:
 - A pass on a clean account or VM: first run and fresh-install defaults,
   every feature switched on once. 0.1.0 was installed and run only on the
   owner's PC.
-- Found in the pre-release review and left: setup has no downgrade check; a
-  failed Start menu or start-with-Windows step during setup is only logged;
-  clipboard pictures have no size cap; the Back trigger of Scroll without a
-  wheel and Side buttons both take the first side button.
+- 0.1.1 is built from `main` but not published: the tray panel (darker, an
+  Island switch, no Windows-drawn close button), the Back button shared by
+  Scroll without a wheel and Side buttons, the 200 MB cap on clipboard
+  pictures, and setup's downgrade question and its report of steps that
+  failed. The mouse and keyboard fixes, these and the ones of 2026-12-08
+  that 0.1.0 carries, have not been tried by hand on real input yet.
 
 The repo's remote is `origin`. Push after each commit; the repo is public,
 so a push is published at once.
