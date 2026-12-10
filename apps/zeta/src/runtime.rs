@@ -683,7 +683,14 @@ impl<S: Services> Runtime<S> {
             self.settings.is_installed(Feature::ClipboardHistory),
             self.history.is_some(),
         ) {
-            (true, false) => self.history = Some(History::load(&self.history_path())),
+            (true, false) => {
+                let history = History::load(&self.history_path());
+                let swept = history.sweep_images();
+                self.history = Some(history);
+                if swept > 0 {
+                    self.save_history();
+                }
+            }
             (false, true) => self.history = None,
             _ => {}
         }

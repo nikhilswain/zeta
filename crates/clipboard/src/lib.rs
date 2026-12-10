@@ -27,6 +27,9 @@ pub const MAX_TEXT_CHARS: usize = 1_000_000;
 
 /// How many entries a fresh history keeps.
 pub const DEFAULT_CAPACITY: usize = 200;
+/// Pictures are kept as raw bitmaps, so a few screenshots are tens of
+/// megabytes. Past this total, the oldest unpinned pictures go.
+pub const MAX_IMAGE_BYTES: usize = 200_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
@@ -254,6 +257,64 @@ impl History {
                 None => break,
             }
         }
+        while self.image_bytes() > MAX_IMAGE_BYTES {
+            // The newest entry stays, whatever its size.
+            let oldest = self
+                .entries
+                .iter()
+                .enumerate()
+                .skip(1)
+                .rfind(|(_, entry)| entry.image.is_some() && !entry.pinned);
+            match oldest {
+                Some((index, _)) => {
+                    let entry = self.entries.remove(index);
+                    self.forget_files(&entry);
+                }
+                None => break,
+            }
+        }
+    }
+
+    /// What the stored pictures take, as their bitmaps.
+    pub fn image_bytes(&self) -> usize {
+        self.entries
+            .iter()
+            .filter_map(|entry| entry.image.as_ref())
+            .map(|image| image.bytes)
+            .sum()
+    }
+
+    /// Delete picture files no entry points at (left by a crash between
+    /// writing a picture and saving the list). Returns how many went. A file
+    /// written in the last minute may be a picture still on its way in.
+    pub fn sweep_images(&self) -> usize {
+        let Some(dir) = &self.image_dir else {
+            return 0;
+        };
+        let Ok(files) = fs::read_dir(dir) else {
+            return 0;
+        };
+        let kept: Vec<&str> = self
+            .entries
+            .iter()
+            .filter_map(|entry| entry.image.as_ref())
+            .flat_map(|image| std::iter::once(image.file.as_str()).chain(image.png.as_deref()))
+            .collect();
+        files
+            .flatten()
+            .filter(|file| {
+                let name = file.file_name();
+                let name = name.to_string_lossy();
+                let settled = file
+                    .metadata()
+                    .and_then(|meta| meta.modified())
+                    .is_ok_and(|at| at.elapsed().is_ok_and(|age| age.as_secs() >= 60));
+                (name.ends_with(".dib") || name.ends_with(".png"))
+                    && settled
+                    && !kept.contains(&name.as_ref())
+                    && fs::remove_file(file.path()).is_ok()
+            })
+            .count()
     }
 
     /// Clamp and drop anything inconsistent, then trim. Called on load only.
@@ -286,6 +347,8 @@ impl History {
 
     pub fn load(path: &Path) -> Self {
         let image_dir = path.parent().map(|parent| parent.join("clipboard-images"));
+        // Loading deletes no files: another copy of the program may be
+        // the one running. What `sanitize` drops is left to `sweep_images`.
         let mut history: Self = match fs::read_to_string(path) {
             Ok(text) => {
                 let mut history: Self = serde_json::from_str(&text).unwrap_or_default();
@@ -505,6 +568,64 @@ mod tests {
         );
         assert!(!images.join("7.png").exists());
         let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn pictures_past_the_size_cap_go_oldest_first_and_orphans_are_swept() {
+        let directory =
+            std::env::temp_dir().join(format!("zeta-images-cap-{}", std::process::id()));
+        let images = directory.join("clipboard-images");
+        fs::create_dir_all(&images).unwrap();
+        let mut history = History::load(&directory.join("clipboard.json"));
+        let big = |hash: u64| ImageMeta {
+            file: format!("{hash}.dib"),
+            png: None,
+            width: 1,
+            height: 1,
+            bytes: MAX_IMAGE_BYTES / 2 - 1,
+            hash,
+        };
+        for hash in 1..=3u64 {
+            fs::write(images.join(format!("{hash}.dib")), b"dib").unwrap();
+        }
+        history.push_image(big(1), 1);
+        history.set_pinned(0, true);
+        history.push("text stays", 2);
+        history.push_image(big(2), 3);
+        assert_eq!(history.entries.len(), 3, "two pictures fit");
+        history.push_image(big(3), 4);
+        let left: Vec<u64> = history
+            .entries
+            .iter()
+            .filter_map(|e| e.image.as_ref().map(|i| i.hash))
+            .collect();
+        assert_eq!(left, [3, 1], "the oldest unpinned picture went");
+        assert!(!images.join("2.dib").exists());
+        assert!(history.entries.iter().any(|e| e.text == "text stays"));
+
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+        for name in ["stray.dib", "notes.txt", "1.dib", "3.dib"] {
+            let path = images.join(name);
+            fs::write(&path, b"x").unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        fs::write(images.join("fresh.dib"), b"x").unwrap();
+        assert_eq!(history.sweep_images(), 1);
+        assert!(
+            images.join("fresh.dib").exists(),
+            "a file just written is left"
+        );
+        assert!(images.join("1.dib").exists() && images.join("3.dib").exists());
+        assert!(
+            images.join("notes.txt").exists(),
+            "only its own kinds of file"
+        );
+        fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]
