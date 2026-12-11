@@ -44,8 +44,12 @@ The island demo's Workspace caught up with the app on 2026-12-11 (site
 commits `6e229fc`, `26ead33`, `83ecc09`, `2ae1b0c`): notes open and can be
 edited, the calendar has Day, Month with its side panel and Year, search,
 the More and New menus with Board columns, the note and task menus with
-Undo, and the Today tile's day arrows. Not in the demo: dragging tiles and
-tasks, and Capture.
+Undo, and the Today tile's day arrows. Dragging followed (`21b385b`,
+`6a589e5`, `454f800`): note tiles, tasks between the Week's days, and the
+Today tile's order. Not in the demo: Capture, and text dropped onto the
+island going to a Drops note. Since `e89b775` the demo starts with the
+gradient border, the Grid menu and the round buttons, by the owner's wish;
+a new install still starts with a line, tabs and no buttons.
 
 0.1.1 went live on 2026-12-11 with site commits `274a30d` (the tray panel's
 Island switch in the demo, and the wording for the four entries below) and
