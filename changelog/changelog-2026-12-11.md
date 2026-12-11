@@ -2,6 +2,10 @@
 
 <!-- One file per day. Append only; never rewrite an earlier day. Written by tools/changelog.py. -->
 
+## Added
+
+- 15:13 — 0.1.1 published: release v0.1.1 on GitHub (setup, zip, checksums) and the site at 0.1.1 (site commits 274a30d, 6d4ccbe).
+
 ## Changed
 
 - 04:55 — Website backlog closed: every entry in docs/website-updates.md is live except the island demo's pinned buttons in corners

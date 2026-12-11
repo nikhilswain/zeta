@@ -16,11 +16,34 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-12-11 the site shows
 
 ## To do
 
-These are in 0.1.1, which is not published yet. Put them on the site with
-that release, not before: the site describes what the download does. They
-are already written on the site repo's local branch `release-0.1.1` (not
-pushed): merge it into `main` at the release, then set the version, date and
-checksums in `src/site.config.ts` and add the release note.
+Nothing waiting.
+
+## Done
+
+Everything below went live on 2026-12-11 with these site commits
+(`nikhilswain/zeta-site`):
+
+- `2eee1c1` feature pages, guides and topics: five new tools, the Quick
+  launcher folded into the Command bar (with a redirect), 40 tools, released
+  wording.
+- `1e0668b` demo: the new Settings pages, the tray panel, pins and
+  press-to-record shortcut boxes, the app icon.
+- `36d4d77` release 0.1.0: downloads from GitHub Releases with checksums,
+  Download and About rewritten for the installer and the update check,
+  `/version.json` (made from the site's config and checked by the build),
+  the release note, and a social image address that changes with the count.
+- `1c6bb8c` island demo: eight spots, drag, look, border, Explore, round
+  buttons, sound bars, scroll on the closed island, Screen time, and its
+  Settings page.
+- `edab750`, `a0105ae` Screen time on the home page's island tabs; blur
+  behind the demo's panels.
+- `8210af0` island demo: the Screenshot round button; the buttons already
+  moved to the far side in corners (now tested for every spot).
+
+0.1.1 went live on 2026-12-11 with site commits `274a30d` (the tray panel's
+Island switch in the demo, and the wording for the four entries below) and
+`6d4ccbe` (version, downloads and checksums, the release note, the demo's
+"What's new" list):
 
 ### 2026-12-11 · Tray panel: an Island switch
 - A seventh button, first in the grid: **Island** (glyph E8BD), a switch for
@@ -49,28 +72,6 @@ checksums in `src/site.config.ts` and add the release note.
 - If the Start menu shortcut, the Installed apps entry or start at sign-in
   could not be set, setup says so at the end instead of only logging it.
   `download.astro` lists what setup does.
-
-## Done
-
-Everything below went live on 2026-12-11 with these site commits
-(`nikhilswain/zeta-site`):
-
-- `2eee1c1` feature pages, guides and topics: five new tools, the Quick
-  launcher folded into the Command bar (with a redirect), 40 tools, released
-  wording.
-- `1e0668b` demo: the new Settings pages, the tray panel, pins and
-  press-to-record shortcut boxes, the app icon.
-- `36d4d77` release 0.1.0: downloads from GitHub Releases with checksums,
-  Download and About rewritten for the installer and the update check,
-  `/version.json` (made from the site's config and checked by the build),
-  the release note, and a social image address that changes with the count.
-- `1c6bb8c` island demo: eight spots, drag, look, border, Explore, round
-  buttons, sound bars, scroll on the closed island, Screen time, and its
-  Settings page.
-- `edab750`, `a0105ae` Screen time on the home page's island tabs; blur
-  behind the demo's panels.
-- `8210af0` island demo: the Screenshot round button; the buttons already
-  moved to the far side in corners (now tested for every spot).
 
 ### 2026-11-24 · Pinned buttons in corners, and a Screenshot button (demo)
 - The island demo lacked the Screenshot button; done in `8210af0`.

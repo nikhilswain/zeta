@@ -93,23 +93,25 @@ drop redrawn as a liquid teardrop (2026-11-23).
 
 0.1.0 went out on 2026-12-11: the repo `nikhilswain/zeta` is public, and
 the setup file, a zip of it and `SHA256SUMS.txt` are on its Releases page
-as `v0.1.0`. The website offers them on `/download` and serves
-`version.json` for the update check (`apps/zeta/src/self_update.rs`;
+as `v0.1.0`. The website offers the newest release on `/download` and
+serves `version.json` for the update check (`apps/zeta/src/self_update.rs`;
 `zeta --update-check` tries it).
+
+0.1.1 followed the same day as `v0.1.1`: the tray panel (darker, an Island
+switch, no Windows-drawn close button), the Back button shared by Scroll
+without a wheel and Side buttons, the 200 MB cap on clipboard pictures, and
+setup's downgrade question and its report of steps that failed.
 
 Still open from `docs/todo.md`:
 
 - Code signing, so SmartScreen does not warn. Released unsigned by the
   owner's choice (2026-11-23).
 - A pass on a clean account or VM: first run and fresh-install defaults,
-  every feature switched on once. 0.1.0 was installed and run only on the
-  owner's PC.
-- 0.1.1 is built from `main` but not published: the tray panel (darker, an
-  Island switch, no Windows-drawn close button), the Back button shared by
-  Scroll without a wheel and Side buttons, the 200 MB cap on clipboard
-  pictures, and setup's downgrade question and its report of steps that
-  failed. The mouse and keyboard fixes, these and the ones of 2026-12-08
-  that 0.1.0 carries, have not been tried by hand on real input yet.
+  every feature switched on once. Both releases were installed and run only
+  on the owner's PC.
+- The mouse and keyboard fixes of 2026-12-08 and 2026-12-11 were checked by
+  tests, not by hand on real input. The owner had 0.1.1 installed before
+  saying to publish it.
 
 The repo's remote is `origin`. Push after each commit; the repo is public,
 so a push is published at once.

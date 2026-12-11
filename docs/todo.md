@@ -21,8 +21,7 @@ they land.
 - [x] Setup: confirm a downgrade; say so when the Start menu, Installed apps
       or start-with-Windows step fails (0.1.1).
 - [x] Clipboard history: stored pictures stop at 200 MB (0.1.1).
-- [ ] Publish 0.1.1 (`tools\release.ps1`, then the site: version, checksums,
-      release note, and the entries in `docs/website-updates.md`).
+- [x] 0.1.1 published on GitHub Releases and on the site (2026-12-11).
 - [x] Tray flyout restyled like the website's.
 - [x] Tray panel redone: buttons, volume, brightness, screen time; the owner
       chooses what it shows in General.
