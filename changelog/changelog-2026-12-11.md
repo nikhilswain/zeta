@@ -13,6 +13,7 @@
 - 05:26 — Setup asks before an older setup file replaces a newer version (and refuses with --quiet), and tells the person when the Start menu shortcut, the Installed apps entry or start at sign-in could not be set
 - 05:26 — Side buttons and Scroll without a wheel share the Back button: hold and move scrolls, a plain click goes Back in a listed app (SAFETY.md row 2026-12-11)
 - 05:26 — Tray panel: an Island switch as its first button, a darker tint over Acrylic, and no Windows-drawn close button in the corner (the panel and the command bar lose their system menu)
+- 17:07 — Website: the island demo's Workspace now opens notes, has the calendar's Day and Year views and side panel, search, and the menus (site commits 6e229fc..2ae1b0c).
 
 ## Verified
 

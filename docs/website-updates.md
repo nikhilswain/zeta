@@ -40,6 +40,13 @@ Everything below went live on 2026-12-11 with these site commits
 - `8210af0` island demo: the Screenshot round button; the buttons already
   moved to the far side in corners (now tested for every spot).
 
+The island demo's Workspace caught up with the app on 2026-12-11 (site
+commits `6e229fc`, `26ead33`, `83ecc09`, `2ae1b0c`): notes open and can be
+edited, the calendar has Day, Month with its side panel and Year, search,
+the More and New menus with Board columns, the note and task menus with
+Undo, and the Today tile's day arrows. Not in the demo: dragging tiles and
+tasks, and Capture.
+
 0.1.1 went live on 2026-12-11 with site commits `274a30d` (the tray panel's
 Island switch in the demo, and the wording for the four entries below) and
 `6d4ccbe` (version, downloads and checksums, the release note, the demo's
