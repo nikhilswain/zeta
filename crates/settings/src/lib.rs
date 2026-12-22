@@ -11,7 +11,9 @@
 
 #![forbid(unsafe_code)]
 
+mod focus;
 mod store;
+pub use focus::FocusSettings;
 
 pub use store::{LoadSource, Loaded, Store, Warning};
 
@@ -525,6 +527,7 @@ impl Default for UrlCleanerSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowLayoutSettings {
+    pub focus: FocusSettings,
     /// Total distance between two neighbouring windows.
     pub window_gap: f64,
     /// Inset of the whole layout from the screen edges.
@@ -538,6 +541,7 @@ pub struct WindowLayoutSettings {
 impl Default for WindowLayoutSettings {
     fn default() -> Self {
         Self {
+            focus: FocusSettings::default(),
             window_gap: 0.0,
             screen_gap: 0.0,
             margin_percent: 5.0,

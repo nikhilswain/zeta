@@ -1,0 +1,136 @@
+import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { SettingCard, CardGroup, OnOffSwitch, ShortcutField, Tone } from "../controls.slint";
+
+export struct FocusKey {
+    chord: string,
+    taken: bool,
+}
+
+export global MonitorFocus {
+    in property <bool> on;
+    in property <bool> remember;
+    in property <bool> discord;
+    in property <bool> youtube;
+    in property <bool> direct;
+    in property <[FocusKey]> keys;
+    in property <string> excluded;
+    callback enable(bool);
+    callback remember-last(bool);
+    callback chat(bool);
+    callback search(bool);
+    callback target(bool);
+    callback pick(int,string);
+    callback exclude(string);
+}
+
+component FocusBinding inherits SettingCard {
+    in property <int> index;
+    property <FocusKey> data: MonitorFocus.keys[index];
+    nested: true;
+    title: index == 0 ? "Next monitor" : "Monitor " + index;
+    description: data.taken ? "Shortcut unavailable. Pick another combination." : index == 0 ? "Skip empty screens and wrap back to the first" : "";
+    ShortcutField {
+        label: root.title;
+        keys: root.data.chord;
+        picked(key) => { MonitorFocus.pick(root.index,key); }
+    }
+}
+
+export component FocusSection inherits VerticalLayout {
+    spacing: 4px;
+    Text {
+        text: "Monitor focus";
+        font-size: 14px;
+        font-weight: 600;
+        color: Palette.foreground;
+    }
+    Rectangle { height: 2px; }
+    CardGroup {
+        SettingCard {
+            icon: "\u{E7F4}";
+            title: "Switch monitors with the keyboard";
+            description: "Focus a window on another screen. Your pointer stays where it is.";
+            OnOffSwitch {
+                checked: MonitorFocus.on;
+                label: "Monitor focus";
+                toggled(value) => { MonitorFocus.enable(value); }
+            }
+        }
+        if MonitorFocus.on: FocusBinding { index: 0; }
+        if MonitorFocus.on: SettingCard {
+            nested: true;
+            title: "Return to the last window";
+            description: "Turn off to always use the frontmost window";
+            OnOffSwitch {
+                checked: MonitorFocus.remember;
+                label: "Return to the last window";
+                toggled(value) => { MonitorFocus.remember-last(value); }
+            }
+        }
+        if MonitorFocus.on: SettingCard {
+            nested: true;
+            title: "Shortcuts for individual monitors";
+            description: "First three screens, from left to right and then top to bottom";
+            OnOffSwitch {
+                checked: MonitorFocus.direct;
+                label: "Shortcuts for individual monitors";
+                toggled(value) => { MonitorFocus.target(value); }
+            }
+        }
+        if MonitorFocus.on && MonitorFocus.direct: FocusBinding { index: 1; }
+        if MonitorFocus.on && MonitorFocus.direct: FocusBinding { index: 2; }
+        if MonitorFocus.on && MonitorFocus.direct: FocusBinding { index: 3; }
+    }
+    if MonitorFocus.on: VerticalLayout {
+        spacing: 8px;
+        Rectangle { height: 4px; }
+        CardGroup {
+            SettingCard {
+                title: "Focus the Discord message box";
+                description: "When the current chat has a single identifiable message box";
+                OnOffSwitch {
+                    checked: MonitorFocus.discord;
+                    label: "Focus the Discord message box";
+                    toggled(value) => { MonitorFocus.chat(value); }
+                }
+            }
+            SettingCard {
+                nested: true;
+                title: "Focus YouTube search";
+                description: "On the active YouTube tab in a supported browser";
+                OnOffSwitch {
+                    checked: MonitorFocus.youtube;
+                    label: "Focus YouTube search";
+                    toggled(value) => { MonitorFocus.search(value); }
+                }
+            }
+        }
+        Text {
+            text: "An active text field keeps focus. If the field can't be identified, only the window switches.";
+            wrap: word-wrap;
+            font-size: 12px;
+            color: Tone.secondary-text;
+        }
+        Text {
+            text: "Apps to skip";
+            font-size: 14px;
+            font-weight: 600;
+            color: Palette.foreground;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            entry := LineEdit {
+                text: MonitorFocus.excluded;
+                placeholder-text: "Separate program names with commas, like game.exe, player.exe";
+                accessible-label: "Apps to skip";
+                horizontal-stretch: 1;
+                accepted(value) => { MonitorFocus.exclude(value); }
+            }
+            Button {
+                text: "Apply";
+                enabled: entry.text != MonitorFocus.excluded;
+                clicked => { MonitorFocus.exclude(entry.text); }
+            }
+        }
+    }
+}

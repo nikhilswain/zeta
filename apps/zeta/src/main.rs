@@ -46,6 +46,7 @@ mod lyrics;
 mod mic;
 mod mixer;
 mod monitor;
+mod monitor_focus;
 mod picker;
 mod recorder;
 mod runtime;
@@ -1577,6 +1578,7 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
         let key = &settings.recorder.key;
         register_chord(hotkeys, RECORD_HOTKEY, key, "recorder", &mut unavailable);
     }
+    monitor_focus::register(hotkeys, settings, &mut unavailable);
     unavailable
 }
 
@@ -1905,6 +1907,7 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
         })
     };
     let drain: Rc<dyn Fn()> = {
+        let focus_history = RefCell::new(zeta_win::monitor_focus::FocusHistory::default());
         let (tray, runtime, host) = (tray.clone(), runtime.clone(), host.clone());
         let island = island.clone();
         let launch = launch.clone();
@@ -1914,6 +1917,13 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                 match event {
                     TrayEvent::ShowSettings(page) => host.borrow_mut().show(page.as_deref()),
                     TrayEvent::LeftClick => host.borrow_mut().toggle_flyout(),
+                    TrayEvent::Hotkey(id) if monitor_focus::handles(id) => {
+                        monitor_focus::switch(
+                            &mut focus_history.borrow_mut(),
+                            runtime.borrow().settings(),
+                            id,
+                        );
+                    }
                     TrayEvent::Hotkey(id) if id == CAPTURE_HOTKEY => {
                         if let Some(island) = &island {
                             island.capture();
@@ -1967,6 +1977,7 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                         {
                             let runtime = runtime.borrow();
                             let settings = runtime.settings();
+                            monitor_focus::observe(&mut focus_history.borrow_mut(), settings);
                             self_update::tick(
                                 runtime.data_root(),
                                 settings.check_for_updates && !smoke,

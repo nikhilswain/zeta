@@ -75,6 +75,16 @@ unsafe fn switchable(hwnd: HWND) -> Option<OpenWindow> {
 
 /// Every window worth switching to, front to back, Zeta's own left out.
 pub fn list() -> Vec<OpenWindow> {
+    list_without_paths()
+        .into_iter()
+        .map(|mut w| {
+            w.path = crate::processes::path_of(w.pid);
+            w
+        })
+        .collect()
+}
+
+pub(super) fn list_without_paths() -> Vec<OpenWindow> {
     unsafe extern "system" fn each(hwnd: HWND, data: LPARAM) -> BOOL {
         // SAFETY: `data` is the Vec below, alive for the whole walk.
         let found = unsafe { &mut *(data.0 as *mut Vec<HWND>) };
@@ -92,10 +102,6 @@ pub fn list() -> Vec<OpenWindow> {
         // SAFETY: each handle came from EnumWindows just now.
         .filter_map(|hwnd| unsafe { switchable(hwnd) })
         .filter(|w| w.pid != own)
-        .map(|mut w| {
-            w.path = crate::processes::path_of(w.pid);
-            w
-        })
         .collect()
 }
 

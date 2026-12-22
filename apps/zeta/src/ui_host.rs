@@ -1055,6 +1055,16 @@ impl UiHost {
         });
 
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_monitor_focus(move |change| {
+            runtime.borrow_mut().update(|settings| {
+                crate::monitor_focus::update(&mut settings.window_layout.focus, change)
+            });
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &runtime.borrow());
+            }
+        });
+
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
         ui.on_window_layout(move |change| {
             runtime.borrow_mut().update(|s| {
                 let layout = &mut s.window_layout;
@@ -1872,6 +1882,7 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_home(&home_cards(runtime));
     ui.set_keep_awake(&keep_awake_view(runtime));
     ui.set_window_layout(&window_layout_view(runtime));
+    ui.set_monitor_focus(crate::monitor_focus::view(runtime));
     ui.set_clean_url(&clean_url_view(runtime));
     ui.set_scroll(&scroll_view(runtime));
     ui.set_island(&island_view(runtime));
@@ -2462,6 +2473,9 @@ impl StatusSource for Runtime {
                 }
                 _ => "Your PC sleeps as usual".into(),
             },
+            PageId::WindowLayout if settings.window_layout.focus.enabled => {
+                "Window shortcuts · Monitor focus".into()
+            }
             PageId::WindowLayout => {
                 format!(
                     "{} shortcuts to place windows",

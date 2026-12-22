@@ -23,6 +23,8 @@ use crate::pages::monitor::MonitorView;
 use crate::pages::ports::{PortInput, PortRow, port_rows, summary};
 mod cleaner;
 mod displays;
+mod focus;
+pub use focus::{FocusChange, FocusView};
 mod screen_time;
 mod uninstaller;
 mod updates;
@@ -57,6 +59,7 @@ struct State {
     tab: Option<FeaturesTab>,
     awake: KeepAwakeView,
     layout: WindowLayoutView,
+    focus: Option<FocusView>,
     clip_rows: Vec<ClipRow>,
     clip_total: usize,
     on_clip_search: Option<Rc<dyn Fn()>>,

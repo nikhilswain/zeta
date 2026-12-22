@@ -3,6 +3,11 @@
 What is left, in order. Tick items off and move them to the changelog when
 they land.
 
+## Next build
+
+- [x] Monitor focus in Window layout, with optional Discord and YouTube field targeting.
+- [ ] Try the monitor shortcut with a Discord chat, YouTube, VS Code and a modal dialog on two displays.
+
 ## 0.1.2
 
 - [x] Show active scrolling tools on Home and Mouse & keyboard and review shared page summaries.

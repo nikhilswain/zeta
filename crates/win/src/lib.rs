@@ -27,6 +27,7 @@ mod layout;
 pub mod media;
 pub mod mic;
 pub mod mixer;
+pub mod monitor_focus;
 mod monitors;
 pub mod ocr;
 pub mod open_windows;

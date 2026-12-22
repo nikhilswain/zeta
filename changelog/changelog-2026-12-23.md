@@ -5,6 +5,7 @@
 ## Added
 
 - 03:46 — Shared screenshot and recording picker with opt-in system and mic audio, pause and resume, icon buttons and native window styling.
+- 05:20 — Monitor focus under Window layout with editable shortcuts, per-screen history, exclusions and optional Discord and YouTube input focus.
 
 ## Changed
 

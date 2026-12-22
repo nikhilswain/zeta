@@ -16,7 +16,10 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-12-11 the site shows
 
 ## To do
 
-None.
+### Monitor focus
+
+- Window layout can switch the keyboard to another display without moving the mouse. Off until enabled. Ctrl+Alt+F cycles nonempty displays. Optional direct shortcuts for the first three screens use Ctrl+Alt+Shift+1 through 3. All four shortcuts are configurable.
+- Choose last active or frontmost window and exclude executables. Optional Discord desktop message and YouTube search targeting works only when the app exposes an identifiable field. Existing text inputs keep focus.
 
 ## Done
 

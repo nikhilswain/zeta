@@ -1,5 +1,6 @@
 // Window layout: spacing between snapped windows and the shortcut list.
 
+import { FocusSection } from "monitor-focus.slint";
 import { ComboBox, SpinBox, Palette } from "std-widgets.slint";
 import { SettingCard, CardGroup, OnOffSwitch, InfoBar, KeyCap, Tone } from "../controls.slint";
 
@@ -89,6 +90,8 @@ export component WindowLayoutPage inherits VerticalLayout {
         }
     }
 
+    Rectangle { height: 20px; }
+    FocusSection { }
     Rectangle { height: 20px; }
     SectionTitle { text: "Shortcuts"; }
     Text {
