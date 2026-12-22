@@ -9,8 +9,10 @@
 ## Changed
 
 - 03:46 — Settings now report independent scrolling controls on Home and Mouse and keyboard. Updated the tray, Island and Clipboard wording. Command bar gets focus dismissal, Acrylic and drive paths.
+- 04:38 — Installed 0.1.2 over 0.1.1 and published v0.1.2. The website serves both downloads and version.json and includes the updated feature pages and Settings demo.
 
 ## Verified
 
 - 04:11 — Windows debug build with zeta-ui opt-level 0. Workspace tests passed (592 sandboxed and the two shell integration tests on the desktop). Formatting, workspace Clippy with warnings denied, selftest and audit passed. Off-screen command-bar, text-grab, snap and pill smoke checks passed. Synthetic MP4 with AAC verified. Live audio devices and native focus, backdrop and animation still need a desktop trial.
 - 04:32 — 0.1.2 passed cargo xtask all with 594 tests, 11 opt-in tests skipped, and the icon self-test and audit passing.
+- 04:38 — Release self-test and off-screen command bar, screenshot, selection and recording controls passed. Settings stayed byte-identical. The site passed 93 tests, type and brand checks, build and SEO. Verified live download sizes, checksums, feed and installed update check.

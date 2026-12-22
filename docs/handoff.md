@@ -102,13 +102,20 @@ switch, no Windows-drawn close button), the Back button shared by Scroll
 without a wheel and Side buttons, the 200 MB cap on clipboard pictures, and
 setup's downgrade question and its report of steps that failed.
 
+0.1.2 shipped on 2026-12-23 as `v0.1.2`. The command bar opens drive paths,
+the scrolling summary lists active tools and the shared capture picker offers
+optional system audio and microphone input. The recording timer can pause
+and resume. The installer updated 0.1.1 in place and kept the settings file
+unchanged.
+
 Still open from `docs/todo.md`:
 
 - Code signing, so SmartScreen does not warn. Released unsigned by the
   owner's choice (2026-11-23).
 - A pass on a clean account or VM: first run and fresh-install defaults,
-  every feature switched on once. Both releases were installed and run only
-  on the owner's PC.
+  every feature switched on once.
+- Verify the audio mix with real devices and check Acrylic and capture
+  transitions on each display. The control tests use synthetic inputs.
 - The mouse and keyboard fixes of 2026-12-08 and 2026-12-11 were checked by
   tests, not by hand on real input. The owner had 0.1.1 installed before
   saying to publish it.

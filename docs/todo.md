@@ -28,6 +28,7 @@ they land.
       or start-with-Windows step fails (0.1.1).
 - [x] Clipboard history: stored pictures stop at 200 MB (0.1.1).
 - [x] 0.1.1 published on GitHub Releases and on the site (2026-12-11).
+- [x] 0.1.2 installed in place, published on GitHub Releases and live on the site (2026-12-23). Both downloads and the update feed were verified.
 - [x] Tray flyout restyled like the website's.
 - [x] Tray panel redone: buttons, volume, brightness, screen time; the owner
       chooses what it shows in General.
