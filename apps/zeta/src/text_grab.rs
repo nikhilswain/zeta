@@ -200,8 +200,62 @@ pub(crate) fn capture(what: &str) -> Option<Shot> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum Surface {
+    Picker,
+    Editor,
+    Pill,
+    Toast,
+}
+
+/// Slint pre-renders before showing the native window. Disable the DWM
+/// transition there, then re-assert the styles after winit maps it.
+pub fn prepare_window<C: ComponentHandle + 'static>(component: &C, kind: Surface) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor};
+    use zeta_win::fluent;
+    let window = component.window();
+    let rounded = !matches!(kind, Surface::Picker);
+    let weak = component.as_weak();
+    let mut prepared = false;
+    let _ = window.set_rendering_notifier(move |state, _| {
+        if !prepared
+            && matches!(state, slint::RenderingState::BeforeRendering)
+            && let Some(hwnd) = weak
+                .upgrade()
+                .and_then(|ui| crate::launcher::hwnd_of(ui.window()))
+        {
+            fluent::transient(hwnd, rounded);
+            prepared = true;
+        }
+    });
+    let mut ready = false;
+    window.on_winit_window_event(move |window, _| {
+        if !ready && let Some(hwnd) = crate::launcher::hwnd_of(window) {
+            ready = true;
+            fluent::transient(hwnd, rounded);
+            match kind {
+                Surface::Pill | Surface::Toast => {
+                    fluent::make_overlay(hwnd);
+                    if matches!(kind, Surface::Pill) {
+                        fluent::exclude_from_capture(hwnd);
+                    } else {
+                        zeta_win::island::set_click_through(hwnd, true);
+                    }
+                }
+                Surface::Picker => {
+                    fluent::make_popup(hwnd);
+                    fluent::bring_forward(hwnd);
+                }
+                Surface::Editor => zeta_win::app_icon::apply(hwnd),
+            }
+        }
+        EventResult::Propagate
+    });
+}
+
 /// Cover the shot's monitor with the picker and give it the keyboard.
 pub(crate) fn show_picker(window: &TextGrab, shot: &Shot, what: &str) -> bool {
+    prepare_window(window, Surface::Picker);
     place(window.window(), shot);
     if let Err(err) = window.show() {
         elog!("{what}: cannot show: {err}");
@@ -331,6 +385,7 @@ pub(crate) fn toast(
         }
     };
     let scale = window.window().scale_factor();
+    prepare_window(&window, Surface::Toast);
     let w = (380.0 * scale) as i32;
     window.window().set_position(slint::PhysicalPosition::new(
         left + (width - w) / 2,
@@ -339,10 +394,6 @@ pub(crate) fn toast(
     if let Err(err) = window.show() {
         elog!("text capture: cannot show: {err}");
         return;
-    }
-    if let Some(hwnd) = crate::launcher::hwnd_of(window.window()) {
-        zeta_win::fluent::make_overlay(hwnd);
-        zeta_win::island::set_click_through(hwnd, true);
     }
     let timer = slint::Timer::default();
     timer.start(
@@ -431,6 +482,32 @@ pub fn smoke(data_root: &Path) -> i32 {
     slint::Timer::single_shot(Duration::from_millis(400), move || {
         let Some(window) = weak.upgrade() else { return };
         let w = window.window();
+        window.set_hint(crate::snap::HINT.into());
+        window.set_screenshots(true);
+        window.set_recordings(true);
+        let key = |text: &str| {
+            w.dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+            w.dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+        };
+        key("2");
+        if !window.get_video() || window.get_system_audio() || window.get_microphone() {
+            f.set(true);
+        }
+        snap(w, "capture-video.png");
+        key("m");
+        key("s");
+        if !window.get_system_audio() || !window.get_microphone() {
+            f.set(true);
+        }
+        key("m");
+        key("s");
+        key("1");
+        if window.get_video() {
+            f.set(true);
+        }
+        window.set_hint("Drag around text or a QR code to copy it  ·  Esc cancels".into());
+        window.set_screenshots(false);
+        window.set_recordings(false);
         let at = |x: f32, y: f32| slint::LogicalPosition::new(x, y);
         w.dispatch_event(WindowEvent::PointerPressed {
             position: at(100.0, 120.0),

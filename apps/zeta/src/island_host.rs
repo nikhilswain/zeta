@@ -1019,7 +1019,7 @@ fn wire(ui: &Rc<IslandUi>, runtime: &Rc<RefCell<Runtime>>, extras: &Rc<Extras>) 
                 keep.pinned.set(false);
                 keep.close_island.set(true);
                 slint::Timer::single_shot(Duration::from_millis(350), move || {
-                    crate::snap::start(dark, settings.screenshot.copy);
+                    crate::snap::start(&settings, dark, false);
                 });
             }
             _ => {}

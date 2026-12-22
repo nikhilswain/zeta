@@ -1,0 +1,16 @@
+# Changelog — 2026-12-23
+
+<!-- One file per day. Append only; never rewrite an earlier day. Written by tools/changelog.py. -->
+
+## Added
+
+- 03:46 — Shared screenshot and recording picker with opt-in system and mic audio, pause and resume, icon buttons and native window styling.
+
+## Changed
+
+- 03:46 — Settings now report independent scrolling controls on Home and Mouse and keyboard. Updated the tray, Island and Clipboard wording. Command bar gets focus dismissal, Acrylic and drive paths.
+
+## Verified
+
+- 04:11 — Windows debug build with zeta-ui opt-level 0. Workspace tests passed (592 sandboxed and the two shell integration tests on the desktop). Formatting, workspace Clippy with warnings denied, selftest and audit passed. Off-screen command-bar, text-grab, snap and pill smoke checks passed. Synthetic MP4 with AAC verified. Live audio devices and native focus, backdrop and animation still need a desktop trial.
+- 04:32 — 0.1.2 passed cargo xtask all with 594 tests, 11 opt-in tests skipped, and the icon self-test and audit passing.

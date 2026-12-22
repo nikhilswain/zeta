@@ -16,7 +16,12 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-12-11 the site shows
 
 ## To do
 
-Nothing waiting.
+### 2026-12-23 · Settings, command bar and capture (next build)
+
+- Home and Mouse & keyboard name active scrolling tools. The tray button is called Wheel tweaks. Island no longer assumes a position, and Clipboard can show Paste as plain text on its own.
+- Command bar closes on focus loss, with rounded corners, Acrylic where available and six complete rows. Paste a drive path, including Explorer's quoted paths, and press Enter to open it. Missing paths stay in the bar.
+- Screenshot and recording shortcuts open a shared selector with the requested mode selected. When both features are available, pick Screenshot or Record before dragging. Click or press Enter for the whole screen. The editor uses icon buttons with tooltips.
+- Record offers system audio and microphone switches. Both start off each time. System audio includes other programs playing on the default output. Both sources mix into one audio track. Pause, Resume and Stop are icons on the timer.
 
 ## Done
 

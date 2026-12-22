@@ -5,6 +5,7 @@ import { SettingCard, CardGroup, OnOffSwitch, InfoBar, Tone } from "../controls.
 
 export global Wheel {
     in-out property <bool> on;
+    in property <bool> drag-failed;
     in-out property <bool> drag-on;
     in-out property <int> drag-trigger;
     in-out property <int> drag-gesture;
@@ -68,7 +69,8 @@ export component ScrollingPage inherits VerticalLayout {
         SettingCard {
             icon: "\u{E7C9}";
             title: "Scroll without a wheel";
-            description: Wheel.drag-trigger == 3
+            warning: Wheel.drag-failed;
+            description: Wheel.drag-failed ? "Could not start scrolling. Turn it on to try again." : Wheel.drag-trigger == 3
                 ? "Hold Ctrl and Alt and move the mouse to scroll"
                 : "Hold the button and move the mouse to scroll. A plain click still works as usual; hold Shift to drag with the button as normal";
             OnOffSwitch {
@@ -127,12 +129,12 @@ export component ScrollingPage inherits VerticalLayout {
     }
     Rectangle { height: 12px; }
 
-    InfoBar {
+    if Wheel.show-reverse || Wheel.show-sideways || Wheel.show-smooth || Wheel.show-linear: InfoBar {
         message: "These settings change the mouse wheel. A touchpad keeps the direction Windows gives it; you can flip that at the bottom of this page.";
     }
     Rectangle { height: 8px; }
 
-    SettingCard {
+    if Wheel.show-reverse || Wheel.show-sideways || Wheel.show-smooth || Wheel.show-linear: SettingCard {
         icon: "\u{E962}";
         title: "Mouse wheel tweaks";
         description: Wheel.status;

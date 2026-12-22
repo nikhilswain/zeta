@@ -488,3 +488,48 @@ export component TipLayer inherits Rectangle {
         }
     }
 }
+
+/// Compact action for the capture surfaces.
+export component CaptureButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    in property <bool> on-dark: Tone.dark;
+    in property <bool> show-label;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked();
+    width: root.show-label ? line.preferred-width + 18px : 34px;
+    height: 32px;
+    border-radius: 6px;
+    opacity: !enabled ? 0.4 : touch.pressed ? 0.7 : 1;
+    background: primary ? Palette.accent-background
+        : selected ? (on-dark ? #ffffff30 : #00000016)
+        : touch.has-hover ? (on-dark ? #ffffff18 : #0000000e) : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    line := HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+        Icon {
+            width: 18px;
+            text: root.glyph;
+            color: root.primary ? Palette.accent-foreground : root.on-dark ? white : #181818;
+        }
+        if root.show-label: Text {
+            text: root.label;
+            color: root.on-dark ? white : #181818;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+    touch := TipTouch {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        tip: root.show-label ? "" : root.label;
+        clicked => { root.clicked(); }
+    }
+}

@@ -1,51 +1,17 @@
 // The screenshot editor: the captured area with tools to mark it up, then
 // Copy (Enter) or Save.
 
-import { Palette, Button } from "std-widgets.slint";
-import { Icon, Tone, Motion } from "controls.slint";
+import { Palette } from "std-widgets.slint";
+import { CaptureButton, TipLayer, Tone, Motion } from "controls.slint";
 
 export struct ToolData {
     glyph: string,
     label: string,
 }
 
-component ToolButton inherits Rectangle {
-    in property <string> glyph;
-    in property <string> label;
-    in property <bool> selected;
-    callback clicked();
-    height: 32px;
-    border-radius: 6px;
-    background: root.selected ? Tone.subtle-selected : touch.has-hover ? Tone.subtle-hover : transparent;
-    animate background { duration: Motion.fast; }
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 6px;
-        Icon {
-            width: 16px;
-            text: root.glyph;
-            font-size: 14px;
-        }
-        Text {
-            text: root.label;
-            font-size: 12px;
-            color: Palette.foreground;
-            vertical-alignment: center;
-        }
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
 export component ShotEditor inherits Window {
     title: "Zeta screenshot";
-    min-width: 780px;
+    min-width: 610px;
     min-height: 320px;
     in property <bool> dark: true;
     in property <image> picture;
@@ -101,7 +67,7 @@ export component ShotEditor inherits Window {
                 height: 48px;
                 padding: 8px;
                 spacing: 4px;
-                for t[i] in root.tools: ToolButton {
+                for t[i] in root.tools: CaptureButton {
                     glyph: t.glyph;
                     label: t.label;
                     selected: i == root.tool;
@@ -154,20 +120,20 @@ export component ShotEditor inherits Window {
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                Button {
-                    text: "Undo";
+                CaptureButton {
+                    glyph: "\u{E7A7}";
+                    label: "Undo (Ctrl+Z)";
                     enabled: root.can-undo;
-                    clicked => {
-                        root.undo();
-                        keys.focus();
-                    }
+                    clicked => { root.undo(); keys.focus(); }
                 }
-                Button {
-                    text: "Save\u{2026}";
+                CaptureButton {
+                    glyph: "\u{E74E}";
+                    label: "Save as (Ctrl+S)";
                     clicked => { root.save(); }
                 }
-                Button {
-                    text: "Copy";
+                CaptureButton {
+                    glyph: "\u{E8C8}";
+                    label: "Copy (Enter)";
                     primary: true;
                     clicked => { root.copy(); }
                 }
@@ -211,4 +177,5 @@ export component ShotEditor inherits Window {
             }
         }
     }
+    TipLayer { }
 }

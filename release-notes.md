@@ -2,6 +2,14 @@
 
 Each bullet stays on one line: Home shows them as they are.
 
+## 0.1.2
+
+- Home and Mouse & keyboard show which scrolling tools are on, including Scroll without a wheel.
+- The command bar opens pasted file and folder paths, closes when you click away and has rounded corners with blur where Windows supports it.
+- Switch between screenshots and recordings before selecting an area when both tools are installed. Click or press Enter for the whole screen.
+- The screenshot editor has compact icons for markup, undo, save and copy. Capture windows skip the usual opening and closing animations.
+- Pause and resume a recording from the timer. Choose system audio, microphone or both before you start. Both start off each time.
+
 ## 0.1.1
 
 - Tray panel: a darker background, an Island switch, and no stray close button in its corner.

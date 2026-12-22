@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use zeta_core::Feature;
 use zeta_settings::Settings;
+use zeta_ui::slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 use zeta_ui::slint::{self, ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use zeta_ui::{BarItemData, CommandBar};
 use zeta_win::open_windows::OpenWindow;
@@ -32,6 +33,7 @@ pub enum Act {
     /// Paste into the window the bar was opened over; Ctrl+Enter copies.
     Paste(String),
     Web(String),
+    Path(String),
 }
 
 #[derive(Clone)]
@@ -156,8 +158,31 @@ fn window_choice(w: &OpenWindow) -> Choice {
     }
 }
 
+/// Recognise a drive path without probing the disk while the user types.
+/// Explorer's Copy as path adds quotes. Also accept e/folder/file.
+fn drive_path(query: &str) -> Option<String> {
+    let path = query.trim().trim_matches('"').replace('/', "\\");
+    let bytes = path.as_bytes();
+    if !bytes.first()?.is_ascii_alphabetic() {
+        return None;
+    }
+    let tail = path[1..].strip_prefix(':').unwrap_or(&path[1..]);
+    if !tail.starts_with('\\') || tail.contains(['"', ':', '\0', '\n', '\r']) {
+        return None;
+    }
+    Some(format!("{}:{tail}", &path[..1]))
+}
+
 fn results(query: &str, base: &Base, apps: &[StartApp], windows: &[OpenWindow]) -> Vec<Choice> {
     let query = query.trim();
+    if let Some(path) = drive_path(query) {
+        return vec![choice(
+            &path,
+            "Open file or folder",
+            "\u{E8B7}",
+            Act::Path(path.clone()),
+        )];
+    }
     if let Some(rest) = query.strip_prefix(':') {
         return zeta_command::emoji::search(rest, MAX_EMOJI)
             .into_iter()
@@ -226,7 +251,7 @@ fn results(query: &str, base: &Base, apps: &[StartApp], windows: &[OpenWindow]) 
 
 fn action_label(act: &Act) -> &'static str {
     match act {
-        Act::Launch(_) | Act::App(_) => "Open",
+        Act::Launch(_) | Act::App(_) | Act::Path(_) => "Open",
         Act::Window(_) => "Switch",
         Act::Copy(_) => "Copy",
         Act::Paste(_) => "Paste",
@@ -249,7 +274,6 @@ struct Bar {
     shown: Vec<Choice>,
     came_from: Option<zeta_win::HWND>,
     act: Rc<dyn Fn(Act)>,
-    _watch: Option<slint::Timer>,
 }
 
 fn row(c: &Choice) -> BarItemData {
@@ -275,6 +299,9 @@ fn refresh(keep: bool) {
     BAR.with(|bar| {
         let mut bar = bar.borrow_mut();
         let Some(bar) = bar.as_mut() else { return };
+        if !keep {
+            bar.window.set_problem("".into());
+        }
         let query = bar.window.get_query();
         bar.shown = APPS.with(|apps| results(&query, &bar.base, &apps.borrow(), &bar.windows));
         bar.model
@@ -338,6 +365,26 @@ fn activate(index: i32, ctrl: bool) {
         Act::Paste(text) if ctrl => Act::Copy(text),
         other => other,
     };
+    if let Act::Path(path) = &act {
+        let file = Path::new(path);
+        let problem = if !file.is_file() && !file.is_dir() {
+            Some("Can't find this file or folder. Check the path.")
+        } else if zeta_win::fluent::open_path(file).is_err() {
+            Some("Windows couldn't open this path. Check its permissions or default app.")
+        } else {
+            None
+        };
+        if let Some(reason) = problem {
+            BAR.with(|b| {
+                if let Some(bar) = b.borrow().as_ref() {
+                    bar.window.set_problem(reason.into());
+                }
+            });
+        } else {
+            close(Then::Nothing);
+        }
+        return;
+    }
     close(match act {
         Act::Copy(_) => Then::GoBack,
         Act::Paste(_) => Then::Paste,
@@ -356,6 +403,7 @@ fn perform(act: Act, launch: &Rc<dyn Fn(Target)>) {
         Act::App(id) => zeta_win::start_apps::launch(id),
         Act::Window(handle) => zeta_win::open_windows::activate(*handle),
         Act::Copy(text) | Act::Paste(text) => zeta_win::clipboard::write_text(text),
+        Act::Path(_) => unreachable!("paths report errors in the bar"),
         Act::Web(url) => zeta_win::fluent::open_link(url),
     };
     if let Err(err) = done {
@@ -405,7 +453,6 @@ fn build(
             shown: Vec::new(),
             came_from: None,
             act,
-            _watch: None,
         })
     });
     refresh(false);
@@ -498,39 +545,45 @@ pub fn toggle(settings: &Settings, dark: bool, launch: Rc<dyn Fn(Target)>) {
                 .window()
                 .set_position(slint::PhysicalPosition::new(x, y));
         }
+        let armed = Rc::new(Cell::new(false));
+        let focus = armed.clone();
+        window.window().on_winit_window_event(move |w, event| {
+            match event {
+                WindowEvent::Focused(true) => focus.set(true),
+                WindowEvent::Focused(false) if focus.get() && w.is_visible() => {
+                    close(Then::Nothing)
+                }
+                _ => {}
+            }
+            EventResult::Propagate
+        });
         if let Err(err) = window.show() {
             elog!("command bar: cannot show: {err}");
+            close(Then::Nothing);
             return;
         }
-        let hwnd = launcher::hwnd_of(window.window());
-        if let Some(hwnd) = hwnd {
-            zeta_win::fluent::make_popup(hwnd);
-            let backdrop = zeta_win::fluent::backdrop_for(
-                zeta_win::fluent::Material::Flyout,
+        // The HWND can be unavailable until winit processes show().
+        let weak = window.as_weak();
+        slint::Timer::single_shot(Duration::ZERO, move || {
+            let Some(window) = weak.upgrade() else { return };
+            let Some(hwnd) = launcher::hwnd_of(window.window()) else {
+                return;
+            };
+            use zeta_win::fluent;
+            fluent::transient(hwnd, true);
+            fluent::make_popup(hwnd);
+            let material = fluent::backdrop_for(
+                fluent::Material::Flyout,
                 zeta_win::windows_build_number(),
-                zeta_win::fluent::transparency_enabled(),
-                zeta_win::fluent::high_contrast(),
+                fluent::transparency_enabled(),
+                fluent::high_contrast(),
             );
-            let applied = zeta_win::fluent::apply_backdrop(hwnd, backdrop, dark).is_ok();
-            window.set_backdrop(applied && backdrop != zeta_win::fluent::Backdrop::Opaque);
-            zeta_win::fluent::bring_forward(hwnd);
-        }
-        // Close once another window takes the keyboard.
-        let watch = slint::Timer::default();
-        let seen = Cell::new(false);
-        watch.start(
-            slint::TimerMode::Repeated,
-            Duration::from_millis(150),
-            move || {
-                let Some(hwnd) = hwnd else { return };
-                if zeta_win::fluent::foreground_window() == Some(hwnd) {
-                    seen.set(true);
-                } else if seen.get() {
-                    close(Then::Nothing);
-                }
-            },
-        );
-        bar._watch = Some(watch);
+            let applied = fluent::apply_backdrop(hwnd, material, dark).is_ok();
+            window.set_backdrop(applied && material != fluent::Backdrop::Opaque);
+            fluent::bring_forward(hwnd);
+            armed.set(true);
+            window.window().request_redraw();
+        });
     });
 }
 
@@ -599,6 +652,7 @@ pub fn smoke(data_root: &Path) -> i32 {
     let failed = Rc::new(Cell::new(false));
     let weak = window.as_weak();
     let steps: Vec<(&str, &str)> = vec![
+        ("bar-empty", ""),
         ("bar-sum", "12 * (3 + 4)"),
         ("bar-emoji", ":heart"),
         ("bar-apps", "te"),
@@ -642,6 +696,18 @@ pub fn smoke(data_root: &Path) -> i32 {
                 return;
             }
             t.stop();
+            // A missing path stays in the bar with a local error.
+            let missing = root.join("missing-example-file.txt");
+            if !missing.exists() {
+                type_text(&missing.to_string_lossy());
+                key(Key::Return.into());
+                if window.get_problem().is_empty() {
+                    elog!("command-bar-check missing path: no message");
+                    f.set(true);
+                } else {
+                    out!("command-bar-check missing path: ok");
+                }
+            }
             // Enter copies a sum's answer and pastes an emoji. Closing waits for
             // the event loop, so both land before the bar goes.
             type_text("12*3");
@@ -756,4 +822,41 @@ fn smoke_page(dir: &Path, data_root: &Path, failed: Rc<Cell<bool>>) {
             let _ = slint::quit_event_loop();
         });
     });
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+    #[test]
+    fn explorer_paths_are_never_web_queries() {
+        for (query, expected) in [
+            (r#""C:\Work files\report.pdf""#, r"C:\Work files\report.pdf"),
+            ("D:/", "D:\\"),
+            ("e/pdf.com", r"e:\pdf.com"),
+            ("E:/資料/a.txt", r"E:\資料\a.txt"),
+        ] {
+            let choices = results(
+                query,
+                &Base {
+                    pinned: vec![],
+                    pages: vec![],
+                },
+                &[],
+                &[],
+            );
+            assert_eq!(choices.len(), 1);
+            assert_eq!(choices[0].act, Act::Path(expected.into()));
+        }
+        for query in [
+            "https://site",
+            "1/2",
+            "C:foo",
+            "cmd /c echo",
+            ":smile",
+            "東京",
+            r"\\.\device",
+        ] {
+            assert!(drive_path(query).is_none());
+        }
+    }
 }

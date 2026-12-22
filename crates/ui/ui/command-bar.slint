@@ -2,7 +2,7 @@
 // unit conversions, emoji and a web search.
 
 import { Palette } from "std-widgets.slint";
-import { Icon, Tone, Motion } from "controls.slint";
+import { Icon, Tone } from "controls.slint";
 
 export struct BarItemData {
     title: string,
@@ -21,9 +21,9 @@ export component CommandBar inherits Window {
     always-on-top: true;
     title: "Zeta command bar";
     width: 640px;
-    // Six rows and a bit of the next, so it is plain there are more.
     height: 344px;
-    in property <bool> backdrop: true;
+    in property <bool> backdrop: false;
+    in property <string> problem;
     in property <bool> dark: true;
     in property <[BarItemData]> items;
     in-out property <int> selected;
@@ -33,15 +33,20 @@ export component CommandBar inherits Window {
     callback activate(int, bool);
     callback dismiss();
 
-    property <length> row-h: 40px;
+    property <length> row-h: 44px;
 
     init => {
         Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
         search.focus();
     }
     changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
-    // Solid: the blur of a frameless window often comes out fully see-through.
-    background: Palette.background;
+    background: transparent;
+    Rectangle {
+        border-radius: 8px;
+        background: !root.backdrop ? Palette.background : root.dark ? #202020cf : #fafafacd;
+        border-width: 1px;
+        border-color: Tone.divider;
+    }
 
     function step(by: int) {
         if root.items.length > 0 {
@@ -61,22 +66,22 @@ export component CommandBar inherits Window {
             if event.text == Key.Return { root.activate(root.selected, event.modifiers.control); return accept; }
             if event.text == Key.DownArrow { root.step(1); return accept; }
             if event.text == Key.UpArrow { root.step(-1); return accept; }
-            if event.text == Key.PageDown { root.step(8); return accept; }
-            if event.text == Key.PageUp { root.step(-8); return accept; }
+            if event.text == Key.PageDown { root.step(6); return accept; }
+            if event.text == Key.PageUp { root.step(-6); return accept; }
             if event.text == Key.Tab { root.step(event.modifiers.shift ? -1 : 1); return accept; }
             reject
         }
 
         VerticalLayout {
-            padding: 10px;
-            spacing: 6px;
-
+            padding-left: 8px;
+            padding-right: 8px;
             Rectangle {
-                height: 44px;
-                border-radius: 8px;
-                background: Tone.card;
-                border-width: 1px;
-                border-color: search.has-focus ? Palette.accent-background : Tone.card-border;
+                height: 52px;
+                Rectangle {
+                    y: parent.height - 4px;
+                    height: 1px;
+                    background: Tone.divider;
+                }
                 HorizontalLayout {
                     padding-left: 14px;
                     padding-right: 14px;
@@ -101,7 +106,7 @@ export component CommandBar inherits Window {
                             x: 0;
                             width: parent.width;
                             visible: search.text == "";
-                            text: "Search apps, windows and Zeta, or type a sum, 10 km to mi, :emoji";
+                            text: "Search apps and windows, paste a path or type a calculation";
                             font-size: 16px;
                             color: Tone.secondary-text;
                             vertical-alignment: center;
@@ -112,14 +117,15 @@ export component CommandBar inherits Window {
             }
 
             list := Flickable {
-                vertical-stretch: 1;
+                height: 6 * root.row-h;
                 content-height: root.items.length * root.row-h;
                 for item[i] in root.items: Rectangle {
                     y: i * root.row-h;
                     height: root.row-h - 2px;
+                    width: list.width;
                     border-radius: 6px;
                     background: i == root.selected ? Tone.subtle-selected : touch.has-hover ? Tone.subtle-hover : transparent;
-                    animate background { duration: Motion.fast; }
+
                     accessible-role: button;
                     accessible-label: item.title;
                     accessible-action-default => { root.activate(i, false); }
@@ -129,6 +135,14 @@ export component CommandBar inherits Window {
                             root.selected = i;
                             root.activate(i, false);
                         }
+                    }
+                    if i == root.selected: Rectangle {
+                        x: 1px;
+                        y: 10px;
+                        height: 22px;
+                        width: 3px;
+                        border-radius: 2px;
+                        background: Palette.accent-background;
                     }
                     HorizontalLayout {
                         padding-left: 12px;
@@ -165,7 +179,7 @@ export component CommandBar inherits Window {
                             }
                             if item.detail != "": Text {
                                 text: item.detail;
-                                font-size: 11px;
+                                font-size: 12px;
                                 color: Tone.secondary-text;
                                 overflow: elide;
                             }
@@ -173,7 +187,7 @@ export component CommandBar inherits Window {
                         Text {
                             text: item.action;
                             visible: i == root.selected;
-                            font-size: 11px;
+                            font-size: 12px;
                             color: Tone.secondary-text;
                             vertical-alignment: center;
                         }
@@ -181,22 +195,37 @@ export component CommandBar inherits Window {
                 }
                 if root.items.length == 0: Text {
                     width: parent.width;
-                    y: 40px;
+                    y: 90px;
+                    overflow: elide;
                     text: root.query == "" ? "Pin apps, folders and sites on the Command bar page in Settings." : "Nothing matches \"" + root.query + "\".";
                     color: Tone.secondary-text;
                     horizontal-alignment: center;
                 }
             }
 
-            Text {
-                height: 18px;
-                text: root.query == ""
-                    ? "Type an app, a sum like 12 * 7, 10 km to mi, or :fire for emoji  ·  Esc closes"
-                    : "Enter does it  ·  Ctrl+Enter copies an emoji instead  ·  Arrows move  ·  Esc closes";
-                font-size: 11px;
-                color: Tone.secondary-text;
-                vertical-alignment: center;
-                overflow: elide;
+            Rectangle {
+                height: 28px;
+                Rectangle { y: 0; height: 1px; background: Tone.divider; }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 12px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.problem != "" ? root.problem : root.query.starts-with(":")
+                            ? "Ctrl+Enter to copy emoji" : "Try 10 km to mi, 12 * 7 or :fire";
+                        color: root.problem != "" ? Tone.caution : Tone.secondary-text;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "↑ ↓  Navigate     Enter  Select     Esc  Close";
+                        font-size: 12px;
+                        color: Tone.secondary-text;
+                        vertical-alignment: center;
+                    }
+                }
             }
         }
     }

@@ -32,6 +32,7 @@ pub struct ScrollView {
     /// Scrolling without a wheel; the numbers index [`DRAG_TRIGGERS`],
     /// [`DRAG_GESTURES`] and the speeds slow, normal, fast.
     pub drag_on: bool,
+    pub drag_failed: bool,
     pub drag_trigger: usize,
     pub drag_gesture: usize,
     pub drag_speed: usize,

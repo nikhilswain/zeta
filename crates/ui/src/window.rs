@@ -1192,6 +1192,7 @@ impl SettingsUi {
         wheel.set_frames(frames_value(view.frames as i32) as i32);
         wheel.set_linear(view.linear);
         wheel.set_drag_on(view.drag_on);
+        wheel.set_drag_failed(view.drag_failed);
         wheel.set_drag_trigger(view.drag_trigger as i32);
         wheel.set_drag_gesture(view.drag_gesture as i32);
         wheel.set_drag_speed(view.drag_speed as i32);

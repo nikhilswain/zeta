@@ -2,13 +2,19 @@
 // around text or a QR code. And the pill that says what was copied.
 
 import { Palette } from "std-widgets.slint";
-import { Icon, Tone } from "controls.slint";
+import { Icon, Tone, CaptureButton, TipLayer } from "controls.slint";
 
 export component TextGrab inherits Window {
     no-frame: true;
     always-on-top: true;
-    title: "Zeta text capture";
+    title: root.capture ? "Zeta capture" : "Zeta text capture";
     in property <image> shot;
+    in property <bool> screenshots;
+    in property <bool> recordings;
+    in-out property <bool> video;
+    in-out property <bool> system-audio;
+    in-out property <bool> microphone;
+    property <bool> capture: screenshots || recordings;
     in property <string> hint: "Drag around text or a QR code to copy it  ·  Esc cancels";
     // The box, in logical pixels.
     callback picked(length, length, length, length);
@@ -67,7 +73,7 @@ export component TextGrab inherits Window {
         border-width: 2px;
         border-color: white;
     }
-    if !root.dragging: Rectangle {
+    if !root.dragging && !root.capture: Rectangle {
         y: 28px;
         x: (parent.width - self.width) / 2;
         width: hint.preferred-width + 36px;
@@ -83,6 +89,13 @@ export component TextGrab inherits Window {
 
     keys := FocusScope {
         key-pressed(event) => {
+            if root.capture {
+                if event.text == "1" && root.screenshots { root.video = false; return accept; }
+                if event.text == "2" && root.recordings { root.video = true; return accept; }
+                if root.video && event.text.to-lowercase() == "m" { root.microphone = !root.microphone; return accept; }
+                if root.video && event.text.to-lowercase() == "s" { root.system-audio = !root.system-audio; return accept; }
+                if event.text == Key.Return { root.picked(0px, 0px, 0px, 0px); return accept; }
+            }
             if event.text == Key.Escape {
                 root.cancel();
                 return accept;
@@ -117,6 +130,79 @@ export component TextGrab inherits Window {
             }
         }
     }
+
+    if root.capture && !root.dragging: Rectangle {
+        y: 20px;
+        x: (parent.width - self.width) / 2;
+        width: actions.preferred-width + 16px;
+        height: 48px;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: #ffffff26;
+        background: #1d1d1df7;
+        TouchArea { clicked => {} }
+        actions := HorizontalLayout {
+            x: 8px;
+            y: 8px;
+            width: parent.width - 16px;
+            height: 32px;
+            spacing: 4px;
+            if root.screenshots: CaptureButton {
+                on-dark: true;
+                glyph: "\u{E722}";
+                label: "Screenshot";
+                show-label: true;
+                selected: !root.video;
+                clicked => { root.video = false; }
+            }
+            if root.recordings: CaptureButton {
+                on-dark: true;
+                glyph: "\u{E714}";
+                label: "Record";
+                show-label: true;
+                selected: root.video;
+                clicked => { root.video = true; }
+            }
+            if root.video: Rectangle { width: 1px; background: #ffffff30; }
+            if root.video: CaptureButton {
+                on-dark: true;
+                glyph: root.system-audio ? "\u{E767}" : "\u{E74F}";
+                label: root.system-audio ? "System audio on (S)" : "System audio off (S)";
+                selected: root.system-audio;
+                clicked => { root.system-audio = !root.system-audio; }
+            }
+            if root.video: CaptureButton {
+                on-dark: true;
+                glyph: root.microphone ? "\u{E720}" : "\u{EC54}";
+                label: root.microphone ? "Microphone on (M)" : "Microphone off (M)";
+                selected: root.microphone;
+                clicked => { root.microphone = !root.microphone; }
+            }
+            Rectangle { width: 1px; background: #ffffff30; }
+            CaptureButton {
+                on-dark: true;
+                glyph: "\u{E711}";
+                label: "Cancel (Esc)";
+                clicked => { root.cancel(); }
+            }
+        }
+        Rectangle {
+            y: 54px;
+            width: guide.preferred-width + 24px;
+            height: 28px;
+            x: (parent.width - self.width) / 2;
+            background: #161616e8;
+            border-radius: 8px;
+            guide := Text {
+                text: root.hint;
+                font-size: 12px;
+                color: white;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    TipLayer { dark: true; }
 }
 
 export component GrabToast inherits Window {

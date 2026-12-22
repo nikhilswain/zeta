@@ -189,7 +189,8 @@ fn run() -> i32 {
         Some("--command-bar-smoke") => command_bar::smoke(Store::resolve().root()),
         Some("--text-grab-smoke") => text_grab::smoke(Store::resolve().root()),
         Some("--snap-smoke") => snap::smoke(Store::resolve().root()),
-        Some("--recorder-smoke") => recorder::smoke(Store::resolve().root()),
+        Some("--recorder-smoke") => recorder::smoke(Store::resolve().root(), false),
+        Some("--pill-smoke") => recorder::smoke(Store::resolve().root(), true),
         Some("--snippets-probe") => match snippets::Snippets::start(Vec::new()) {
             Ok(running) => {
                 std::thread::sleep(std::time::Duration::from_millis(500));
@@ -1815,6 +1816,15 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
         let selected = slint::BackendSelector::new()
             .backend_name("winit".into())
             .with_winit_window_attributes_hook(|attributes| {
+                use zeta_ui::slint::winit_030::winit::{
+                    platform::windows::{IconExtWindows, WindowAttributesExtWindows},
+                    window::Icon,
+                };
+                // Supply the icon before the first native frame, including secondary windows.
+                let icon = Icon::from_resource(1, None).ok();
+                let attributes = attributes
+                    .with_window_icon(icon.clone())
+                    .with_taskbar_icon(icon);
                 if island_host::CREATING_OVERLAY.load(std::sync::atomic::Ordering::Relaxed) {
                     attributes.with_active(false)
                 } else {
@@ -1925,10 +1935,7 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                     TrayEvent::Hotkey(id) if id == SNAP_HOTKEY => {
                         let settings = runtime.borrow().settings().clone();
                         if settings.is_installed(Feature::Screenshot) {
-                            snap::start(
-                                ui_host::is_dark(settings.appearance),
-                                settings.screenshot.copy,
-                            );
+                            snap::start(&settings, ui_host::is_dark(settings.appearance), false);
                         }
                     }
                     TrayEvent::Hotkey(id)

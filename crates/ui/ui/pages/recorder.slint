@@ -34,6 +34,11 @@ export component RecorderPage inherits VerticalLayout {
         }
         SettingCard {
             nested: true;
+            title: "Recording audio";
+            description: "Choose system audio, microphone or both before selecting an area. Both start off each time.";
+        }
+        SettingCard {
+            nested: true;
             title: "Show the pointer";
             description: "Draw the mouse pointer into the video";
             OnOffSwitch {
@@ -55,7 +60,7 @@ export component RecorderPage inherits VerticalLayout {
         SettingCard {
             nested: true;
             title: "Saved in";
-            description: Recorder.folder != "" ? Recorder.folder + "  ·  MP4, 30 frames a second, no sound" : "Videos\\Captures";
+            description: Recorder.folder != "" ? Recorder.folder + "  ·  MP4, 30 frames a second" : "Videos\\Captures";
             Button {
                 text: "Open folder";
                 clicked => { Recorder.open-folder(); }

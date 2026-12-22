@@ -1,8 +1,8 @@
-// The pill shown while recording: a blinking dot, the time so far and Stop.
+// The recording timer, pause/resume and stop controls.
 // Zeta leaves it out of the recording itself.
 
 import { Palette } from "std-widgets.slint";
-import { Tone } from "controls.slint";
+import { Tone, CaptureButton } from "controls.slint";
 
 export component RecordPill inherits Window {
     no-frame: true;
@@ -13,13 +13,17 @@ export component RecordPill inherits Window {
     in property <bool> dark: true;
     in property <string> elapsed: "0:00";
     in property <bool> saving;
+    in property <bool> paused;
+    callback pause();
     callback stop();
 
     init => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
     changed dark => { Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light; }
-    background: Palette.background;
+    background: transparent;
 
     Rectangle {
+        background: Palette.background;
+        border-radius: 8px;
         border-width: 1px;
         border-color: Tone.card-border;
         HorizontalLayout {
@@ -33,52 +37,32 @@ export component RecordPill inherits Window {
                     width: 12px;
                     height: 12px;
                     border-radius: 6px;
-                    background: #e53935;
-                    opacity: root.saving ? 0.35 : 0.6 + 0.4 * Math.sin(animation-tick() / 2ms * 1deg);
+                    background: root.paused ? Tone.secondary-text : #e53935;
+                    opacity: root.saving ? 0.35 : 1;
                 }
             }
             Text {
                 horizontal-stretch: 1;
-                text: root.saving ? "Saving\u{2026}" : "Recording  " + root.elapsed;
+                text: root.saving ? "Saving\u{2026}" : stop-control.hovered ? "Stop" : pause-control.hovered ? (root.paused ? "Resume" : "Pause") : root.elapsed;
+                font-weight: 600;
                 font-size: 13px;
                 color: Palette.foreground;
                 vertical-alignment: center;
             }
-            stop := Rectangle {
-                width: 70px;
+            pause-control := CaptureButton {
+                visible: !root.saving;
                 y: 6px;
-                height: 32px;
-                border-radius: 6px;
-                background: touch.has-hover ? Tone.subtle-selected : Tone.subtle-hover;
-                opacity: root.saving ? 0.5 : 1;
-                accessible-role: button;
-                accessible-label: "Stop recording";
-                accessible-action-default => { root.stop(); }
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 7px;
-                    Rectangle {
-                        width: 10px;
-                        Rectangle {
-                            y: (parent.height - self.height) / 2;
-                            width: 10px;
-                            height: 10px;
-                            border-radius: 2px;
-                            background: Palette.foreground;
-                        }
-                    }
-                    Text {
-                        text: "Stop";
-                        font-size: 13px;
-                        color: Palette.foreground;
-                        vertical-alignment: center;
-                    }
-                }
-                touch := TouchArea {
-                    enabled: !root.saving;
-                    mouse-cursor: pointer;
-                    clicked => { root.stop(); }
-                }
+                glyph: root.paused ? "\u{E768}" : "\u{E769}";
+                label: root.paused ? "Resume recording" : "Pause recording";
+                clicked => { root.pause(); }
+            }
+            stop-control := CaptureButton {
+                visible: !root.saving;
+                y: 6px;
+                glyph: "\u{E71A}";
+                label: "Stop recording";
+                primary: true;
+                clicked => { root.stop(); }
             }
         }
     }

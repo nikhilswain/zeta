@@ -366,6 +366,36 @@ pub fn pick_file(owner: isize, title: &str, filter: &str) -> Option<std::path::P
     )))
 }
 
+/// Suppress DWM's app-window transitions on transient surfaces. Full-monitor
+/// pickers must still cover the corners of the screen.
+pub fn transient(hwnd: HWND, rounded: bool) {
+    use windows::Win32::Graphics::Dwm::{
+        DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+        DWMWCP_ROUND,
+    };
+    let disable = BOOL(1);
+    let corner = if rounded {
+        DWMWCP_ROUND
+    } else {
+        DWMWCP_DONOTROUND
+    };
+    // SAFETY: both values live through these synchronous calls to our HWND.
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            (&raw const disable).cast(),
+            size_of_val(&disable) as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&raw const corner).cast(),
+            size_of_val(&corner) as u32,
+        );
+    }
+}
+
 /// For the tray flyout: no taskbar or Alt+Tab entry, but unlike an overlay it
 /// may take focus, so Esc and clicking elsewhere reach it. It has no system
 /// menu either: with the backdrop behind the whole window, Windows would

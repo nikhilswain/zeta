@@ -5,7 +5,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+mod audio;
+pub use audio::AudioOptions;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -102,6 +105,7 @@ fn video_type(
 pub struct Mp4Writer {
     sink: IMFSinkWriter,
     stream: u32,
+    audio_stream: Option<u32>,
     width: u32,
     height: u32,
     frame: i64,
@@ -109,6 +113,16 @@ pub struct Mp4Writer {
 
 impl Mp4Writer {
     pub fn create(path: &Path, width: u32, height: u32, fps: u32) -> Result<Mp4Writer> {
+        Self::create_mp4(path, width, height, fps, false)
+    }
+
+    fn create_mp4(
+        path: &Path,
+        width: u32,
+        height: u32,
+        fps: u32,
+        sound: bool,
+    ) -> Result<Mp4Writer> {
         if width < 2 || height < 2 || width % 2 == 1 || height % 2 == 1 || fps == 0 {
             return Err(Error::Unavailable("an even picture size"));
         }
@@ -137,10 +151,12 @@ impl Mp4Writer {
                 .map_err(Error::Win)?;
             sink.SetInputMediaType(stream, &input, None)
                 .map_err(Error::Win)?;
+            let audio_stream = sound.then(|| audio::add_stream(&sink)).transpose()?;
             sink.BeginWriting().map_err(Error::Win)?;
             Ok(Mp4Writer {
                 sink,
                 stream,
+                audio_stream,
                 width,
                 height,
                 frame: HNS / i64::from(fps),
@@ -154,21 +170,24 @@ impl Mp4Writer {
         if bgra.len() < len {
             return Err(Error::Unavailable("a whole frame"));
         }
+        self.write_sample(self.stream, &bgra[..len], time, self.frame)
+    }
+
+    fn write_sample(&self, stream: u32, bytes: &[u8], time: i64, duration: i64) -> Result<()> {
+        let len = bytes.len();
         // SAFETY: the buffer is locked for exactly `len` bytes while copied.
         unsafe {
             let buffer = MFCreateMemoryBuffer(len as u32).map_err(Error::Win)?;
             let mut data = std::ptr::null_mut();
             buffer.Lock(&mut data, None, None).map_err(Error::Win)?;
-            std::ptr::copy_nonoverlapping(bgra.as_ptr(), data, len);
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, len);
             buffer.Unlock().map_err(Error::Win)?;
             buffer.SetCurrentLength(len as u32).map_err(Error::Win)?;
             let sample = MFCreateSample().map_err(Error::Win)?;
             sample.AddBuffer(&buffer).map_err(Error::Win)?;
             sample.SetSampleTime(time).map_err(Error::Win)?;
-            sample.SetSampleDuration(self.frame).map_err(Error::Win)?;
-            self.sink
-                .WriteSample(self.stream, &sample)
-                .map_err(Error::Win)
+            sample.SetSampleDuration(duration).map_err(Error::Win)?;
+            self.sink.WriteSample(stream, &sample).map_err(Error::Win)
         }
     }
 
@@ -401,6 +420,8 @@ pub struct Summary {
 /// A recording under way; stop it to finish the file.
 pub struct Recording {
     stop: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
+    elapsed_ms: Arc<AtomicU64>,
     worker: Option<JoinHandle<Result<Summary>>>,
 }
 
@@ -408,62 +429,100 @@ pub struct Recording {
 /// trimmed to even numbers) to an MP4 at `path`. Returns once the encoder is
 /// ready, or with the reason it is not.
 pub fn start(
-    (left, top, width, height): (i32, i32, i32, i32),
+    rect: (i32, i32, i32, i32),
     fps: u32,
     pointer: bool,
     path: PathBuf,
 ) -> Result<Recording> {
+    start_with_audio(rect, fps, pointer, path, AudioOptions::default())
+}
+
+pub fn start_with_audio(
+    (left, top, width, height): (i32, i32, i32, i32),
+    fps: u32,
+    pointer: bool,
+    path: PathBuf,
+    options: AudioOptions,
+) -> Result<Recording> {
     let (width, height) = (even(width), even(height));
-    if width < 16 || height < 16 {
+    if width < 16 || height < 16 || fps == 0 {
         return Err(Error::Unavailable("an area that big"));
     }
     let stop = Arc::new(AtomicBool::new(false));
     let (ready, ready_rx) = std::sync::mpsc::channel::<Result<()>>();
     let flag = stop.clone();
+    let paused = Arc::new(AtomicBool::new(false));
+    let pause_flag = paused.clone();
+    let elapsed_ms = Arc::new(AtomicU64::new(0));
+    let elapsed = elapsed_ms.clone();
     let worker = std::thread::Builder::new()
         .name("zeta-recorder".into())
         .spawn(move || {
             let setup = (|| {
                 let session = MediaSession::start()?;
                 let grabber = Grabber::new(left, top, width, height, pointer)?;
-                let writer = Mp4Writer::create(&path, width as u32, height as u32, fps)?;
-                Ok((session, grabber, writer))
+                let mut sound = audio::Mixer::open(options)?;
+                let writer = Mp4Writer::create_mp4(
+                    &path,
+                    width as u32,
+                    height as u32,
+                    fps,
+                    options.enabled(),
+                )?;
+                sound.start(0)?;
+                Ok((session, grabber, writer, sound))
             })();
-            let (_session, mut grabber, mut writer) = match setup {
+            let (_session, mut grabber, mut writer, mut sound) = match setup {
                 Ok(parts) => parts,
                 Err(err) => {
-                    let _ = std::fs::remove_file(&path);
-                    let _ = ready.send(Err(Error::Unavailable("the video encoder")));
+                    let _ = ready.send(Err(Error::Unavailable("the recorder")));
                     return Err(err);
                 }
             };
             let _ = ready.send(Ok(()));
             let period = Duration::from_secs_f64(1.0 / f64::from(fps));
-            let started = Instant::now();
-            let mut due = started;
+            let mut clock = Timeline::new(Instant::now());
+            let mut due = Instant::now();
             let mut frames = 0u64;
-            let mut failed = None;
-            while !flag.load(Ordering::Relaxed) {
-                let now = Instant::now();
-                if now < due {
-                    std::thread::sleep(due - now);
+            let run = (|| -> Result<()> {
+                while !flag.load(Ordering::Relaxed) {
+                    let now = Instant::now();
+                    let pause = pause_flag.load(Ordering::Relaxed);
+                    if clock.paused() != pause {
+                        clock.set_paused(now, pause);
+                        if pause {
+                            sound.pause(&writer, clock.time(now))?;
+                        } else {
+                            sound.start(clock.time(now))?;
+                        }
+                        due = now;
+                    }
+                    let time = clock.time(now);
+                    elapsed.store((time / 10_000) as u64, Ordering::Relaxed);
+                    if pause {
+                        std::thread::sleep(Duration::from_millis(10));
+                        continue;
+                    }
+                    if now < due {
+                        std::thread::sleep(due - now);
+                        continue;
+                    }
+                    sound.drain(&writer, time)?;
+                    writer.write(grabber.grab()?, time)?;
+                    frames += 1;
+                    due = (due + period).max(Instant::now());
                 }
-                let time = (started.elapsed().as_nanos() / 100) as i64;
-                let written = grabber.grab().and_then(|pixels| writer.write(pixels, time));
-                if let Err(err) = written {
-                    failed = Some(err);
-                    break;
+                if !clock.paused() {
+                    sound.pause(&writer, clock.time(Instant::now()))?;
                 }
-                frames += 1;
-                due += period;
-                // Running behind: carry on from now rather than rush.
-                due = due.max(Instant::now());
-            }
-            let seconds = started.elapsed().as_secs_f64();
+                Ok(())
+            })();
+            let seconds = clock.time(Instant::now()) as f64 / HNS as f64;
+            drop(sound);
             let finished = writer.finish();
-            match failed {
-                Some(err) => Err(err),
-                None => finished.map(|()| Summary {
+            match run {
+                Err(err) => Err(err),
+                Ok(()) => finished.map(|()| Summary {
                     path,
                     seconds,
                     frames,
@@ -473,6 +532,8 @@ pub fn start(
         .map_err(|_| Error::Unavailable("a recording thread"))?;
     let mut recording = Recording {
         stop,
+        paused,
+        elapsed_ms,
         worker: Some(worker),
     };
     match ready_rx.recv() {
@@ -484,7 +545,47 @@ pub fn start(
     }
 }
 
+/// The video, audio and displayed duration share one pause-free time base.
+struct Timeline {
+    base: Duration,
+    since: Option<Instant>,
+}
+
+impl Timeline {
+    fn new(now: Instant) -> Self {
+        Self {
+            base: Duration::ZERO,
+            since: Some(now),
+        }
+    }
+    fn paused(&self) -> bool {
+        self.since.is_none()
+    }
+    fn set_paused(&mut self, now: Instant, paused: bool) {
+        if let Some(start) = self.since {
+            self.base += now.duration_since(start);
+        }
+        self.since = (!paused).then_some(now);
+    }
+    fn time(&self, now: Instant) -> i64 {
+        let current = self
+            .since
+            .map_or(Duration::ZERO, |start| now.duration_since(start));
+        ((self.base + current).as_nanos() / 100) as i64
+    }
+}
+
 impl Recording {
+    pub fn set_paused(&self, value: bool) {
+        self.paused.store(value, Ordering::Relaxed);
+    }
+    pub fn elapsed(&self) -> Duration {
+        Duration::from_millis(self.elapsed_ms.load(Ordering::Relaxed))
+    }
+    pub fn finished(&self) -> bool {
+        self.worker.as_ref().is_none_or(|w| w.is_finished())
+    }
+
     /// Stop and finish the file; blocks while the encoder writes its end.
     pub fn stop(mut self) -> Result<Summary> {
         self.stop.store(true, Ordering::Relaxed);
@@ -507,6 +608,19 @@ impl Drop for Recording {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paused_time_is_never_encoded() {
+        let now = Instant::now();
+        let at = |s| now + Duration::from_secs(s);
+        let mut clock = Timeline::new(now);
+        clock.set_paused(at(2), true);
+        assert_eq!(clock.time(at(7)), 2 * HNS);
+        clock.set_paused(at(9), false);
+        assert_eq!(clock.time(at(10)), 3 * HNS);
+        clock.set_paused(at(11), true);
+        assert_eq!(clock.time(at(14)), 4 * HNS);
+    }
 
     #[test]
     fn sides_are_trimmed_even_and_bitrates_bounded() {

@@ -615,7 +615,7 @@ impl UiHost {
                     if key == "record" {
                         crate::recorder::toggle(&settings, dark);
                     } else {
-                        crate::snap::start(dark, settings.screenshot.copy);
+                        crate::snap::start(&settings, dark, false);
                     }
                 });
                 return;
@@ -756,6 +756,9 @@ impl UiHost {
 
         let (weak, runtime, tray) = (Rc::downgrade(&ui), self.runtime.clone(), self.tray.clone());
         ui.on_set_installed(move |feature, install| {
+            if feature == Feature::ScreenRecorder && !install {
+                crate::recorder::stop();
+            }
             let status = {
                 let mut runtime = runtime.borrow_mut();
                 let status = runtime.set_feature_installed(feature, install);
@@ -2223,9 +2226,13 @@ fn scroll_view(runtime: &Runtime) -> ScrollView {
         })
     });
     let (on, status, failed) = master_state(
-        scroll.enabled,
+        runtime.wheel_running(),
         failure.as_deref(),
-        &runtime.summary(PageId::Scrolling),
+        if runtime.wheel_running() {
+            "Applies the wheel settings below"
+        } else {
+            "Off"
+        },
     );
     ScrollView {
         on,
@@ -2240,7 +2247,8 @@ fn scroll_view(runtime: &Runtime) -> ScrollView {
         linear: scroll.linear,
         excluded: parse_excluded(&scroll.excluded),
         touchpad_reversed: zeta_win::touchpad_scroll_direction().map(|direction| direction == 1),
-        drag_on: settings.mouse.drag_scroll,
+        drag_on: runtime.drag_running(),
+        drag_failed: settings.mouse.drag_scroll && !runtime.drag_running(),
         drag_trigger: zeta_ui::pages::scrolling::DRAG_TRIGGERS
             .iter()
             .position(|k| *k == settings.mouse.drag_trigger)
@@ -2463,6 +2471,11 @@ impl StatusSource for Runtime {
             PageId::Clipboard => match self.history().map(|h| h.len()) {
                 Some(1) => "1 item saved".into(),
                 Some(n) => format!("{n} items saved"),
+                None if settings.is_installed(Feature::PastePlain)
+                    && !settings.is_installed(Feature::ClipboardHistory) =>
+                {
+                    "Paste as plain text".into()
+                }
                 None => "Not recording".into(),
             },
             PageId::CleanUrl if settings.url_cleaner.auto_clean => {
@@ -2473,7 +2486,7 @@ impl StatusSource for Runtime {
             PageId::Processes => "Search running processes and end them".into(),
             PageId::Cleaner => "Find and delete what your tools can make again".into(),
             PageId::Uninstaller => "Everything installed, and a way to remove each".into(),
-            PageId::CommandBar => "One box for apps, pins, windows, sums and emoji".into(),
+            PageId::CommandBar => "Open apps, paths and windows, calculate or find emoji".into(),
             PageId::ScreenText => "Copy text or a QR code from anything on screen".into(),
             PageId::Screenshot => "Capture part of the screen, mark it up, copy or save it".into(),
             PageId::Recorder => "Record part of the screen to a video".into(),
@@ -2492,30 +2505,18 @@ impl StatusSource for Runtime {
                 let island = if !settings.is_installed(Feature::Notch) {
                     ""
                 } else if settings.island.enabled {
-                    "At the top of the screen"
+                    "Island on"
                 } else {
                     "Island off"
                 };
                 match (island.is_empty(), shelf.is_empty()) {
                     (false, false) => format!("{island} · {shelf}"),
-                    (true, _) => shelf,
+                    (true, true) => "Island tools".into(),
+                    (true, false) => shelf,
                     (_, true) => island.to_string(),
                 }
             }
-            PageId::Scrolling if !settings.scroll.enabled => "Off".into(),
-            PageId::Scrolling => {
-                let direction = if settings.scroll.invert_vertical {
-                    "Mouse wheel reversed"
-                } else {
-                    "Mouse wheel as usual"
-                };
-                let smooth = if settings.scroll.smooth {
-                    "smooth on"
-                } else {
-                    "smooth off"
-                };
-                format!("{direction} · {smooth}")
-            }
+            PageId::Scrolling => self.scrolling_summary(),
         }
     }
 }
@@ -2538,7 +2539,7 @@ fn fill_flyout(flyout: &FlyoutUi, runtime: &Runtime) {
         "mic" => runtime.mic_muting(),
         "record" => crate::recorder::active(),
         "links" => settings.url_cleaner.auto_clean,
-        "scroll" => settings.scroll.enabled,
+        "scroll" => runtime.wheel_running(),
         _ => false,
     });
     let clipboard = flyout::shows("clipboard", &installed, hidden);

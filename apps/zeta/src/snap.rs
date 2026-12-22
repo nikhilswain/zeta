@@ -8,19 +8,22 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
+use zeta_core::Feature;
 use zeta_markup::{COLORS, Canvas, Tool};
+use zeta_settings::Settings;
 use zeta_ui::slint::{
     self, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel,
 };
 use zeta_ui::{ShotEditor, TextGrab, ToolData};
 use zeta_win::screen::Shot;
 
+use crate::recorder;
 use crate::text_grab::{self, Area};
 
-const HINT: &str = "Drag around an area, or click for the whole screen  ·  Esc cancels";
+pub(crate) const HINT: &str = "Drag to select an area  ·  Click or press Enter for the full screen";
 /// The toolbar and status line around the picture, in logical pixels.
 const CHROME_H: f32 = 76.0;
-const MIN_W: f32 = 780.0;
+const MIN_W: f32 = 610.0;
 const MIN_H: f32 = 320.0;
 const GLYPHS: [&str; 5] = ["\u{E72A}", "\u{E739}", "\u{E70F}", "\u{E7E6}", "\u{E80A}"];
 
@@ -30,6 +33,7 @@ struct Picking {
     came_from: Option<isize>,
     dark: bool,
     copy: bool,
+    recording: recorder::Options,
 }
 
 struct Editing {
@@ -106,12 +110,12 @@ fn go_back(came_from: Option<isize>) {
 
 /// Freeze the monitor under the pointer and wait for a box. Pressing the
 /// shortcut again cancels; with the editor open it comes forward instead.
-pub fn start(dark: bool, copy: bool) {
+pub fn start(settings: &Settings, dark: bool, video: bool) {
     if PICK.with(|p| p.borrow().is_some()) {
         close_pick(true);
         return;
     }
-    if let Some(Some(open)) = with_edit(|e| hwnd(e.window.window())) {
+    if !video && let Some(Some(open)) = with_edit(|e| hwnd(e.window.window())) {
         zeta_win::fluent::bring_forward(zeta_win::HWND(open as *mut _));
         return;
     }
@@ -126,6 +130,14 @@ pub fn start(dark: bool, copy: bool) {
             return;
         }
     };
+    window.set_screenshots(
+        settings.is_installed(Feature::Screenshot) && EDIT.with(|e| e.borrow().is_none()),
+    );
+    window.set_recordings(settings.is_installed(Feature::ScreenRecorder) && recorder::available());
+    if (video && !window.get_recordings()) || (!video && !window.get_screenshots()) {
+        return;
+    }
+    window.set_video(video);
     if !text_grab::show_picker(&window, &shot, "screenshot") {
         return;
     }
@@ -135,7 +147,8 @@ pub fn start(dark: bool, copy: bool) {
             shot,
             came_from,
             dark,
-            copy,
+            copy: settings.screenshot.copy,
+            recording: recorder::Options::new(settings, dark),
         })
     });
 }
@@ -153,24 +166,40 @@ fn close_pick(back: bool) {
 }
 
 fn picked(x: f32, y: f32, w: f32, h: f32) {
-    let job = PICK.with(|p| {
-        let p = p.borrow();
-        let p = p.as_ref()?;
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        let Some(p) = PICK.with(|p| p.borrow_mut().take()) else {
+            return;
+        };
         let shot = &p.shot;
         let scale = p.window.window().scale_factor();
-        // A click without a drag takes the whole screen.
+        let _ = p.window.hide();
         let area = text_grab::area(x, y, w, h, scale, shot.width, shot.height).unwrap_or(Area {
             x: 0,
             y: 0,
             w: shot.width,
             h: shot.height,
         });
+        if p.window.get_video() {
+            go_back(p.came_from);
+            let rect = (
+                shot.left + area.x as i32,
+                shot.top + area.y as i32,
+                area.w as i32,
+                area.h as i32,
+            );
+            let spot = (shot.left, shot.top, shot.width as i32);
+            let mut options = p.recording;
+            options.audio.system = p.window.get_system_audio();
+            options.audio.mic = p.window.get_microphone();
+            recorder::begin(rect, spot, options);
+            return;
+        }
         let mut rgba = text_grab::crop(&shot.bgra, shot.width, area);
         for pixel in rgba.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
             pixel[3] = 255;
         }
-        Some(Job {
+        open_editor(Job {
             rgba,
             width: area.w as u32,
             height: area.h as u32,
@@ -179,14 +208,7 @@ fn picked(x: f32, y: f32, w: f32, h: f32) {
             came_from: p.came_from,
             dark: p.dark,
             copy: p.copy,
-        })
-    });
-    let Some(job) = job else { return };
-    slint::Timer::single_shot(Duration::ZERO, move || {
-        if let Some(pick) = PICK.with(|p| p.borrow_mut().take()) {
-            let _ = pick.window.hide();
-        }
-        open_editor(job);
+        });
     });
 }
 
@@ -299,6 +321,7 @@ fn open_editor(job: Job) {
         left + (screen_w - (w * job.scale) as i32) / 2,
         top + (screen_h - (h * job.scale) as i32) / 2,
     ));
+    text_grab::prepare_window(&editing.window, text_grab::Surface::Editor);
     if let Err(err) = editing.window.show() {
         elog!("screenshot: cannot show the editor: {err}");
         return;
@@ -447,6 +470,7 @@ pub fn smoke(data_root: &Path) -> i32 {
     let w = editing.window.window();
     w.set_position(slint::PhysicalPosition::new(-4000, -4000));
     w.set_size(slint::LogicalSize::new(900.0, 560.0));
+    text_grab::prepare_window(&editing.window, text_grab::Surface::Editor);
     if let Err(err) = editing.window.show() {
         elog!("snap-smoke: cannot show: {err}");
         return 1;
@@ -544,7 +568,7 @@ mod tests {
     #[test]
     fn the_editor_fits_the_picture_and_the_monitor() {
         // A small crop: the toolbar's width, the picture's height plus chrome.
-        assert_eq!(editor_size(300, 200, 1.0, 1920, 1080), (780.0, 320.0));
+        assert_eq!(editor_size(300, 200, 1.0, 1920, 1080), (610.0, 320.0));
         // A mid-size crop at 150%: shown at 100% of its logical size.
         assert_eq!(editor_size(1500, 900, 1.5, 3840, 2160), (1000.0, 676.0));
         // The whole screen: 90% of it.

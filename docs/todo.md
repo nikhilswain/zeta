@@ -3,6 +3,13 @@
 What is left, in order. Tick items off and move them to the changelog when
 they land.
 
+## 0.1.2
+
+- [x] Show active scrolling tools on Home and Mouse & keyboard and review shared page summaries.
+- [x] Command bar focus dismissal, Acrylic styling and pasted paths.
+- [x] Shared capture picker, app icon, compact editor and recorder actions, pause and optional system and microphone audio.
+- [ ] Try both audio sources with a pause and check native transitions on each display.
+
 ## Release
 
 - [x] Installer: `cargo xtask dist` makes `dist\Zeta-Setup.exe`. Start menu
@@ -14,8 +21,7 @@ they land.
 - [ ] Release build pass on a clean account or VM: first run, Features page
       with nothing installed, every feature switched on once.
 - [x] Update check: reads `zeta.zerro.dev/version.json` once a day, shows
-      "Zeta X is available" on Home and General. The site still has to
-      publish that file.
+      "Zeta X is available" on Home and General.
 - [x] Website catches up with `docs/website-updates.md` (count is 40).
 - [x] 0.1.0 published on GitHub Releases (2026-12-11); the repo is public.
 - [x] Setup: confirm a downgrade; say so when the Start menu, Installed apps

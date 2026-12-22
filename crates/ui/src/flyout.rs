@@ -38,7 +38,7 @@ pub const BUTTONS: [(&str, &str, &str, Feature, bool); 7] = [
     ),
     (
         "scroll",
-        "Reverse scroll",
+        "Wheel tweaks",
         "\u{E962}",
         Feature::ScrollInverter,
         false,

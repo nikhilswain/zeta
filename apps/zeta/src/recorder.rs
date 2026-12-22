@@ -6,33 +6,35 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use zeta_settings::Settings;
+use zeta_ui::RecordPill;
 use zeta_ui::slint::{self, ComponentHandle};
-use zeta_ui::{RecordPill, TextGrab};
+use zeta_win::recorder::AudioOptions;
 use zeta_win::recorder::Recording;
-use zeta_win::screen::Shot;
 
-use crate::text_grab::{self, Area};
+use crate::text_grab;
 
-const HINT: &str = "Drag around the area to record, or click for the whole screen  ·  Esc cancels";
 const FPS: u32 = 30;
-/// Time for the frozen picture to leave the screen before frames are taken.
-const SETTLE_MS: u64 = 150;
 
 #[derive(Debug, Clone, Copy)]
-struct Options {
+pub(crate) struct Options {
     dark: bool,
     copy: bool,
     pointer: bool,
+    pub audio: AudioOptions,
 }
 
-struct Picking {
-    window: TextGrab,
-    shot: Shot,
-    came_from: Option<isize>,
-    options: Options,
+impl Options {
+    pub fn new(settings: &Settings, dark: bool) -> Self {
+        Self {
+            dark,
+            copy: settings.recorder.copy,
+            pointer: settings.recorder.pointer,
+            audio: AudioOptions::default(),
+        }
+    }
 }
 
 struct Active {
@@ -45,10 +47,9 @@ struct Active {
 }
 
 thread_local! {
-    static PICK: RefCell<Option<Picking>> = const { RefCell::new(None) };
     static ACTIVE: RefCell<Option<Active>> = const { RefCell::new(None) };
     static SAVING: RefCell<Option<RecordPill>> = const { RefCell::new(None) };
-    static STARTED: Cell<Option<Instant>> = const { Cell::new(None) };
+    static STARTING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// "0:07", "12:30", "1:02:03".
@@ -58,12 +59,6 @@ fn clock(seconds: u64) -> String {
         format!("{h}:{m:02}:{s:02}")
     } else {
         format!("{m}:{s:02}")
-    }
-}
-
-fn go_back(came_from: Option<isize>) {
-    if let Some(hwnd) = came_from {
-        zeta_win::fluent::bring_forward(zeta_win::HWND(hwnd as *mut _));
     }
 }
 
@@ -93,102 +88,51 @@ pub fn toggle(settings: &Settings, dark: bool) {
         stop();
         return;
     }
-    if PICK.with(|p| p.borrow().is_some()) {
-        close_pick(true);
-        return;
+    if available() {
+        crate::snap::start(settings, dark, true);
     }
-    if SAVING.with(|s| s.borrow().is_some()) {
-        return;
-    }
-    let options = Options {
-        dark,
-        copy: settings.recorder.copy,
-        pointer: settings.recorder.pointer,
-    };
-    let came_from = zeta_win::fluent::foreground_window().map(|hwnd| hwnd.0 as isize);
-    let Some(shot) = text_grab::capture("recorder") else {
-        return;
-    };
-    let window = match text_grab::build(&shot, Some(HINT), picked, || close_pick(true)) {
-        Ok(window) => window,
-        Err(err) => {
-            elog!("recorder: {err}");
-            return;
-        }
-    };
-    if !text_grab::show_picker(&window, &shot, "recorder") {
-        return;
-    }
-    PICK.with(|p| {
-        *p.borrow_mut() = Some(Picking {
-            window,
-            shot,
-            came_from,
-            options,
-        })
-    });
 }
 
-fn close_pick(back: bool) {
-    slint::Timer::single_shot(Duration::ZERO, move || {
-        let Some(pick) = PICK.with(|p| p.borrow_mut().take()) else {
-            return;
-        };
-        let _ = pick.window.hide();
-        if back {
-            go_back(pick.came_from);
-        }
-    });
+pub(crate) fn available() -> bool {
+    !active() && !STARTING.with(Cell::get) && SAVING.with(|s| s.borrow().is_none())
 }
 
-fn picked(x: f32, y: f32, w: f32, h: f32) {
-    let job = PICK.with(|p| {
-        let p = p.borrow();
-        let p = p.as_ref()?;
-        let shot = &p.shot;
-        let scale = p.window.window().scale_factor();
-        // A click without a drag records the whole screen.
-        let area = text_grab::area(x, y, w, h, scale, shot.width, shot.height).unwrap_or(Area {
-            x: 0,
-            y: 0,
-            w: shot.width,
-            h: shot.height,
-        });
-        let rect = (
-            shot.left + area.x as i32,
-            shot.top + area.y as i32,
-            area.w as i32,
-            area.h as i32,
-        );
-        Some((
-            rect,
-            (shot.left, shot.top, shot.width as i32),
-            p.came_from,
-            p.options,
-        ))
-    });
-    let Some((rect, spot, came_from, options)) = job else {
-        return;
-    };
-    close_pick(true);
-    slint::Timer::single_shot(Duration::from_millis(SETTLE_MS), move || {
-        begin(rect, spot, came_from, options);
+fn pause() {
+    ACTIVE.with(|slot| {
+        if let Some(active) = slot.borrow().as_ref() {
+            let paused = !active.pill.get_paused();
+            active.recording.set_paused(paused);
+            active.pill.set_paused(paused);
+        }
     });
 }
 
 fn make_pill(dark: bool) -> Result<RecordPill, slint::PlatformError> {
-    let pill = RecordPill::new()?;
+    use std::sync::atomic::Ordering;
+    crate::island_host::CREATING_OVERLAY.store(true, Ordering::Relaxed);
+    let pill = RecordPill::new();
+    crate::island_host::CREATING_OVERLAY.store(false, Ordering::Relaxed);
+    let pill = pill?;
     pill.set_dark(dark);
     pill.on_stop(stop);
+    pill.on_pause(pause);
     Ok(pill)
 }
 
-fn begin(
-    rect: (i32, i32, i32, i32),
-    spot: (i32, i32, i32),
-    came_from: Option<isize>,
-    options: Options,
-) {
+pub(crate) fn begin(rect: (i32, i32, i32, i32), spot: (i32, i32, i32), options: Options) {
+    if !available() {
+        return;
+    }
+    STARTING.with(|s| s.set(true));
+    // Allow the picker to leave the compositor before sampling the screen.
+    slint::Timer::single_shot(Duration::from_millis(80), move || {
+        if STARTING.with(|s| s.replace(false)) {
+            start_recording(rect, spot, options);
+        }
+    });
+}
+
+fn start_recording(rect: (i32, i32, i32, i32), spot: (i32, i32, i32), options: Options) {
     let (left, top, width) = spot;
     let Some(path) = next_path() else {
         text_grab::toast(
@@ -200,20 +144,22 @@ fn begin(
         );
         return;
     };
-    let recording = match zeta_win::recorder::start(rect, FPS, options.pointer, path) {
-        Ok(recording) => recording,
-        Err(err) => {
-            elog!("recorder: cannot start: {err}");
-            text_grab::toast(
-                "Could not record",
-                &err.to_string(),
-                false,
-                spot,
-                options.dark,
-            );
-            return;
-        }
-    };
+    let recording =
+        match zeta_win::recorder::start_with_audio(rect, FPS, options.pointer, path, options.audio)
+        {
+            Ok(recording) => recording,
+            Err(err) => {
+                elog!("recorder: cannot start: {err}");
+                text_grab::toast(
+                    "Could not record",
+                    &err.to_string(),
+                    false,
+                    spot,
+                    options.dark,
+                );
+                return;
+            }
+        };
     out!(
         "recorder: recording {}x{} at {},{}",
         rect.2,
@@ -234,30 +180,33 @@ fn begin(
         left + (width - (220.0 * scale) as i32) / 2,
         top + (12.0 * scale) as i32,
     ));
-    if let Err(err) = pill.show() {
+    text_grab::prepare_window(&pill, text_grab::Surface::Pill);
+    crate::island_host::CREATING_OVERLAY.store(true, std::sync::atomic::Ordering::Relaxed);
+    let shown = pill.show();
+    crate::island_host::CREATING_OVERLAY.store(false, std::sync::atomic::Ordering::Relaxed);
+    if let Err(err) = shown {
         elog!("recorder: cannot show: {err}");
+        let _ = recording.stop();
+        return;
     }
-    if let Some(hwnd) = crate::launcher::hwnd_of(pill.window()) {
-        zeta_win::fluent::make_overlay(hwnd);
-        zeta_win::fluent::exclude_from_capture(hwnd);
-    }
-    // Showing the pill took the keyboard; hand it back.
-    go_back(came_from);
-    STARTED.with(|s| s.set(Some(Instant::now())));
     let ticker = slint::Timer::default();
     ticker.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(250),
         || {
-            let Some(started) = STARTED.with(Cell::get) else {
-                return;
-            };
-            let shown = clock(started.elapsed().as_secs());
-            ACTIVE.with(|a| {
-                if let Some(active) = a.borrow().as_ref() {
-                    active.pill.set_elapsed(shown.into());
-                }
+            let done = ACTIVE.with(|a| {
+                let active = a.borrow();
+                let Some(active) = active.as_ref() else {
+                    return false;
+                };
+                active
+                    .pill
+                    .set_elapsed(clock(active.recording.elapsed().as_secs()).into());
+                active.recording.finished()
             });
+            if done {
+                stop();
+            }
         },
     );
     ACTIVE.with(|a| {
@@ -273,10 +222,10 @@ fn begin(
 
 /// Stop recording; the file is finished on a worker thread.
 pub fn stop() {
+    STARTING.with(|s| s.set(false));
     let Some(active) = ACTIVE.with(|a| a.borrow_mut().take()) else {
         return;
     };
-    STARTED.with(|s| s.set(None));
     active.pill.set_saving(true);
     let Active {
         recording,
@@ -294,7 +243,11 @@ pub fn stop() {
         .name("zeta-recorder-stop".into())
         .spawn(work)
     {
-        elog!("recorder: cannot stop: {err}");
+        finished(
+            Err(format!("Could not finish recording: {err}")),
+            spot,
+            options,
+        );
     }
 }
 
@@ -344,7 +297,7 @@ fn finished(
 /// `zeta --recorder-smoke`: records about a second of a small area at the
 /// top left of the main screen into the data folder, saves its first frame
 /// as a PNG and a picture of the pill. Copies nothing.
-pub fn smoke(data_root: &Path) -> i32 {
+pub fn smoke(data_root: &Path, pill_only: bool) -> i32 {
     let selected = slint::BackendSelector::new()
         .backend_name("winit".into())
         .with_winit_window_attributes_hook(|attributes| attributes.with_active(false))
@@ -355,53 +308,55 @@ pub fn smoke(data_root: &Path) -> i32 {
     }
     let dir = data_root.join("ui-smoke");
     let _ = std::fs::create_dir_all(&dir);
-    let video = dir.join("recorder.mp4");
     let mut failed = false;
-    match zeta_win::recorder::start((0, 0, 480, 270), FPS, true, video.clone()) {
-        Ok(recording) => {
-            std::thread::sleep(Duration::from_millis(1200));
-            match recording.stop() {
-                Ok(summary) if summary.frames >= 15 => {
-                    out!(
-                        "recorder-check record: ok ({} frames, {:.1} s)",
-                        summary.frames,
-                        summary.seconds
-                    )
-                }
-                Ok(summary) => {
-                    elog!("recorder-check record: only {} frames", summary.frames);
-                    failed = true;
-                }
-                Err(err) => {
-                    elog!("recorder-check record: {err}");
-                    failed = true;
-                }
-            }
-        }
-        Err(err) => {
-            elog!("recorder-check record: {err}");
-            failed = true;
-        }
-    }
-    let frame = zeta_win::recorder::MediaSession::start()
-        .and_then(|_session| zeta_win::recorder::first_frame(&video));
-    match frame {
-        Ok((width, height, rgba)) => {
-            let shot = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-                &rgba, width, height,
-            );
-            let path = dir.join("recorder-frame.png");
-            match crate::save_png(&path, &shot) {
-                Ok(()) => out!("recorder-smoke: {}", path.display()),
-                Err(err) => {
-                    elog!("recorder-smoke: {err}");
-                    failed = true;
+    if !pill_only {
+        let video = dir.join("recorder.mp4");
+        match zeta_win::recorder::start((0, 0, 480, 270), FPS, true, video.clone()) {
+            Ok(recording) => {
+                std::thread::sleep(Duration::from_millis(1200));
+                match recording.stop() {
+                    Ok(summary) if summary.frames >= 15 => {
+                        out!(
+                            "recorder-check record: ok ({} frames, {:.1} s)",
+                            summary.frames,
+                            summary.seconds
+                        )
+                    }
+                    Ok(summary) => {
+                        elog!("recorder-check record: only {} frames", summary.frames);
+                        failed = true;
+                    }
+                    Err(err) => {
+                        elog!("recorder-check record: {err}");
+                        failed = true;
+                    }
                 }
             }
+            Err(err) => {
+                elog!("recorder-check record: {err}");
+                failed = true;
+            }
         }
-        Err(err) => {
-            elog!("recorder-check frame: {err}");
-            failed = true;
+        let frame = zeta_win::recorder::MediaSession::start()
+            .and_then(|_session| zeta_win::recorder::first_frame(&video));
+        match frame {
+            Ok((width, height, rgba)) => {
+                let shot = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                    &rgba, width, height,
+                );
+                let path = dir.join("recorder-frame.png");
+                match crate::save_png(&path, &shot) {
+                    Ok(()) => out!("recorder-smoke: {}", path.display()),
+                    Err(err) => {
+                        elog!("recorder-smoke: {err}");
+                        failed = true;
+                    }
+                }
+            }
+            Err(err) => {
+                elog!("recorder-check frame: {err}");
+                failed = true;
+            }
         }
     }
     let pill = match make_pill(false) {
@@ -411,6 +366,15 @@ pub fn smoke(data_root: &Path) -> i32 {
             return 1;
         }
     };
+    let stopped = std::rc::Rc::new(Cell::new(false));
+    let stop_click = stopped.clone();
+    pill.on_stop(move || stop_click.set(true));
+    let toggle = pill.as_weak();
+    pill.on_pause(move || {
+        if let Some(pill) = toggle.upgrade() {
+            pill.set_paused(!pill.get_paused());
+        }
+    });
     pill.set_elapsed("1:07".into());
     pill.window()
         .set_position(slint::PhysicalPosition::new(-4000, -4000));
@@ -435,6 +399,25 @@ pub fn smoke(data_root: &Path) -> i32 {
                     elog!("recorder-smoke: {err}");
                     f.set(true);
                 }
+            }
+            let click = |x| {
+                use slint::platform::{PointerEventButton, WindowEvent};
+                let position = slint::LogicalPosition::new(x, 22.0);
+                let button = PointerEventButton::Left;
+                pill.window()
+                    .dispatch_event(WindowEvent::PointerPressed { position, button });
+                pill.window()
+                    .dispatch_event(WindowEvent::PointerReleased { position, button });
+            };
+            click(153.0);
+            let paused = pill.get_paused();
+            click(153.0);
+            click(197.0);
+            if paused && !pill.get_paused() && stopped.get() {
+                out!("recorder-check pause-resume-stop: ok");
+            } else {
+                elog!("recorder-check pause-resume-stop: failed");
+                f.set(true);
             }
         }
         let _ = slint::quit_event_loop();

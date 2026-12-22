@@ -1,6 +1,6 @@
 # Handoff
 
-Where Zeta stands on 2026-11-23, what is left, and how to carry on in a new
+Where Zeta stands on 2026-12-23, what is left, and how to carry on in a new
 session. Update this file when the picture changes.
 
 ## Read first
@@ -50,8 +50,8 @@ cargo xtask dist               # release build, makes dist\Zeta-Setup.exe
   --install --dir FOLDER puts it in FOLDER\Zeta with its data in
   FOLDER\Zeta\Data (Store::resolve uses a Data folder beside the
   exe when there is one); the folder is read back from Installed apps.
-- Only one Zeta runs at a time. The installed copy
-  (`%LOCALAPPDATA%\Programs\Zeta\zeta.exe`) starts with Windows, so quit it
+- Only one Zeta runs at a time. Find the installed copy through Installed
+  apps. It can start with Windows, so quit it
   (tray menu, or `zeta.exe --quit` from any build) before running a build
   or a smoke test, and start it again afterwards.
 - UI checks without clicking by hand: set `ZETA_DATA_DIR` to a scratch
@@ -119,8 +119,8 @@ so a push is published at once.
 ## Releasing
 
 Downloads live on GitHub Releases of `nikhilswain/zeta`. The site links to
-`releases/latest/download/Zeta-Setup.exe` and serves `version.json`, which
-the app's update check reads.
+the exact version's installer and zip and serves `version.json`, which the
+app's update check reads.
 
 1. Set `version` in `Cargo.toml` and add a `## x.y.z` part at the top of
    `release-notes.md`, one line per bullet (Home shows them).
@@ -130,7 +130,11 @@ the app's update check reads.
    command. It publishes nothing.
 4. Install that setup file on this PC and try it before publishing.
 5. Run the printed `gh release create vX.Y.Z ...`.
-6. In the site repo, set the same version in `public/version.json`.
+6. In the site repo, update the version, date, SHA-256 sums and sizes in
+   `src/site.config.ts`. Add a post in `src/content/releases` and update the
+   demo and feature pages. Run `npm run build`, which generates
+   `/version.json` and checks SEO. After deployment, check the download links
+   and run `zeta --update-check`.
 
 The setup file must keep a name that starts with `Zeta-Setup`: that name is
 how a double-clicked copy knows to install instead of just running.

@@ -22,6 +22,8 @@ pub trait Services {
     fn scroll_start(&mut self, preferences: zeta_scroll::Preferences) -> Result<(), String>;
     fn scroll_stop(&mut self);
     fn scroll_running(&self) -> bool;
+    fn drag_running(&self) -> bool;
+    fn side_running(&self) -> bool;
     fn scroll_update(&mut self, preferences: zeta_scroll::Preferences);
     /// Registers the shortcuts; returns the ids another app already owns.
     fn configure_hotkeys(&mut self, settings: &Settings) -> Vec<u32>;
@@ -74,6 +76,12 @@ impl Services for RealServices {
     }
     fn scroll_running(&self) -> bool {
         self.scroll.is_some()
+    }
+    fn drag_running(&self) -> bool {
+        self.drag_scroll.is_some()
+    }
+    fn side_running(&self) -> bool {
+        self.side_buttons.is_some()
     }
     fn scroll_update(&mut self, preferences: zeta_scroll::Preferences) {
         if let Some(hook) = &self.scroll {
@@ -227,6 +235,44 @@ impl<S: Services> Runtime<S> {
             );
         }
         runtime
+    }
+
+    pub fn drag_running(&self) -> bool {
+        self.services.drag_running()
+    }
+
+    pub fn wheel_running(&self) -> bool {
+        self.services.scroll_running()
+    }
+
+    fn has_scrolling_page(&self) -> bool {
+        crate::scroll_service_installed(&self.settings)
+            || self.settings.is_installed(Feature::MouseNavigation)
+    }
+
+    pub fn scrolling_summary(&self) -> String {
+        let mut parts = Vec::new();
+        if self.drag_running() {
+            parts.push("Scroll without a wheel");
+        } else if self.settings.mouse.drag_scroll && self.has_scrolling_page() {
+            parts.push("Scroll without a wheel failed to start");
+        }
+        if self.wheel_running() {
+            parts.push("Mouse wheel tweaks");
+        }
+        if self.services.side_running() {
+            parts.push("Side buttons");
+        } else if self.settings.is_installed(Feature::MouseNavigation)
+            && !zeta_ui::pages::scrolling::parse_excluded(&self.settings.mouse.back_forward_apps)
+                .is_empty()
+        {
+            parts.push("Side buttons failed to start");
+        }
+        if parts.is_empty() {
+            "Off".into()
+        } else {
+            parts.join(" · ")
+        }
     }
 
     pub fn settings(&self) -> &Settings {
@@ -741,27 +787,29 @@ impl<S: Services> Runtime<S> {
                 .then_some(side),
         );
         let mouse = &self.settings.mouse;
-        self.services.drag_scroll(mouse.drag_scroll.then(|| {
-            use zeta_win::dragscroll::{Config, Gesture, Trigger};
-            Config {
-                trigger: match mouse.drag_trigger.as_str() {
-                    "middle" => Trigger::Middle,
-                    "back" => Trigger::Back,
-                    "keys" => Trigger::Keys,
-                    _ => Trigger::Right,
-                },
-                gesture: match mouse.drag_gesture.as_str() {
-                    "circle" => Gesture::Circle,
-                    _ => Gesture::Swipe,
-                },
-                speed: match mouse.drag_speed {
-                    i8::MIN..=-1 => 0.55,
-                    0 => 1.0,
-                    _ => 1.8,
-                },
-                reverse: mouse.drag_reverse,
-            }
-        }));
+        let has_page = self.has_scrolling_page();
+        self.services
+            .drag_scroll((has_page && mouse.drag_scroll).then(|| {
+                use zeta_win::dragscroll::{Config, Gesture, Trigger};
+                Config {
+                    trigger: match mouse.drag_trigger.as_str() {
+                        "middle" => Trigger::Middle,
+                        "back" => Trigger::Back,
+                        "keys" => Trigger::Keys,
+                        _ => Trigger::Right,
+                    },
+                    gesture: match mouse.drag_gesture.as_str() {
+                        "circle" => Gesture::Circle,
+                        _ => Gesture::Swipe,
+                    },
+                    speed: match mouse.drag_speed {
+                        i8::MIN..=-1 => 0.55,
+                        0 => 1.0,
+                        _ => 1.8,
+                    },
+                    reverse: mouse.drag_reverse,
+                }
+            }));
         self.unavailable_hotkeys = self.services.configure_hotkeys(&self.settings);
 
         let preferences = scroll_preferences(&self.settings);
@@ -902,6 +950,8 @@ mod tests {
     struct FakeState {
         scroll_error: Option<String>,
         scroll_running: bool,
+        drag: bool,
+        side: bool,
         scroll_stops: u32,
         awake: bool,
         /// Percent while running on battery; `None` when plugged in.
@@ -914,8 +964,18 @@ mod tests {
 
     impl Services for Fake {
         fn snippets(&mut self, _: Option<crate::snippets::List>) {}
-        fn side_buttons(&mut self, _: Option<Vec<String>>) {}
-        fn drag_scroll(&mut self, _: Option<zeta_win::dragscroll::Config>) {}
+        fn side_buttons(&mut self, apps: Option<Vec<String>>) {
+            self.0.borrow_mut().side = apps.is_some();
+        }
+        fn drag_scroll(&mut self, cfg: Option<zeta_win::dragscroll::Config>) {
+            self.0.borrow_mut().drag = cfg.is_some();
+        }
+        fn drag_running(&self) -> bool {
+            self.0.borrow().drag
+        }
+        fn side_running(&self) -> bool {
+            self.0.borrow().side
+        }
         fn scroll_start(&mut self, _: zeta_scroll::Preferences) -> Result<(), String> {
             let mut state = self.0.borrow_mut();
             match state.scroll_error.clone() {
@@ -967,6 +1027,35 @@ mod tests {
 
     fn start(store: Store, state: &Rc<RefCell<FakeState>>) -> Runtime<Fake> {
         Runtime::with_services(store, Fake(state.clone()))
+    }
+
+    #[test]
+    fn independent_scrolling_controls_and_last_removal() {
+        let store = sandbox("independent-scroll");
+        let mut settings = Settings::default();
+        settings.scroll.enabled = false;
+        settings.mouse.drag_scroll = true;
+        settings.mouse.back_forward_apps = "browser.exe".into();
+        let mut installed = zeta_core::Availability::new();
+        installed.install(Feature::SmoothScroll);
+        settings.set_availability(&installed);
+        store.save(&settings).unwrap();
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(store, &state);
+        assert_eq!(runtime.scrolling_summary(), "Scroll without a wheel");
+        runtime.install(Feature::MouseNavigation);
+        assert_eq!(
+            runtime.scrolling_summary(),
+            "Scroll without a wheel · Side buttons"
+        );
+        runtime.update(|s| s.scroll.enabled = true);
+        assert!(runtime.scrolling_summary().contains("Mouse wheel tweaks"));
+        runtime.remove(Feature::SmoothScroll);
+        runtime.remove(Feature::MouseNavigation);
+        assert!(!runtime.drag_running());
+        assert_eq!(runtime.scrolling_summary(), "Off");
+        runtime.install(Feature::SmoothScroll);
+        assert!(runtime.drag_running());
     }
 
     #[test]
