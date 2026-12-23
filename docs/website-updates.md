@@ -29,6 +29,10 @@ the repository. Keep them out of public downloads and feature counts.
 - Settings > Monitor > Batteries on the island is opt-in. Use Battery for PC power and Connected devices for accessories. The System tab shows a Batteries card when readings are available. Open it for individual levels. A pinned battery appears on the resting island when other activity permits.
 - Optional alerts cover PC power and charging changes, device connections with a reported level, and low charge (10%, 20%, 30% or Off). The devices list shows Bluetooth connection state and reported battery levels where available. No universal accessory charging or time-to-full claim.
 
+### Island layout
+
+- New profiles start with Grid and Buttons around the island enabled. Explore opens a grid of sections. The defaults put Explore and Timer on the left, Settings and Mixer on the right, and Music below when space allows. Existing profiles keep their saved options.
+
 ### Island activity
 
 - Three independent switches in Island settings show recording time and pause state, Cleaner and app update activity, or the volume and brightness set through Zeta's tray and Displays. Each starts off.

@@ -15,6 +15,7 @@
 - 03:46 — Settings now report independent scrolling controls on Home and Mouse and keyboard. Updated the tray, Island and Clipboard wording. Command bar gets focus dismissal, Acrylic and drive paths.
 - 04:38 — Installed 0.1.2 over 0.1.1 and published v0.1.2. The website serves both downloads and version.json and includes the updated feature pages and Settings demo.
 - 06:09 — Smart focus in Window layout now works across apps. One opt-in switch replaces the two app rules. Existing edits keep focus and ambiguous forms are left alone.
+- 06:40 — The Island now defaults to the Explore grid with side buttons. Saved menu and button preferences still take precedence.
 
 ## Verified
 
@@ -27,3 +28,4 @@
 - 06:12 — Seven native test cases covered a single Note field, an ambiguous form, password, read-only and disabled fields, a composer with search, and page search with an address bar. A synthetic window moved focus from a button to Note. Windows declined a separate activation. Live apps still need a trial. Off-screen clicks verified the four Monitor focus switches.
 - 06:16 — Smart focus passed cargo xtask all on Windows with zeta-ui opt-level 0. 611 tests passed, 11 opt-in tests skipped. Formatting, Clippy, self-test and audit passed.
 - 06:34 — Private testing passed cargo xtask all with 612 tests, 11 opt-in skips and zeta-ui opt-level 0 for debug. The optimized Preview build passed its self-test. Stable and Preview shortcuts opened the expected windows. Checked separate settings, blocked capture switches, simulated rollback and unchanged installed executable, settings and sign-in command.
+- 06:46 — Island defaults passed 613 enabled tests with 11 opt-in skips, self-test and audit. The optimized build produced Grid with buttons in a fresh profile, retained explicit Tabs with buttons off, and preserved existing Preview settings through refresh.

@@ -5,6 +5,8 @@ they land.
 
 ## Next build
 
+- [x] Use the Island grid and surrounding buttons by default. Keep saved menu and button choices.
+
 - [x] Private Preview build and switchers for testing alongside the public installation.
 
 - [x] Monitor focus in Window layout, with optional Smart focus for editable fields across apps.

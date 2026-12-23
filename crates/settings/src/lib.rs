@@ -407,8 +407,8 @@ impl Default for IslandSettings {
             show_jobs: false,
             show_controls: false,
             look: "auto".into(),
-            menu: "tabs".into(),
-            quick: false,
+            menu: "grid".into(),
+            quick: true,
             quick_left: vec!["explore".into(), "timer".into()],
             quick_right: vec!["settings".into(), "mixer".into()],
             quick_bottom: vec!["music".into()],
@@ -842,6 +842,17 @@ mod tests {
         assert!(settings.island.shake);
         let old: Settings = serde_json::from_str("{\"schema_version\":2}").unwrap();
         assert_eq!(old.island, IslandSettings::default());
+    }
+
+    #[test]
+    fn island_defaults_to_grid_and_buttons_without_overriding_saved_choices() {
+        let fresh = Settings::default().island;
+        assert_eq!(fresh.menu, "grid");
+        assert!(fresh.quick);
+        let saved: Settings =
+            serde_json::from_str(r#"{"island":{"menu":"tabs","quick":false}}"#).unwrap();
+        assert_eq!(saved.island.menu, "tabs");
+        assert!(!saved.island.quick);
     }
 
     #[test]
