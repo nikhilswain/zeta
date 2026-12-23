@@ -3,6 +3,7 @@
 //! (read only): the devices themselves, not their hubs, interfaces or
 //! Bluetooth services.
 
+mod power;
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     DIGCF_ALLCLASSES, DIGCF_PRESENT, SETUP_DI_REGISTRY_PROPERTY, SP_DEVINFO_DATA, SPDRP_CLASS,
     SPDRP_DEVICEDESC, SPDRP_ENUMERATOR_NAME, SPDRP_FRIENDLYNAME, SPDRP_HARDWAREID, SPDRP_MFG,
@@ -25,6 +26,8 @@ pub struct Device {
     pub kind: &'static str,
     pub maker: String,
     pub bus: Bus,
+    pub connected: Option<bool>,
+    pub percent: Option<u8>,
 }
 
 /// Which bus a device node counts on, or `None` for one a person would not
@@ -92,7 +95,8 @@ fn utf16_text(buf: &[u8]) -> String {
 
 /// Every USB and Bluetooth device present, sorted by bus, then name.
 pub fn present() -> Vec<Device> {
-    let mut out: Vec<Device> = Vec::new();
+    let mut out = Vec::new();
+    let mut levels = power::Levels::default();
     // SAFETY: a device list we own and destroy below; each property read
     // goes into a local buffer of the length passed.
     unsafe {
@@ -102,7 +106,7 @@ pub fn present() -> Vec<Device> {
             HWND::default(),
             DIGCF_PRESENT | DIGCF_ALLCLASSES,
         ) else {
-            return out;
+            return Vec::new();
         };
         let text = |data: &SP_DEVINFO_DATA, what: SETUP_DI_REGISTRY_PROPERTY| {
             let mut buf = [0u8; 1024];
@@ -121,12 +125,16 @@ pub fn present() -> Vec<Device> {
             }
             index += 1;
             let service = text(&data, SPDRP_SERVICE);
-            let Some(bus) = bus_of(
-                &text(&data, SPDRP_ENUMERATOR_NAME),
-                &text(&data, SPDRP_HARDWAREID),
-                &service,
-            ) else {
+            let enumerator = text(&data, SPDRP_ENUMERATOR_NAME);
+            let bus = bus_of(&enumerator, &text(&data, SPDRP_HARDWAREID), &service);
+            if bus.is_none() && !enumerator.starts_with("BTH") && enumerator != "HID" {
                 continue;
+            }
+            let (id, percent) = levels.read(set, &data, bus.is_some());
+            let Some(bus) = bus else { continue };
+            let connected = match bus {
+                Bus::Usb => Some(true),
+                Bus::Bluetooth => power::connected(set, &data),
             };
             let reported = {
                 let mut buf = [0u8; 512];
@@ -159,19 +167,31 @@ pub fn present() -> Vec<Device> {
                 "Device" => kind_from_name(&name).unwrap_or("Device"),
                 kind => kind,
             };
-            out.push(Device {
-                kind,
-                maker: if maker.starts_with('(') {
-                    String::new()
-                } else {
-                    maker
+            out.push((
+                id,
+                Device {
+                    connected,
+                    percent,
+                    kind,
+                    maker: if maker.starts_with('(') {
+                        String::new()
+                    } else {
+                        maker
+                    },
+                    name,
+                    bus,
                 },
-                name,
-                bus,
-            });
+            ));
         }
         let _ = SetupDiDestroyDeviceInfoList(set);
     }
+    let mut out = out
+        .into_iter()
+        .map(|(id, mut device)| {
+            device.percent = device.percent.or_else(|| levels.get(id));
+            device
+        })
+        .collect::<Vec<_>>();
     out.sort_by_key(|d| (d.bus, d.name.to_lowercase()));
     out
 }
@@ -226,6 +246,7 @@ mod tests {
         // Every PC has some USB device or none; only the shape is checked.
         for d in present() {
             assert!(!d.name.is_empty());
+            assert!(d.percent.is_none_or(|value| value <= 100));
         }
     }
 }

@@ -1,0 +1,78 @@
+import { ComboBox } from "std-widgets.slint";
+import { SettingCard, CardGroup, OnOffSwitch } from "../controls.slint";
+
+export global Batteries {
+    in property <bool> available;
+    in property <bool> pc;
+    in property <bool> accessories;
+    in property <bool> enabled;
+    in property <bool> plugged;
+    in property <bool> connected;
+    in property <int> warning;
+    in property <[string]> names;
+    in property <int> pin;
+    callback toggle(bool);
+    callback charging(bool);
+    callback connections(bool);
+    callback low(int);
+    callback pinned(string);
+}
+
+export component BatteryOptions inherits VerticalLayout {
+    if Batteries.available: CardGroup {
+        SettingCard {
+            icon: "\u{E83F}";
+            title: "Batteries on the island";
+            description: "Show charge in System and brief alerts on the resting island. Only devices that report a level appear.";
+            OnOffSwitch {
+                checked: Batteries.enabled;
+                label: "Batteries on the island";
+                toggled(on) => { Batteries.toggle(on); }
+            }
+        }
+        if Batteries.enabled && Batteries.pc: SettingCard {
+            nested: true;
+            title: "Power and charging changes";
+            description: "When this PC plugs in, unplugs, starts or stops charging, or reaches full charge";
+            OnOffSwitch {
+                checked: Batteries.plugged;
+                label: "Power and charging changes";
+                toggled(on) => { Batteries.charging(on); }
+            }
+        }
+        if Batteries.enabled && Batteries.accessories: SettingCard {
+            nested: true;
+            title: "Charge when a device connects";
+            description: "A Bluetooth device can report a percentage without saying whether it is charging";
+            OnOffSwitch {
+                checked: Batteries.connected;
+                label: "Show battery when a device connects";
+                toggled(on) => { Batteries.connections(on); }
+            }
+        }
+        if Batteries.enabled: SettingCard {
+            nested: true;
+            title: "Low battery alert";
+            description: "Show once when a battery crosses this level";
+            ComboBox {
+                width: 200px;
+                model: ["Off", "10%", "20%", "30%"];
+                current-index: Batteries.warning;
+                accessible-label: "Low battery alert";
+                selected => { Batteries.low(self.current-index); }
+            }
+        }
+        if Batteries.enabled: SettingCard {
+            nested: true;
+            title: "Pin a battery";
+            description: "Show its charge on the resting island when nothing else is active";
+            ComboBox {
+                width: 200px;
+                model: Batteries.names;
+                current-index: Batteries.pin;
+                accessible-label: "Pinned battery";
+                selected(value) => { Batteries.pinned(self.current-index == 0 ? "" : value); }
+            }
+        }
+    }
+}

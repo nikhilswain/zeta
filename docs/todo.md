@@ -8,6 +8,8 @@ they land.
 - [x] Monitor focus in Window layout, with optional Discord and YouTube field targeting.
 - [ ] Try the monitor shortcut with a Discord chat, YouTube, VS Code and a modal dialog on two displays.
 
+- [x] Batteries under Monitor. Show laptop power transitions, supported device levels, low alerts and a pinned battery on the island.
+
 ## 0.1.2
 
 - [x] Show active scrolling tools on Home and Mouse & keyboard and review shared page summaries.
@@ -55,7 +57,7 @@ they land.
       on a side with room when the island sits in a corner or at the bottom.
 - [x] Gestures on the closed island: scroll for volume, swipe to skip.
 - [x] Live bars on the closed pill and drop, moved by how loud the sound is.
-- [ ] Accessories: a Bluetooth headset's battery when it connects.
+- [x] Accessories: a Bluetooth headset's battery when it connects.
 - Later island extras: calendar, notifications, media queue, watch faces.
 
 ## Later (add-ons after release)

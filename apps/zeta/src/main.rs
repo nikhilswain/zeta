@@ -33,6 +33,7 @@ macro_rules! elog {
 }
 mod agents;
 mod app_updates;
+mod batteries;
 mod calendar;
 mod capture;
 mod cleaner;
@@ -1977,6 +1978,9 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                         {
                             let runtime = runtime.borrow();
                             let settings = runtime.settings();
+                            if !smoke {
+                                batteries::tick(settings);
+                            }
                             monitor_focus::observe(&mut focus_history.borrow_mut(), settings);
                             self_update::tick(
                                 runtime.data_root(),

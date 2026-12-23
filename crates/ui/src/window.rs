@@ -21,6 +21,8 @@ use crate::pages::keep_awake::{
 };
 use crate::pages::monitor::MonitorView;
 use crate::pages::ports::{PortInput, PortRow, port_rows, summary};
+mod batteries;
+pub use batteries::{BatteryChange, BatteryView};
 mod cleaner;
 mod displays;
 mod focus;
@@ -60,6 +62,7 @@ struct State {
     awake: KeepAwakeView,
     layout: WindowLayoutView,
     focus: Option<FocusView>,
+    batteries: Option<BatteryView>,
     clip_rows: Vec<ClipRow>,
     clip_total: usize,
     on_clip_search: Option<Rc<dyn Fn()>>,

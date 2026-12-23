@@ -1,5 +1,6 @@
 // Monitor: the readings, live, and which of them to take.
 
+import { BatteryOptions } from "batteries.slint";
 import { Palette } from "std-widgets.slint";
 import { SettingCard, CardGroup, OnOffSwitch, InfoBar, Tone } from "../controls.slint";
 import { Features } from "features.slint";
@@ -176,6 +177,7 @@ export component MonitorPage inherits VerticalLayout {
         }
     }
 
+    BatteryOptions { }
     if Gauges.drives.length > 0: VerticalLayout {
         spacing: 4px;
         Rectangle { height: 16px; }

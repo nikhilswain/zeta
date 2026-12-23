@@ -579,7 +579,7 @@ fn network_adapters() -> Option<Vec<Adapter>> {
     }
 }
 
-fn battery() -> Option<Battery> {
+pub fn battery() -> Option<Battery> {
     let mut status = SYSTEM_POWER_STATUS::default();
     // SAFETY: a struct on the stack.
     unsafe { GetSystemPowerStatus(&mut status) }.ok()?;

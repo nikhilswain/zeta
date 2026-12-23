@@ -73,6 +73,7 @@ pub struct SystemInput {
     /// Free and total on the system drive, the transfer rate and its history.
     pub disk: Option<(u64, u64, Option<u64>, History)>,
     pub battery: Option<BatteryInput>,
+    pub batteries: Vec<RowView>,
     /// °C, shown on the processor card.
     pub cpu_temp: Option<f32>,
     pub gpus: Vec<GpuInput>,
@@ -100,6 +101,7 @@ pub struct DriveInput {
 /// A list a card opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Detail {
+    Batteries,
     Graphics,
     Drives,
 }
@@ -109,6 +111,7 @@ impl Detail {
         match self {
             Detail::Graphics => 0,
             Detail::Drives => 1,
+            Detail::Batteries => 2,
         }
     }
 
@@ -116,6 +119,7 @@ impl Detail {
         match index {
             0 => Some(Detail::Graphics),
             1 => Some(Detail::Drives),
+            2 => Some(Detail::Batteries),
             _ => None,
         }
     }
@@ -242,6 +246,29 @@ pub fn cards(input: &SystemInput) -> Vec<CardView> {
             second_line: String::new(),
         });
     }
+    if let Some(first) = input.batteries.first() {
+        if let Some(pc) = cards.iter_mut().find(|card| card.kind == Kind::Battery) {
+            pc.title = "Batteries".into();
+            pc.opens = Some(Detail::Batteries);
+            pc.alert = first.alert;
+            if input.batteries.len() > 1 {
+                pc.detail = format!("{} · {} devices", pc.detail, input.batteries.len());
+            }
+        } else {
+            cards.push(CardView {
+                kind: Kind::Battery,
+                title: "Batteries".into(),
+                value: first.value.clone(),
+                detail: first.name.clone(),
+                level: first.level,
+                alert: first.alert,
+                opens: Some(Detail::Batteries),
+                line: String::new(),
+                area: String::new(),
+                second_line: String::new(),
+            });
+        }
+    }
     cards
 }
 
@@ -264,6 +291,7 @@ fn share_card(kind: Kind, title: &str, share: f32, history: &History, detail: &s
 /// The list a card opens, with its title.
 pub fn rows(detail: Detail, input: &SystemInput) -> (String, Vec<RowView>) {
     match detail {
+        Detail::Batteries => ("Batteries".into(), input.batteries.clone()),
         Detail::Graphics => (
             "Graphics".into(),
             input
@@ -539,5 +567,24 @@ mod tests {
         assert!(cards[0].alert, "90% is running high");
         assert_eq!(cards[1].value, "50%");
         assert_eq!(cards[1].detail, "8.0 GB of 16 GB");
+    }
+
+    #[test]
+    fn headset_opens_batteries_without_a_laptop() {
+        let rows = vec![RowView {
+            name: "Headset".into(),
+            value: "60%".into(),
+            detail: "Connected".into(),
+            level: Some(0.6),
+            alert: false,
+        }];
+        let input = SystemInput {
+            batteries: rows.clone(),
+            ..Default::default()
+        };
+        let cards = cards(&input);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].opens, Some(Detail::Batteries));
+        assert_eq!(super::rows(Detail::Batteries, &input).1, rows);
     }
 }

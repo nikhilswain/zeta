@@ -1055,6 +1055,15 @@ impl UiHost {
         });
 
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
+        ui.on_batteries(move |change| {
+            runtime
+                .borrow_mut()
+                .update(|s| crate::batteries::update(&mut s.batteries, change));
+            if let Some(ui) = weak.upgrade() {
+                refresh(&ui, &runtime.borrow());
+            }
+        });
+        let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
         ui.on_monitor_focus(move |change| {
             runtime.borrow_mut().update(|settings| {
                 crate::monitor_focus::update(&mut settings.window_layout.focus, change)
@@ -1887,6 +1896,7 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     ui.set_scroll(&scroll_view(runtime));
     ui.set_island(&island_view(runtime));
     ui.set_monitor(&monitor_view(runtime));
+    ui.set_batteries(crate::batteries::view(runtime.settings()));
     let ws = &runtime.settings().workspace;
     ui.set_scratchpad(&WorkspaceView {
         retention_days: ws.clear_after_days,
@@ -2100,7 +2110,7 @@ fn read_ports() -> Option<Vec<PortInput>> {
 
 fn monitor_view(runtime: &Runtime) -> MonitorView {
     let devices = if runtime.settings().is_installed(Feature::ConnectedDevices) {
-        device_rows()
+        crate::batteries::devices()
     } else {
         Vec::new()
     };
@@ -2127,42 +2137,6 @@ fn monitor_view(runtime: &Runtime) -> MonitorView {
         chips: system::rows(system::Detail::Graphics, &input).1,
         devices,
     }
-}
-
-/// The Monitor page's USB and Bluetooth rows, read again at most every few
-/// seconds (the page refreshes every second).
-fn device_rows() -> Vec<zeta_ui::island::system::RowView> {
-    thread_local! {
-        static SEEN: RefCell<Option<(Instant, Vec<zeta_ui::island::system::RowView>)>> =
-            const { RefCell::new(None) };
-    }
-    SEEN.with(|seen| {
-        let mut seen = seen.borrow_mut();
-        if let Some((at, rows)) = seen.as_ref()
-            && at.elapsed() < Duration::from_secs(3)
-        {
-            return rows.clone();
-        }
-        let rows: Vec<_> = zeta_win::devices::present()
-            .into_iter()
-            .map(|d| zeta_ui::island::system::RowView {
-                value: match d.bus {
-                    zeta_win::devices::Bus::Usb => "USB".into(),
-                    zeta_win::devices::Bus::Bluetooth => "Bluetooth".into(),
-                },
-                detail: if d.maker.is_empty() {
-                    d.kind.to_string()
-                } else {
-                    format!("{}  \u{b7}  {}", d.kind, d.maker)
-                },
-                name: d.name,
-                level: None,
-                alert: false,
-            })
-            .collect();
-        *seen = Some((Instant::now(), rows.clone()));
-        rows
-    })
 }
 
 fn island_view(runtime: &Runtime) -> IslandView {

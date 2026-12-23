@@ -83,6 +83,7 @@ pub fn input(snapshot: &Snapshot, wanted: [bool; 6]) -> SystemInput {
                 snapshot.disk.clone(),
             )
         }),
+        batteries: Vec::new(),
         battery: if power {
             now.battery.map(|b| BatteryInput {
                 percent: b.percent,

@@ -6,6 +6,7 @@
 
 - 03:46 — Shared screenshot and recording picker with opt-in system and mic audio, pause and resume, icon buttons and native window styling.
 - 05:20 — Monitor focus under Window layout with editable shortcuts, per-screen history, exclusions and optional Discord and YouTube input focus.
+- 05:31 — Battery readings for connected accessories, a Batteries list on the island, optional charging and low alerts and a pinned level.
 
 ## Changed
 
@@ -17,3 +18,4 @@
 - 04:11 — Windows debug build with zeta-ui opt-level 0. Workspace tests passed (592 sandboxed and the two shell integration tests on the desktop). Formatting, workspace Clippy with warnings denied, selftest and audit passed. Off-screen command-bar, text-grab, snap and pill smoke checks passed. Synthetic MP4 with AAC verified. Live audio devices and native focus, backdrop and animation still need a desktop trial.
 - 04:32 — 0.1.2 passed cargo xtask all with 594 tests, 11 opt-in tests skipped, and the icon self-test and audit passing.
 - 04:38 — Release self-test and off-screen command bar, screenshot, selection and recording controls passed. Settings stayed byte-identical. The site passed 93 tests, type and brand checks, build and SEO. Verified live download sizes, checksums, feed and installed update check.
+- 05:31 — The Windows device reader matched the connected Bluetooth headset to its separate hands-free battery reading. Windows and Zeta both reported 80%.

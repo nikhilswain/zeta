@@ -21,6 +21,11 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-12-11 the site shows
 - Window layout can switch the keyboard to another display without moving the mouse. Off until enabled. Ctrl+Alt+F cycles nonempty displays. Optional direct shortcuts for the first three screens use Ctrl+Alt+Shift+1 through 3. All four shortcuts are configurable.
 - Choose last active or frontmost window and exclude executables. Optional Discord desktop message and YouTube search targeting works only when the app exposes an identifiable field. Existing text inputs keep focus.
 
+### Batteries
+
+- Settings > Monitor > Batteries on the island is opt-in. Use Battery for PC power and Connected devices for accessories. The System tab shows a Batteries card when readings are available. Open it for individual levels. A pinned battery appears on the resting island when other activity permits.
+- Optional alerts cover PC power and charging changes, device connections with a reported level, and low charge (10%, 20%, 30% or Off). The devices list shows Bluetooth connection state and reported battery levels where available. No universal accessory charging or time-to-full claim.
+
 ## Done
 
 ### 2026-12-23 · Settings, command bar and capture (0.1.2)

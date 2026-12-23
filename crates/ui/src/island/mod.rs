@@ -726,8 +726,19 @@ impl IslandUi {
 
     /// What a scroll on the closed island just did; "" takes it away.
     pub fn set_pill_note(&self, icon: &str, text: &str) {
-        self.window.set_pill_note_icon(icon.into());
-        self.window.set_pill_note(text.into());
+        self.set_activity(icon, text, -1.0);
+    }
+
+    pub fn set_activity(&self, icon: &str, text: &str, level: f32) {
+        if self.window.get_pill_note() != text {
+            self.window.set_pill_note(text.into());
+        }
+        if self.window.get_pill_note_icon() != icon {
+            self.window.set_pill_note_icon(icon.into());
+        }
+        if self.window.get_pill_level() != level {
+            self.window.set_pill_level(level);
+        }
     }
 
     /// The resting bars' heights from the sound itself; `None` when the

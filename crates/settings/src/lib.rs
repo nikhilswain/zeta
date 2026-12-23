@@ -11,7 +11,9 @@
 
 #![forbid(unsafe_code)]
 
+mod batteries;
 mod focus;
+pub use batteries::BatterySettings;
 mod store;
 pub use focus::FocusSettings;
 
@@ -84,6 +86,7 @@ pub struct Settings {
     pub url_cleaner: UrlCleanerSettings,
     pub scroll: ScrollSettings,
     pub island: IslandSettings,
+    pub batteries: BatterySettings,
     pub scratchpad: ScratchpadSettings,
     pub workspace: WorkspaceSettings,
     pub color_picker: ColorPickerSettings,
@@ -580,6 +583,7 @@ impl Default for Settings {
             url_cleaner: UrlCleanerSettings::default(),
             scroll: ScrollSettings::default(),
             island: IslandSettings::default(),
+            batteries: BatterySettings::default(),
             scratchpad: ScratchpadSettings::default(),
             workspace: WorkspaceSettings::default(),
             color_picker: ColorPickerSettings::default(),

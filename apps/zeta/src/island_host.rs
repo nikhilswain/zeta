@@ -1656,7 +1656,23 @@ impl Inner {
                     self.note_until = None;
                     top.ui.set_pill_note("", "");
                 }
-                let wide = !items.is_empty()
+                let active =
+                    playing || timing || fetching || mic_muted || !items.is_empty() || reminding;
+                let status = if self.note_until.is_none() {
+                    crate::batteries::status(&self.runtime.borrow().settings().batteries, !active)
+                } else {
+                    None
+                };
+                if self.note_until.is_none() {
+                    if let Some(info) = &status {
+                        top.ui
+                            .set_activity(info.icon, &info.text, f32::from(info.percent) / 100.0);
+                    } else {
+                        top.ui.set_activity("", "", -1.0);
+                    }
+                }
+                let wide = status.is_some()
+                    || !items.is_empty()
                     || playing
                     || timing
                     || mic_muted
@@ -1792,15 +1808,20 @@ impl Inner {
         let Some(top) = self.top.as_mut() else {
             return;
         };
-        top.ui.set_system_on(monitor.is_some());
-        let Some(monitor) = monitor else {
+        let prefs = &runtime.settings().batteries;
+        let accessories =
+            prefs.enabled && runtime.settings().is_installed(Feature::ConnectedDevices);
+        top.ui
+            .set_system_on(monitor.is_some() || (accessories && crate::batteries::has_levels()));
+        if monitor.is_none() && !accessories {
             return;
-        };
+        }
         if top.hidden || top.ui.tab() != Tab::System {
             return;
         }
         let detail = top.ui.system_detail();
-        let key = (monitor.count() << 8)
+        let key = (monitor.as_ref().map_or(0, |m| m.count()) << 32)
+            | ((crate::batteries::revision() & 0xff_ffff) << 8)
             | (detail.map_or(0, |d| d.index() as u64 + 1) << 6)
             | wanted
                 .iter()
@@ -1809,8 +1830,13 @@ impl Inner {
             return;
         }
         top.cards_shown = Some(key);
-        let (reading, snapshot) = monitor.now();
-        let input = monitor::input(&snapshot, wanted);
+        let (reading, snapshot) = monitor
+            .as_ref()
+            .map_or_else(|| (1, Default::default()), |m| m.now());
+        let mut input = monitor::input(&snapshot, wanted);
+        if prefs.enabled {
+            input.batteries = crate::batteries::rows(prefs);
+        }
         if let Some(detail) = detail {
             let (title, rows) = system::rows(detail, &input);
             // The feature behind an open list was uninstalled.
@@ -4606,6 +4632,7 @@ fn smoke_tab(ui: &IslandUi, name: &str, items: &[Item]) {
                     Some(12 << 20),
                     wave(8_000_000.0, 6_000_000.0),
                 )),
+                batteries: Vec::new(),
                 battery: Some(BatteryInput {
                     percent: 64,
                     charging: false,
