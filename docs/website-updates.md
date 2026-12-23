@@ -26,6 +26,11 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-12-11 the site shows
 - Settings > Monitor > Batteries on the island is opt-in. Use Battery for PC power and Connected devices for accessories. The System tab shows a Batteries card when readings are available. Open it for individual levels. A pinned battery appears on the resting island when other activity permits.
 - Optional alerts cover PC power and charging changes, device connections with a reported level, and low charge (10%, 20%, 30% or Off). The devices list shows Bluetooth connection state and reported battery levels where available. No universal accessory charging or time-to-full claim.
 
+### Island activity
+
+- Three independent switches in Island settings show recording time and pause state, Cleaner and app update activity, or the volume and brightness set through Zeta's tray and Displays. Each starts off.
+- Cleaner shows the current item number and the total. A scan or app update displays its status without guessing how much time remains. The drop and upright pill show a compact percentage or icon.
+
 ## Done
 
 ### 2026-12-23 · Settings, command bar and capture (0.1.2)

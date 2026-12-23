@@ -2059,7 +2059,7 @@ export component Island inherits Window {
         }
     }
     // Closed as a drop or an upright pill there is no room for more.
-    if root.round && root.playing && !root.timing && !root.fetching: Bars {
+    if root.round && root.pill-note == "" && root.playing && !root.timing && !root.fetching: Bars {
         x: root.pill-x + (root.pill-w - self.width) / 2;
         y: root.pill-y + (root.pill-h - self.height) / 2;
         opacity: max(0, 1 - root.content * 3 - root.drop-r / 10px);
@@ -2151,7 +2151,29 @@ export component Island inherits Window {
             accept
         }
     }
-    if root.pill-note != "": Rectangle {
+    if root.round && root.pill-note != "": Rectangle {
+        x: root.pill-x;
+        y: root.pill-y;
+        width: root.pill-w;
+        height: root.pill-h;
+        opacity: max(0, 1 - root.content * 3 - root.drop-r / 10px);
+        if root.pill-level >= 0: Text {
+            text: Math.round(root.pill-level * 100) + "%";
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: root.pill-level >= 0.995 ? 9px : 11px;
+            font-weight: 600;
+            color: white;
+        }
+        if root.pill-level < 0: Icon {
+            text: root.pill-note-icon;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-size: 13px;
+            color: white;
+        }
+    }
+    if !root.round && root.pill-note != "": Rectangle {
         x: root.pill-x + 2px;
         y: root.pill-y + 1px;
         width: root.pill-w - 4px;

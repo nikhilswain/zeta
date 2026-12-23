@@ -1659,26 +1659,19 @@ impl Inner {
                 let active =
                     playing || timing || fetching || mic_muted || !items.is_empty() || reminding;
                 let status = if self.note_until.is_none() {
-                    crate::batteries::status(&self.runtime.borrow().settings().batteries, !active)
+                    crate::activity::current(self.runtime.borrow().settings(), !active, now)
                 } else {
                     None
                 };
                 if self.note_until.is_none() {
                     if let Some(info) = &status {
                         top.ui
-                            .set_activity(info.icon, &info.text, f32::from(info.percent) / 100.0);
+                            .set_activity(info.icon, &info.text, info.level.unwrap_or(-1.0));
                     } else {
                         top.ui.set_activity("", "", -1.0);
                     }
                 }
-                let wide = status.is_some()
-                    || !items.is_empty()
-                    || playing
-                    || timing
-                    || mic_muted
-                    || fetching
-                    || reminding
-                    || self.note_until.is_some();
+                let wide = status.is_some() || active || self.note_until.is_some();
                 if self.extras.close_island.take() {
                     top.presence.close_now();
                 }

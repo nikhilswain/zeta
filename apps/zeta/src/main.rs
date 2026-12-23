@@ -31,6 +31,7 @@ macro_rules! elog {
         let _ = writeln!(std::io::stderr(), $($arg)*);
     }};
 }
+mod activity;
 mod agents;
 mod app_updates;
 mod batteries;

@@ -7,6 +7,7 @@
 - 03:46 — Shared screenshot and recording picker with opt-in system and mic audio, pause and resume, icon buttons and native window styling.
 - 05:20 — Monitor focus under Window layout with editable shortcuts, per-screen history, exclusions and optional Discord and YouTube input focus.
 - 05:31 — Battery readings for connected accessories, a Batteries list on the island, optional charging and low alerts and a pinned level.
+- 05:46 — Added separate Island switches for recording time and pause, Cleaner and app update activity, and levels set through the tray volume and Displays brightness controls. The round and upright layouts show a compact percentage or icon.
 
 ## Changed
 
@@ -19,3 +20,5 @@
 - 04:32 — 0.1.2 passed cargo xtask all with 594 tests, 11 opt-in tests skipped, and the icon self-test and audit passing.
 - 04:38 — Release self-test and off-screen command bar, screenshot, selection and recording controls passed. Settings stayed byte-identical. The site passed 93 tests, type and brand checks, build and SEO. Verified live download sizes, checksums, feed and installed update check.
 - 05:31 — The Windows device reader matched the connected Bluetooth headset to its separate hands-free battery reading. Windows and Zeta both reported 80%.
+- 05:49 — Two temporary windows switched between physical screens in 9 ms each way. UI Automation matched both sample edit labels. Windows denied activation of the separate field test, so typing focus in Discord and YouTube still needs a live check. Reviewed off-screen Settings, pill, drop, upright indicator and battery list renders.
+- 05:50 — All 11 switches reported the expected changes under synthetic clicks in off-screen Settings. Windows debug checks with zeta-ui opt-level 0 passed 606 tests with 11 opt-in tests skipped. Self-test and audit passed.

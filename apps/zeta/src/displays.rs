@@ -181,6 +181,12 @@ fn worker() -> &'static Mutex<mpsc::Sender<(DisplaysAction, Sink)>> {
                                     && let Some(level) = d.brightness.as_mut()
                                 {
                                     level.0 = value;
+                                    if level.1 != 0 {
+                                        crate::activity::level(
+                                            "\u{E706}",
+                                            value as f32 / level.1 as f32,
+                                        );
+                                    }
                                 }
                             }
                             Err(why) => {

@@ -112,6 +112,7 @@ pub fn list(send: impl Fn(UpdatesNews)) {
 }
 
 pub fn update(item: Upgrade, send: impl Fn(UpdatesNews)) {
+    let _update = crate::activity::Job::start("\u{E895}", "Updating…");
     let args = [
         "upgrade",
         "--id",

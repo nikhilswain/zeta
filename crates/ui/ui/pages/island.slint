@@ -16,6 +16,9 @@ export global Notch {
     in-out property <bool> on;
     in-out property <bool> hide-fullscreen;
     in-out property <bool> gestures;
+    in-out property <bool> show-recording;
+    in-out property <bool> show-jobs;
+    in-out property <bool> show-controls;
     in property <bool> shelf-installed;
     in property <string> shelf-status;
     in property <bool> shelf-empty;
@@ -87,6 +90,9 @@ export global Notch {
     callback lyrics-online-toggled(bool);
     callback hide-fullscreen-toggled(bool);
     callback gestures-toggled(bool);
+    callback show-recording-toggled(bool);
+    callback show-jobs-toggled(bool);
+    callback show-controls-toggled(bool);
     callback shake-toggled(bool);
     callback clear-shelf();
 }
@@ -672,6 +678,36 @@ export component IslandPage inherits VerticalLayout {
                 checked <=> Notch.gestures;
                 label: "Scroll on the closed island";
                 toggled(on) => { Notch.gestures-toggled(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Show recording time";
+            description: "See elapsed time and whether recording is paused";
+            OnOffSwitch {
+                checked <=> Notch.show-recording;
+                label: "Show recording time";
+                toggled(on) => { Notch.show-recording-toggled(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Show Cleaner and app updates";
+            description: "See when a scan or update is running and how many items Cleaner is removing";
+            OnOffSwitch {
+                checked <=> Notch.show-jobs;
+                label: "Show Cleaner and app updates";
+                toggled(on) => { Notch.show-jobs-toggled(on); }
+            }
+        }
+        SettingCard {
+            nested: true;
+            title: "Show volume and brightness";
+            description: "Show the level briefly when you adjust it in the tray or Displays";
+            OnOffSwitch {
+                checked <=> Notch.show-controls;
+                label: "Show volume and brightness";
+                toggled(on) => { Notch.show-controls-toggled(on); }
             }
         }
         SettingCard {

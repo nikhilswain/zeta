@@ -42,7 +42,7 @@ export component BatteryOptions inherits VerticalLayout {
         }
         if Batteries.enabled && Batteries.accessories: SettingCard {
             nested: true;
-            title: "Charge when a device connects";
+            title: "Show battery level on connection";
             description: "A Bluetooth device can report a percentage without saying whether it is charging";
             OnOffSwitch {
                 checked: Batteries.connected;

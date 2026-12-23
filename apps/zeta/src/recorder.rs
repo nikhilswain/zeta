@@ -82,6 +82,17 @@ pub fn active() -> bool {
     ACTIVE.with(|a| a.borrow().is_some())
 }
 
+pub fn status() -> Option<(bool, String)> {
+    ACTIVE.with(|slot| {
+        let active = slot.try_borrow().ok()?;
+        let item = active.as_ref()?;
+        Some((
+            item.pill.get_paused(),
+            clock(item.recording.elapsed().as_secs()),
+        ))
+    })
+}
+
 /// The shortcut: stop a recording under way, cancel a pick, or start one.
 pub fn toggle(settings: &Settings, dark: bool) {
     if ACTIVE.with(|a| a.borrow().is_some()) {

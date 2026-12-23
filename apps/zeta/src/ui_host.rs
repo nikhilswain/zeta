@@ -642,8 +642,10 @@ impl UiHost {
         });
 
         flyout.on_volume(|level| {
-            if let Ok(output) = zeta_win::volume::Output::open() {
-                let _ = output.set_volume(level);
+            if let Ok(output) = zeta_win::volume::Output::open()
+                && output.set_volume(level).is_ok()
+            {
+                crate::activity::level("\u{E767}", level);
             }
         });
         flyout.on_mute(|muted| {
@@ -1630,6 +1632,9 @@ impl UiHost {
                 }),
                 IslandChange::OpenOnClick(on) => runtime.update(|s| s.island.open_on_click = on),
                 IslandChange::Gestures(on) => runtime.update(|s| s.island.gestures = on),
+                IslandChange::ShowRecording(on) => runtime.update(|s| s.island.show_recording = on),
+                IslandChange::ShowJobs(on) => runtime.update(|s| s.island.show_jobs = on),
+                IslandChange::ShowControls(on) => runtime.update(|s| s.island.show_controls = on),
                 IslandChange::FollowApp(on) => runtime.update(|s| s.island.follow_app = on),
                 IslandChange::Border(i) => runtime
                     .update(|s| s.island.border = zeta_ui::pages::island::BORDERS[i.min(2)].into()),
@@ -2159,6 +2164,9 @@ fn island_view(runtime: &Runtime) -> IslandView {
         ),
         open_on_click: settings.island.open_on_click,
         gestures: settings.island.gestures,
+        show_recording: settings.island.show_recording,
+        show_jobs: settings.island.show_jobs,
+        show_controls: settings.island.show_controls,
         follow_app: settings.island.follow_app,
         border: zeta_ui::pages::island::index_of(
             &zeta_ui::pages::island::BORDERS,

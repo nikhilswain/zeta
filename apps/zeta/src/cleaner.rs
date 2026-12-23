@@ -29,6 +29,7 @@ pub fn roots(settings: &Settings) -> (Vec<String>, bool) {
 }
 
 pub fn scan(roots: Vec<String>, cancel: Arc<AtomicBool>, send: impl Fn(CleanerNews)) {
+    let _scan = crate::activity::Job::start("\u{E721}", "Scanning");
     let Some(env) = Env::from_system() else {
         send(CleanerNews::ScanDone { stopped: false });
         return;
@@ -75,6 +76,7 @@ fn describe(path: &std::path::Path) -> String {
 }
 
 pub fn delete(paths: Vec<PathBuf>, cancel: Arc<AtomicBool>, send: impl Fn(CleanerNews)) {
+    let job = crate::activity::Job::start("\u{E74D}", "Cleaning");
     let (mut freed, mut failed) = (0u64, 0u64);
     let (mut gone, mut left) = (Vec::new(), Vec::new());
     let count = paths.len();
@@ -82,6 +84,7 @@ pub fn delete(paths: Vec<PathBuf>, cancel: Arc<AtomicBool>, send: impl Fn(Cleane
         if cancel.load(Ordering::Relaxed) {
             break;
         }
+        job.cleaning(n, count);
         let what = describe(path);
         send(CleanerNews::Deleting(format!(
             "Deleting {what} ({} of {count})…",

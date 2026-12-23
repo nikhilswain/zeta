@@ -9,6 +9,7 @@ they land.
 - [ ] Try the monitor shortcut with a Discord chat, YouTube, VS Code and a modal dialog on two displays.
 
 - [x] Batteries under Monitor. Show laptop power transitions, supported device levels, low alerts and a pinned battery on the island.
+- [x] Island indicators for recording time and pause, Cleaner and app updates, tray volume and display brightness.
 
 ## 0.1.2
 

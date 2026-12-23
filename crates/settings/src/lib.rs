@@ -363,6 +363,9 @@ pub struct IslandSettings {
     /// Scrolling on the closed island changes the volume; a sideways swipe
     /// skips a track.
     pub gestures: bool,
+    pub show_recording: bool,
+    pub show_jobs: bool,
+    pub show_controls: bool,
     /// pill, drop, or auto (the pill on an edge, the drop in a corner).
     pub look: String,
     /// tabs (a row of tabs in the header) or grid (an Explore button that
@@ -400,6 +403,9 @@ impl Default for IslandSettings {
             border_animated: false,
             open_on_click: false,
             gestures: true,
+            show_recording: false,
+            show_jobs: false,
+            show_controls: false,
             look: "auto".into(),
             menu: "tabs".into(),
             quick: false,
