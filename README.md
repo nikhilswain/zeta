@@ -105,27 +105,25 @@ installed app keeps data under `%LOCALAPPDATA%\Zeta` or in `Data` beside
 the executable if you chose a custom folder.
 See [SAFETY.md](SAFETY.md) for the hard rules and the approval protocol.
 
-## Testing a private build alongside the public release
+## Local updates and clean tests
 
-With the toolchain above, run `.\tools\Switch-Zeta.ps1 Refresh` from
-PowerShell. It builds the current working tree in release mode, runs a
-self-test and opens Preview. It creates three shortcuts in `build\`.
+The regular Zeta shortcut opens the installed build with its existing data.
+From PowerShell, use `.\tools\Switch-Zeta.ps1` with one of these commands.
 
-| Shortcut | Use it to |
+| Command | What it does |
 | --- | --- |
-| Zeta Preview | Open your last local build with its own persistent settings. |
-| Zeta Stable | Run the public copy installed on this PC with its usual settings. |
-| Refresh Preview | Rebuild and open Preview after changing code. Nothing is published. |
+| `Status` | Shows the running and installed paths and compares the installed file with the local build and the package in `dist`. |
+| `UpdateLocal` | Builds and self-tests the working tree, then updates the installed app in place. Keeps the existing profile. Publishes nothing. |
+| `Local` | Opens the installed app. |
+| `Preview` | Runs the installed binary with a new profile for a first-run check. |
+| `Package` | Runs the existing `dist\Zeta-Setup.exe` as an app with a new profile. Check the package version before comparing it to a public release. |
 
-Finish a recording or screenshot first. Switching asks the active copy to
-quit so only one app owns the tray and keyboard shortcuts. To check which
-copy is running, run `.\tools\Switch-Zeta.ps1 Status`.
-
-Preview starts with defaults. It keeps its settings and history under
-`.sandbox\preview\PreviewData`. Refresh keeps that folder. Only Stable
-can start with Windows and check for public Zeta updates. Use Stable when
-testing the public update flow. Both copies still interact with the same
-desktop, system clipboard and files you choose to edit.
+Finish captures before updating or testing. A clean test makes a temporary
+copy only when requested. Leave the terminal open and quit the test copy
+from its tray menu to return to the installed app. The script removes the
+test executable. It prints the test data folder under `.sandbox\checks`
+so you can review and remove those files when finished. The system
+clipboard and files you choose to edit are shared across all builds.
 
 ## Commands
 

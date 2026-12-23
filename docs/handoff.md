@@ -63,12 +63,13 @@ cargo xtask dist               # release build, makes dist\Zeta-Setup.exe
 
 ## Private testing
 
-- Use `.\tools\Switch-Zeta.ps1 Refresh` to build and open a local preview.
-  It creates launchers in `build\`. The script also accepts Preview, Stable
-  and Status. See the README for the switching workflow.
-- Preview lives at `.sandbox\preview\zeta-preview.exe`. Its name selects
-  independent `PreviewData` beside it. Keep that data across refreshes.
-  Only the installed copy handles startup. Use Stable for public release checks.
+- The installed copy is the owner's everyday and testing build. Update it in
+  place with `.\tools\Switch-Zeta.ps1 UpdateLocal`. Keep its original data
+  and start it again after checks. Use Status to compare binaries when a
+  private build has the same version number as a public package.
+- Only run Preview or Package for an explicit fresh-profile test. No
+  permanent second installation or private launchers are needed.
+  See the README for the on-demand test workflow.
 
 ## Working rules
 
