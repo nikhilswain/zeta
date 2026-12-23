@@ -58,7 +58,14 @@ pub fn default_index() -> Vec<SearchEntry> {
         ),
         (
             PageId::WindowLayout,
-            &["Window gap", "Screen gap", "Margin", "Repeat cycles"],
+            &[
+                "Window gap",
+                "Screen gap",
+                "Margin",
+                "Repeat cycles",
+                "Monitor focus",
+                "Smart focus",
+            ],
         ),
         (
             PageId::CleanUrl,
@@ -143,6 +150,14 @@ mod tests {
         assert_eq!(first.page, Page::Feature(PageId::Scrolling));
         assert_eq!(first.label, "Scrolling");
         assert_eq!(first.setting.as_deref(), Some("Smooth scrolling"));
+    }
+
+    #[test]
+    fn both_focus_settings_open_window_layout() {
+        for term in ["smart focus", "monitor focus"] {
+            let hits = search(&default_index(), term);
+            assert_eq!(hits[0].page, Page::Feature(PageId::WindowLayout));
+        }
     }
 
     #[test]

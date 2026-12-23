@@ -13,6 +13,7 @@
 
 - 03:46 — Settings now report independent scrolling controls on Home and Mouse and keyboard. Updated the tray, Island and Clipboard wording. Command bar gets focus dismissal, Acrylic and drive paths.
 - 04:38 — Installed 0.1.2 over 0.1.1 and published v0.1.2. The website serves both downloads and version.json and includes the updated feature pages and Settings demo.
+- 06:09 — Smart focus in Window layout now works across apps. One opt-in switch replaces the two app rules. Existing edits keep focus and ambiguous forms are left alone.
 
 ## Verified
 
@@ -22,3 +23,5 @@
 - 05:31 — The Windows device reader matched the connected Bluetooth headset to its separate hands-free battery reading. Windows and Zeta both reported 80%.
 - 05:49 — Two temporary windows switched between physical screens in 9 ms each way. UI Automation matched both sample edit labels. Windows denied activation of the separate field test, so typing focus in Discord and YouTube still needs a live check. Reviewed off-screen Settings, pill, drop, upright indicator and battery list renders.
 - 05:50 — All 11 switches reported the expected changes under synthetic clicks in off-screen Settings. Windows debug checks with zeta-ui opt-level 0 passed 606 tests with 11 opt-in tests skipped. Self-test and audit passed.
+- 06:12 — Seven native test cases covered a single Note field, an ambiguous form, password, read-only and disabled fields, a composer with search, and page search with an address bar. A synthetic window moved focus from a button to Note. Windows declined a separate activation. Live apps still need a trial. Off-screen clicks verified the four Monitor focus switches.
+- 06:16 — Smart focus passed cargo xtask all on Windows with zeta-ui opt-level 0. 611 tests passed, 11 opt-in tests skipped. Formatting, Clippy, self-test and audit passed.

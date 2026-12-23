@@ -5,8 +5,8 @@ they land.
 
 ## Next build
 
-- [x] Monitor focus in Window layout, with optional Discord and YouTube field targeting.
-- [ ] Try the monitor shortcut with a Discord chat, YouTube, VS Code and a modal dialog on two displays.
+- [x] Monitor focus in Window layout, with optional Smart focus for editable fields across apps.
+- [ ] Try the monitor shortcut across two displays with a chat, a browser search page, a code editor, a multi-field form and a modal dialog. Check that existing selections and caret positions survive the round trip.
 
 - [x] Batteries under Monitor. Show laptop power transitions, supported device levels, low alerts and a pinned battery on the island.
 - [x] Island indicators for recording time and pause, Cleaner and app updates, tray volume and display brightness.

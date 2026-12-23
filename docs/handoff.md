@@ -177,7 +177,7 @@ adds go in `OWN` in `tools/windows_scope.py`; then run that script and
   dim actions that are unavailable. Sections other than System were not
   re-checked at wider widths.
 - Monitor focus, Batteries and Island activity are on main after 0.1.2.
-  Two-display switching worked with test windows. Verify field targeting
-  in Discord and YouTube before claiming live app coverage.
+  Two-display switching worked with test windows. Verify Smart focus
+  in live apps before claiming support for any specific editor or site.
 - Setup is not code-signed.
 - "Later" features are listed in `docs/todo.md`.

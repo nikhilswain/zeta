@@ -9,15 +9,13 @@ export struct FocusKey {
 export global MonitorFocus {
     in property <bool> on;
     in property <bool> remember;
-    in property <bool> discord;
-    in property <bool> youtube;
+    in property <bool> smart;
     in property <bool> direct;
     in property <[FocusKey]> keys;
     in property <string> excluded;
     callback enable(bool);
     callback remember-last(bool);
-    callback chat(bool);
-    callback search(bool);
+    callback smart-toggled(bool);
     callback target(bool);
     callback pick(int,string);
     callback exclude(string);
@@ -84,29 +82,17 @@ export component FocusSection inherits VerticalLayout {
     if MonitorFocus.on: VerticalLayout {
         spacing: 8px;
         Rectangle { height: 4px; }
-        CardGroup {
-            SettingCard {
-                title: "Focus the Discord message box";
-                description: "When the current chat has a single identifiable message box";
-                OnOffSwitch {
-                    checked: MonitorFocus.discord;
-                    label: "Focus the Discord message box";
-                    toggled(value) => { MonitorFocus.chat(value); }
-                }
-            }
-            SettingCard {
-                nested: true;
-                title: "Focus YouTube search";
-                description: "On the active YouTube tab in a supported browser";
-                OnOffSwitch {
-                    checked: MonitorFocus.youtube;
-                    label: "Focus YouTube search";
-                    toggled(value) => { MonitorFocus.search(value); }
-                }
+        SettingCard {
+            title: "Smart focus";
+            description: "When you switch screens, focus a text field so you can type right away";
+            OnOffSwitch {
+                checked: MonitorFocus.smart;
+                label: "Smart focus";
+                toggled(value) => { MonitorFocus.smart-toggled(value); }
             }
         }
         Text {
-            text: "An active text field keeps focus. If the field can't be identified, only the window switches.";
+            text: "Works across apps that expose their text fields to Windows. If you’re already typing or there’s no clear choice, the app keeps its focus.";
             wrap: word-wrap;
             font-size: 12px;
             color: Tone.secondary-text;

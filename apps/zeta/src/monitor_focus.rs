@@ -49,7 +49,7 @@ pub fn switch(history: &mut FocusHistory, settings: &Settings, id: u32) {
         return;
     }
     match history.switch(index.checked_sub(1), focus.remember, &focus.excluded) {
-        Ok(Some(window)) => window.focus_input(focus.discord, focus.youtube),
+        Ok(Some(window)) => window.focus_input(focus.smart),
         Ok(None) => {}
         Err(err) => elog!("monitor focus: {err}"),
     }
@@ -62,8 +62,7 @@ pub fn view(runtime: &Runtime) -> FocusView {
         enabled: f.enabled,
         remember: f.remember,
         direct: f.direct,
-        discord: f.discord,
-        youtube: f.youtube,
+        smart: f.smart,
         excluded: f.excluded.clone(),
         keys: std::array::from_fn(|i| {
             (
@@ -78,8 +77,7 @@ pub fn update(f: &mut FocusSettings, change: FocusChange) {
     match change {
         FocusChange::Enable(on) => f.enabled = on,
         FocusChange::Remember(on) => f.remember = on,
-        FocusChange::Discord(on) => f.discord = on,
-        FocusChange::YouTube(on) => f.youtube = on,
+        FocusChange::Smart(on) => f.smart = on,
         FocusChange::Direct(on) => f.direct = on,
         FocusChange::Key(0, key) => f.key = key,
         FocusChange::Key(index, key) => {
@@ -106,7 +104,9 @@ mod tests {
         assert!(active(&s).is_none());
         installed.install(Feature::WindowLayout);
         s.set_availability(&installed);
-        assert!(active(&s).is_some());
+        assert!(!active(&s).unwrap().smart);
+        update(&mut s.window_layout.focus, FocusChange::Smart(true));
+        assert!(active(&s).unwrap().smart);
         update(
             &mut s.window_layout.focus,
             FocusChange::Key(2, "Ctrl+F3".into()),

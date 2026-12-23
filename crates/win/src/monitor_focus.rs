@@ -166,11 +166,12 @@ impl FocusHistory {
         if modal {
             return Ok(None);
         }
-        Ok(Some(Activated { target }))
+        Ok(Some(Activated { source, target }))
     }
 }
 
 pub struct Activated {
+    source: Target,
     target: Target,
 }
 

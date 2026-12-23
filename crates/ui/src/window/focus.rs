@@ -7,8 +7,7 @@ use std::rc::Rc;
 pub struct FocusView {
     pub enabled: bool,
     pub remember: bool,
-    pub discord: bool,
-    pub youtube: bool,
+    pub smart: bool,
     pub direct: bool,
     pub keys: [(String, bool); 4],
     pub excluded: String,
@@ -17,8 +16,7 @@ pub struct FocusView {
 pub enum FocusChange {
     Enable(bool),
     Remember(bool),
-    Discord(bool),
-    YouTube(bool),
+    Smart(bool),
     Direct(bool),
     Key(usize, String),
     Exclude(String),
@@ -32,8 +30,7 @@ impl SettingsUi {
         let g = self.window.global::<MonitorFocus>();
         g.set_on(view.enabled);
         g.set_remember(view.remember);
-        g.set_discord(view.discord);
-        g.set_youtube(view.youtube);
+        g.set_smart(view.smart);
         g.set_direct(view.direct);
         g.set_keys(model(
             view.keys
@@ -57,8 +54,7 @@ impl SettingsUi {
         };
         g.on_enable(toggle(FocusChange::Enable));
         g.on_remember_last(toggle(FocusChange::Remember));
-        g.on_chat(toggle(FocusChange::Discord));
-        g.on_search(toggle(FocusChange::YouTube));
+        g.on_smart_toggled(toggle(FocusChange::Smart));
         g.on_target(toggle(FocusChange::Direct));
         let pick = f.clone();
         g.on_pick(move |i, key| pick(FocusChange::Key(i as usize, key.to_string())));
