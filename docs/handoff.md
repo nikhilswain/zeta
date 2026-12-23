@@ -61,6 +61,15 @@ cargo xtask dist               # release build, makes dist\Zeta-Setup.exe
 - Source lines that name system paths or registry keys need
   `// safety-allow: <reason>` on the same line, or the audit fails.
 
+## Private testing
+
+- Use `.\tools\Switch-Zeta.ps1 Refresh` to build and open a local preview.
+  It creates launchers in `build\`. The script also accepts Preview, Stable
+  and Status. See the README for the switching workflow.
+- Preview lives at `.sandbox\preview\zeta-preview.exe`. Its name selects
+  independent `PreviewData` beside it. Keep that data across refreshes.
+  Only the installed copy handles startup. Use Stable for public release checks.
+
 ## Working rules
 
 - One task at a time, commit each. `git add` by explicit path. Never stage

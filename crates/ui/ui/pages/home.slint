@@ -114,14 +114,14 @@ export component HomePage inherits VerticalLayout {
         SettingCard {
             width: 240px;
             icon: "\u{E946}";
-            title: Home.version;
-            description: "Installed version";
+            title: General.preview ? "Zeta Preview" : Home.version;
+            description: General.preview ? "Local build · separate data" : "Installed version";
         }
         SettingCard {
             horizontal-stretch: 1;
             icon: "\u{E789}";
             one-line: true;
-            title: Home.releases.length > 0 ? "What's new in " + Home.releases[0].version : "What's new";
+            title: General.preview ? "Latest public release" : Home.releases.length > 0 ? "What's new in " + Home.releases[0].version : "What's new";
             description: Home.latest-summary;
             clickable: true;
             clicked => { root.notes-open = !root.notes-open; }

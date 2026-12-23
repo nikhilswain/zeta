@@ -51,7 +51,7 @@ export component SettingsWindow inherits Window {
         Palette.color-scheme = root.dark ? ColorScheme.dark : ColorScheme.light;
     }
 
-    title: "Zeta";
+    title: General.preview ? "Zeta Preview" : "Zeta";
     preferred-width: 1000px;
     preferred-height: 680px;
     min-width: 720px;

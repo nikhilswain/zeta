@@ -83,7 +83,7 @@ The toolchain is per-user and links without Visual Studio Build Tools:
 ```powershell
 winget install --id Rustlang.Rustup -e      # or rustup-init.exe -y --no-modify-path
 rustup default stable-x86_64-pc-windows-gnu  # GNU host: ships its own linker
-. .\tools\env.ps1                           # PATH + .sandbox for this session
+. .\tools\env.ps1 -Sandbox                  # PATH + .sandbox for this session
 ```
 
 `rust-toolchain.toml` pins `stable-x86_64-pc-windows-gnu`; the MSVC host is not
@@ -100,9 +100,32 @@ linker. Two shortcuts that do not work: renaming `llvm-ar` to `dlltool` (builds,
 but binaries crash at load) and the toolchain's bundled `dlltool` alone (no
 assembler). `crates/win` itself still uses `windows` 0.58.
 
-State never leaves the repo during development: every `cargo xtask` command sets
-`ZETA_DATA_DIR=<repo>/.sandbox`. An installed build uses `%LOCALAPPDATA%\Zeta`.
+Use `-Sandbox` or `cargo xtask` for throwaway development state. The
+installed app keeps data under `%LOCALAPPDATA%\Zeta` or in `Data` beside
+the executable if you chose a custom folder.
 See [SAFETY.md](SAFETY.md) for the hard rules and the approval protocol.
+
+## Testing a private build alongside the public release
+
+With the toolchain above, run `.\tools\Switch-Zeta.ps1 Refresh` from
+PowerShell. It builds the current working tree in release mode, runs a
+self-test and opens Preview. It creates three shortcuts in `build\`.
+
+| Shortcut | Use it to |
+| --- | --- |
+| Zeta Preview | Open your last local build with its own persistent settings. |
+| Zeta Stable | Run the public copy installed on this PC with its usual settings. |
+| Refresh Preview | Rebuild and open Preview after changing code. Nothing is published. |
+
+Finish a recording or screenshot first. Switching asks the active copy to
+quit so only one app owns the tray and keyboard shortcuts. To check which
+copy is running, run `.\tools\Switch-Zeta.ps1 Status`.
+
+Preview starts with defaults. It keeps its settings and history under
+`.sandbox\preview\PreviewData`. Refresh keeps that folder. Only Stable
+can start with Windows and check for public Zeta updates. Use Stable when
+testing the public update flow. Both copies still interact with the same
+desktop, system clipboard and files you choose to edit.
 
 ## Commands
 

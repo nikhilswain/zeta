@@ -8,6 +8,7 @@
 - 05:20 — Monitor focus under Window layout with editable shortcuts, per-screen history, exclusions and optional Discord and YouTube input focus.
 - 05:31 — Battery readings for connected accessories, a Batteries list on the island, optional charging and low alerts and a pinned level.
 - 05:46 — Added separate Island switches for recording time and pause, Cleaner and app update activity, and levels set through the tray volume and Displays brightness controls. The round and upright layouts show a compact percentage or icon.
+- 06:24 — Local Preview and Stable launchers switch between a release-mode test build and the installed copy. Refresh Preview rebuilds and self-tests local code. Preview keeps independent data and labels its window and tray icon.
 
 ## Changed
 
@@ -25,3 +26,4 @@
 - 05:50 — All 11 switches reported the expected changes under synthetic clicks in off-screen Settings. Windows debug checks with zeta-ui opt-level 0 passed 606 tests with 11 opt-in tests skipped. Self-test and audit passed.
 - 06:12 — Seven native test cases covered a single Note field, an ambiguous form, password, read-only and disabled fields, a composer with search, and page search with an address bar. A synthetic window moved focus from a button to Note. Windows declined a separate activation. Live apps still need a trial. Off-screen clicks verified the four Monitor focus switches.
 - 06:16 — Smart focus passed cargo xtask all on Windows with zeta-ui opt-level 0. 611 tests passed, 11 opt-in tests skipped. Formatting, Clippy, self-test and audit passed.
+- 06:34 — Private testing passed cargo xtask all with 612 tests, 11 opt-in skips and zeta-ui opt-level 0 for debug. The optimized Preview build passed its self-test. Stable and Preview shortcuts opened the expected windows. Checked separate settings, blocked capture switches, simulated rollback and unchanged installed executable, settings and sign-in command.

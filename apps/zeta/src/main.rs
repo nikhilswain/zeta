@@ -133,6 +133,10 @@ fn run() -> i32 {
     match args.first().map(String::as_str) {
         None if setup::is_setup_file() => setup::install(false, None),
         None => tray_main(None, false),
+        Some("--install" | "--uninstall" | "--update-check") if Store::is_preview() => {
+            elog!("Use the installed Zeta or its setup file for this command.");
+            1
+        }
         Some("--install") => {
             let dir = args
                 .iter()
@@ -1847,7 +1851,11 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
         setup::sync_login(initial.start_at_login);
     }
     let mut tray = match Tray::with_clipboard(
-        "Zeta",
+        if Store::is_preview() {
+            "Zeta Preview"
+        } else {
+            "Zeta"
+        },
         initial.is_installed(Feature::ClipboardHistory)
             || (initial.is_installed(Feature::UrlCleaner) && initial.url_cleaner.auto_clean),
     ) {
@@ -1985,7 +1993,7 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                             monitor_focus::observe(&mut focus_history.borrow_mut(), settings);
                             self_update::tick(
                                 runtime.data_root(),
-                                settings.check_for_updates && !smoke,
+                                settings.check_for_updates && !smoke && !Store::is_preview(),
                             );
                             screen_time::sync(runtime.data_root(), settings, !smoke);
                             calendar::sync(

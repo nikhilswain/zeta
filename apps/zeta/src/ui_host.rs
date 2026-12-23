@@ -735,6 +735,7 @@ impl UiHost {
                 return None;
             }
         };
+        ui.set_preview(zeta_settings::Store::is_preview());
         restore_placement(&ui, &self.runtime.borrow());
 
         let (weak, runtime) = (Rc::downgrade(&ui), self.runtime.clone());
@@ -1879,8 +1880,10 @@ fn show_update(ui: &SettingsUi, runtime: &Runtime) {
 }
 
 fn refresh(ui: &SettingsUi, runtime: &Runtime) {
-    show_update(ui, runtime);
-    ui.set_check_updates(runtime.settings().check_for_updates);
+    if !zeta_settings::Store::is_preview() {
+        show_update(ui, runtime);
+        ui.set_check_updates(runtime.settings().check_for_updates);
+    }
     show_panel_choices(ui, runtime);
     ui.set_installed(&runtime.installed());
     ui.set_settings_kept(&runtime.settings_kept());

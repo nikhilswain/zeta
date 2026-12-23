@@ -14,6 +14,7 @@ export global General {
     /// 0 follow Windows, 1 light, 2 dark.
     in-out property <int> appearance;
     in property <string> version;
+    in property <bool> preview;
     in property <string> data-folder;
     callback set-appearance(int);
     in-out property <bool> start-at-login;
@@ -118,7 +119,7 @@ export component GeneralPage inherits VerticalLayout {
     SettingCard {
         icon: "\u{E7E8}";
         title: "Start with Windows";
-        description: General.can-start-at-login ? "Zeta starts in the tray when you sign in" : "Available once Zeta is installed with Zeta-Setup.exe";
+        description: General.preview ? "Only your installed copy can start with Windows" : General.can-start-at-login ? "Zeta starts in the tray when you sign in" : "Available once Zeta is installed with Zeta-Setup.exe";
         OnOffSwitch {
             checked <=> General.start-at-login;
             enabled: General.can-start-at-login;
@@ -170,7 +171,12 @@ export component GeneralPage inherits VerticalLayout {
     Rectangle { height: 20px; }
     SectionTitle { text: "Updates"; }
     Rectangle { height: 2px; }
-    CardGroup {
+    if General.preview: SettingCard {
+        icon: "\u{E895}";
+        title: "Zeta Preview";
+        description: "Use Refresh Preview to build the latest local changes. Your installed copy checks for public releases.";
+    }
+    if !General.preview: CardGroup {
         SettingCard {
             icon: "\u{E895}";
             title: General.update-title;
@@ -207,7 +213,7 @@ export component GeneralPage inherits VerticalLayout {
     CardGroup {
         SettingCard {
             icon: "\u{E946}";
-            title: General.version;
+            title: General.preview ? "Zeta Preview" : General.version;
             description: "Licensed under GPL-3.0-or-later";
         }
         SettingCard {

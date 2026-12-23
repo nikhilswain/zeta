@@ -1559,6 +1559,10 @@ impl SettingsUi {
         self.window.set_dark(dark);
     }
 
+    pub fn set_preview(&self, preview: bool) {
+        self.window.global::<General>().set_preview(preview);
+    }
+
     pub fn set_data_folder(&self, path: &str) {
         self.window.global::<General>().set_data_folder(path.into());
     }

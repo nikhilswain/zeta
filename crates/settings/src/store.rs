@@ -62,12 +62,31 @@ pub struct Store {
     root: PathBuf,
 }
 
+static PREVIEW: std::sync::LazyLock<Option<PathBuf>> = std::sync::LazyLock::new(|| {
+    std::env::current_exe()
+        .ok()
+        .as_deref()
+        .and_then(preview_root)
+});
+
+fn preview_root(exe: &Path) -> Option<PathBuf> {
+    if exe.file_name()?.eq_ignore_ascii_case("zeta-preview.exe") {
+        Some(exe.parent()?.join("PreviewData"))
+    } else {
+        None
+    }
+}
+
 impl Store {
+    pub fn is_preview() -> bool {
+        PREVIEW.is_some()
+    }
+
     pub fn at(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
     }
 
-    /// `ZETA_DATA_DIR` wins (tests and `cargo xtask`), then the deprecated
+    /// Preview always uses its own adjacent folder. Otherwise `ZETA_DATA_DIR` wins (tests and `cargo xtask`), then the deprecated
     /// `ZED_DATA_DIR`, then a `Data` folder beside the program (an install
     /// in a chosen folder), then `%LOCALAPPDATA%\Zeta`.
     ///
@@ -79,6 +98,9 @@ impl Store {
     /// Like [`Store::resolve`], also returning the new root when the legacy
     /// `zed` folder was moved there by this call.
     pub fn resolve_reporting() -> (Self, Option<PathBuf>) {
+        if let Some(root) = PREVIEW.as_ref() {
+            return (Self::at(root), None);
+        }
         if let Some(dir) =
             std::env::var_os("ZETA_DATA_DIR").or_else(|| std::env::var_os("ZED_DATA_DIR"))
         {
@@ -330,6 +352,18 @@ mod tests {
         assert_eq!(moved, Some(dir.path().join("Zeta")));
         assert!(dir.path().join("Zeta").join("settings.json").exists());
         assert!(!dir.path().join("zed").exists());
+    }
+
+    #[test]
+    fn preview_never_shares_the_installed_data_folder() {
+        let folder = Path::new("build");
+        assert_eq!(
+            preview_root(&folder.join("Zeta-Preview.exe")),
+            Some(folder.join("PreviewData"))
+        );
+        for name in ["zeta.exe", "Zeta-Setup.exe", "zeta-preview-old.exe"] {
+            assert_eq!(preview_root(&folder.join(name)), None);
+        }
     }
 
     #[test]

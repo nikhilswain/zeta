@@ -5,6 +5,8 @@ they land.
 
 ## Next build
 
+- [x] Private Preview build and switchers for testing alongside the public installation.
+
 - [x] Monitor focus in Window layout, with optional Smart focus for editable fields across apps.
 - [ ] Try the monitor shortcut across two displays with a chat, a browser search page, a code editor, a multi-field form and a modal dialog. Check that existing selections and caret positions survive the round trip.
 

@@ -16,6 +16,9 @@ app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-12-11 the site shows
 
 ## To do
 
+The local Preview and Stable launchers are developer tools documented in
+the repository. Keep them out of public downloads and feature counts.
+
 ### Monitor focus
 
 - Window layout can switch the keyboard to another display without moving the mouse. Off until enabled. Ctrl+Alt+F cycles nonempty displays. Optional direct shortcuts for the first three screens use Ctrl+Alt+Shift+1 through 3. All four shortcuts are configurable.
