@@ -537,6 +537,10 @@ impl Surface {
         }
         ui.set_usage_icons(usage_icon);
         wire(&ui, runtime, extras);
+        if !popup {
+            let runtime = runtime.clone();
+            ui.on_section_chosen(move |key| runtime.borrow_mut().remember_section(key));
+        }
         let first = if popup {
             Pose::open(zeta_ui::island::open_height(1))
         } else {
@@ -1601,10 +1605,19 @@ impl Inner {
                 if playing && !top.presence.is_open() {
                     top.ui.set_beat(beat);
                 }
+                top.ui.set_sections(&sections);
                 if top.file_over.get() {
                     top.ui.set_tab(Tab::Shelf);
+                } else if !top.presence.is_open()
+                    && top.reminder.is_none()
+                    && !(top.ui.tab() == Tab::Timer
+                        && timer
+                            .as_ref()
+                            .is_some_and(|t| t.state == TimerState::Finished))
+                {
+                    top.ui
+                        .restore_section(&self.runtime.borrow().settings().island.last_section);
                 }
-                top.ui.set_sections(&sections);
                 let (x, y) = top.local(cursor);
                 // While a field is typed in, the pointer may wander off.
                 let inside = top.goo.hit(x, y)

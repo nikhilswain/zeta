@@ -38,6 +38,10 @@ Keep them out of public downloads and feature counts.
 - Three independent switches in Island settings show recording time and pause state, Cleaner and app update activity, or the volume and brightness set through Zeta's tray and Displays. Each starts off.
 - Cleaner shows the current item number and the total. A scan or app update displays its status without guessing how much time remains. The drop and upright pill show a compact percentage or icon.
 
+### Remembered Island section
+
+- Selecting a section from Explore, the header or a pinned button makes it the one Zeta reopens. File drops, reminders and other temporary views keep the previous choice. Hidden or unavailable sections stay out of view.
+
 ## Done
 
 ### 2026-12-23 · Settings, command bar and capture (0.1.2)

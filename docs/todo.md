@@ -5,6 +5,8 @@ they land.
 
 ## Next build
 
+- [x] Remember the last Island section selected from the grid, tabs or pinned buttons across restarts.
+
 - [x] Use the Island grid and surrounding buttons by default. Keep saved menu and button choices.
 
 - [x] Update the regular installation in place for local testing. Create a clean test copy only on request.

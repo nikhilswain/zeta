@@ -148,6 +148,10 @@ pub const STEP: f32 = 54.0;
 const INSET: f32 = 8.0;
 const EDGE: f32 = 4.0;
 
+pub fn section_key(tab: i32) -> Option<&'static str> {
+    ACTIONS.iter().find(|a| tab >= 0 && a.3 == tab).map(|a| a.0)
+}
+
 pub fn action(key: &str) -> Option<&'static (&'static str, &'static str, &'static str, i32)> {
     ACTIONS.iter().find(|a| a.0 == key)
 }

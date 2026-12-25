@@ -1,0 +1,7 @@
+# Changelog — 2026-12-25
+
+<!-- One file per day. Append only; never rewrite an earlier day. Written by tools/changelog.py. -->
+
+## Changed
+
+- 16:09 — The Island reopens the last section you chose, including after restarting Zeta. A file drop can still bring up Shelf temporarily.

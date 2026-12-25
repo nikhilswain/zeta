@@ -451,6 +451,13 @@ impl<S: Services> Runtime<S> {
         self.notify();
     }
 
+    pub fn remember_section(&mut self, key: &str) {
+        if self.settings.island.last_section != key {
+            self.settings.island.last_section = key.to_owned();
+            self.persist();
+        }
+    }
+
     pub fn history(&self) -> Option<&History> {
         self.history.as_ref()
     }
@@ -1215,6 +1222,18 @@ mod tests {
     fn texts(runtime: &Runtime<Fake>) -> Vec<String> {
         let history = runtime.history().expect("clipboard history is installed");
         history.iter().map(|entry| entry.text.clone()).collect()
+    }
+
+    #[test]
+    fn chosen_island_section_survives_restart() {
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(sandbox("island-section"), &state);
+        assert_eq!(runtime.settings().island.last_section, "shelf");
+        runtime.remember_section("system");
+        let store = Store::at(runtime.data_root().to_path_buf());
+        drop(runtime);
+        let restarted = start(store, &state);
+        assert_eq!(restarted.settings().island.last_section, "system");
     }
 
     #[test]

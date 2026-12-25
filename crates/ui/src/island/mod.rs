@@ -1783,6 +1783,23 @@ impl IslandUi {
         music::Tab::from_index(self.window.get_tab())
     }
 
+    pub fn on_section_chosen(&self, f: impl Fn(&str) + 'static) {
+        self.window.on_section_chosen(move |tab| {
+            if let Some(section) = quick::section_key(tab) {
+                f(section);
+            }
+        });
+    }
+
+    pub fn restore_section(&self, section: &str) {
+        if let Some((_, _, _, tab)) = quick::action(section)
+            && *tab != self.window.get_tab()
+            && self.explore_shown.borrow().contains(tab)
+        {
+            self.window.set_tab(*tab);
+        }
+    }
+
     pub fn set_tab(&self, tab: music::Tab) {
         self.window.set_tab(tab.index());
     }
@@ -2208,6 +2225,29 @@ mod tests {
         assert_eq!(ui.tab(), music::Tab::Clipboard);
         click(&ui, 200.0, 108.0);
         assert_eq!(*seen.borrow(), vec![ClipEvent::Paste(0)]);
+    }
+
+    #[test]
+    fn a_grid_choice_survives_a_temporary_shelf_but_respects_hidden_sections() {
+        let ui = open_panel_at(quick::explore_height(2));
+        ui.set_system_on(true);
+        ui.set_sections(&[0, 5]);
+        ui.set_menu_grid(true);
+        let choice = Rc::new(RefCell::new(String::new()));
+        let selected = choice.clone();
+        ui.on_section_chosen(move |key| *selected.borrow_mut() = key.to_owned());
+        ui.set_tab(music::Tab::Explore);
+        click(&ui, 200.0, 90.0);
+        assert_eq!(ui.tab(), music::Tab::System);
+        ui.set_tab(music::Tab::Shelf);
+        assert_eq!(choice.borrow().as_str(), "system");
+        ui.restore_section(&choice.borrow());
+        assert_eq!(ui.tab(), music::Tab::System);
+        ui.set_sections(&[0]);
+        ui.restore_section("system");
+        ui.restore_section("explore");
+        ui.restore_section("unknown");
+        assert_eq!(ui.tab(), music::Tab::Shelf);
     }
 
     #[test]

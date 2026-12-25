@@ -371,6 +371,7 @@ pub struct IslandSettings {
     /// tabs (a row of tabs in the header) or grid (an Explore button that
     /// opens a grid of the sections).
     pub menu: String,
+    pub last_section: String,
     /// Round buttons around the open island.
     pub quick: bool,
     /// What each side's buttons open, up to three a side; "" leaves a gap.
@@ -408,6 +409,7 @@ impl Default for IslandSettings {
             show_controls: false,
             look: "auto".into(),
             menu: "grid".into(),
+            last_section: "shelf".into(),
             quick: true,
             quick_left: vec!["explore".into(), "timer".into()],
             quick_right: vec!["settings".into(), "mixer".into()],

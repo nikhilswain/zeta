@@ -1705,11 +1705,13 @@ export component Island inherits Window {
     pure function quick-lit(kind: int) -> bool {
         kind == root.tab || (kind == -3 && root.q-pinned) || (kind == -4 && root.q-awake) || (kind == -5 && root.q-muted) || (kind == -6 && root.q-recording)
     }
+    callback section-chosen(int);
     function go(tab: int) {
         if tab == 5 {
             root.system-detail = -1;
         }
         root.tab = tab;
+        root.section-chosen(tab);
     }
     function quick-act(kind: int) {
         if kind == -1 {
