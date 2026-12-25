@@ -643,6 +643,10 @@ pub fn smoke(data_root: &Path) -> i32 {
         return 1;
     }
     let dir = data_root.join("ui-smoke");
+    if let Err(err) = std::fs::create_dir_all(&dir) {
+        elog!("command-bar-smoke: cannot create output directory: {err}");
+        return 1;
+    }
     let root = data_root.to_path_buf();
     let failed = Rc::new(Cell::new(false));
     let weak = window.as_weak();
@@ -652,6 +656,7 @@ pub fn smoke(data_root: &Path) -> i32 {
         ("bar-emoji", ":heart"),
         ("bar-apps", "te"),
         ("bar-windows", "rs"),
+        ("bar-picker", "display 1"),
     ];
     let step = Rc::new(Cell::new(0usize));
     let timer = Rc::new(slint::Timer::default());
@@ -686,11 +691,35 @@ pub fn smoke(data_root: &Path) -> i32 {
                     }
                 }
             }
-            if let Some((_, text)) = steps.get(i) {
+            let switch_scope = || {
+                w.dispatch_event(WindowEvent::KeyPressed {
+                    text: Key::Control.into(),
+                });
+                key(Key::Tab.into());
+                w.dispatch_event(WindowEvent::KeyReleased {
+                    text: Key::Control.into(),
+                });
+            };
+            if let Some(&(name, text)) = steps.get(i) {
+                if name == "bar-picker" {
+                    switch_scope();
+                }
                 type_text(text);
                 return;
             }
             t.stop();
+            let filtered = BAR.with(|slot| {
+                slot.borrow()
+                    .as_ref()
+                    .is_some_and(|bar| bar.shown.len() == 1 && bar.shown[0].act == Act::Window(1))
+            });
+            if !window.get_windows_only() || !filtered {
+                elog!("command-bar-check display filter: wrong result");
+                f.set(true);
+            } else {
+                out!("command-bar-check display filter: ok");
+            }
+            switch_scope();
             // A missing path stays in the bar with a local error.
             let missing = root.join("missing-example-file.txt");
             if !missing.exists() {
@@ -712,10 +741,14 @@ pub fn smoke(data_root: &Path) -> i32 {
             // A window by part of its title.
             type_text("github");
             key(Key::Return.into());
+            switch_scope();
+            type_text("display 1");
+            key(Key::Return.into());
             let want = vec![
                 format!("{:?}", Act::Copy("36".into())),
                 format!("{:?}", Act::Paste("\u{1f525}".into())),
                 format!("{:?}", Act::Window(2)),
+                format!("{:?}", Act::Window(1)),
             ];
             let (f, log) = (f.clone(), log.clone());
             let (dir, root) = (dir.clone(), root.clone());

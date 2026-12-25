@@ -17,3 +17,4 @@
 ## Verified
 
 - 17:10 — 630 tests passed, along with Clippy, self-test and audit. The development UI ran without optimization. Checked the Island, app reminders and window picker with sample data, including navigation during updates.
+- 17:26 — The optimized build passed 44 Island checks and four Command bar checks. The picker test starts in an empty folder and selects by display. Two test windows also kept the correct display labels after swapping monitors.
