@@ -126,6 +126,8 @@ pub struct DisplaySettings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ScreenTimeSettings {
+    /// Daily reminder in minutes, by executable.
+    pub reminders: BTreeMap<String, u32>,
     pub idle_minutes: u32,
     pub count_sound: bool,
     pub skip: Vec<String>,
@@ -134,6 +136,7 @@ pub struct ScreenTimeSettings {
 impl Default for ScreenTimeSettings {
     fn default() -> Self {
         ScreenTimeSettings {
+            reminders: BTreeMap::new(),
             idle_minutes: 3,
             count_sound: true,
             skip: Vec::new(),

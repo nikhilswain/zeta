@@ -242,7 +242,9 @@ impl UiHost {
     pub fn smoke_screen_time(&self) {
         let Some(ui) = &self.ui else { return };
         let today = 20_781;
-        ui.set_screen_time(&crate::island_host::smoke_usage(today), today);
+        let log = crate::island_host::smoke_usage(today);
+        ui.set_screen_time(&log, today);
+        ui.set_screen_time_reminders(&log, today, &Default::default(), &[], true);
         ui.set_screen_time_options(3, true, &["Steam".into()]);
     }
 
@@ -1379,6 +1381,15 @@ impl UiHost {
                         .borrow_mut()
                         .update(|s| s.screen_time.count_sound = on);
                 }
+                ScreenTimeChange::Reminder { key, minutes } => {
+                    runtime.borrow_mut().update(|s| {
+                        if minutes == 0 {
+                            s.screen_time.reminders.remove(&key);
+                        } else {
+                            s.screen_time.reminders.insert(key, minutes);
+                        }
+                    });
+                }
                 ScreenTimeChange::Skip(key) => {
                     runtime.borrow_mut().update(|s| {
                         if !s.screen_time.skip.contains(&key) {
@@ -1957,12 +1968,26 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     }
     if runtime.settings().is_installed(Feature::ScreenTime) {
         thread_local! {
-            static SHOWN: std::cell::Cell<Option<(u64, i64)>> = const { std::cell::Cell::new(None) };
+            static SHOWN: std::cell::Cell<Option<(u64, i64, bool)>> = const { std::cell::Cell::new(None) };
         }
-        let now = (crate::screen_time::version(), crate::screen_time::today());
+        let island_on =
+            runtime.settings().is_installed(Feature::Notch) && runtime.settings().island.enabled;
+        let now = (
+            crate::screen_time::version(),
+            crate::screen_time::today(),
+            island_on,
+        );
         if SHOWN.replace(Some(now)) != Some(now) {
             let options = &runtime.settings().screen_time;
-            ui.set_screen_time(&crate::screen_time::shown(&options.skip), now.1);
+            let usage = crate::screen_time::shown(&options.skip);
+            ui.set_screen_time(&usage, now.1);
+            ui.set_screen_time_reminders(
+                &usage,
+                now.1,
+                &options.reminders,
+                &options.skip,
+                island_on,
+            );
             ui.set_screen_time_options(
                 options.idle_minutes,
                 options.count_sound,

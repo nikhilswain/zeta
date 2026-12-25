@@ -52,6 +52,11 @@ Keep them out of public downloads and feature counts.
 - Week in the Island shows the last seven local dates including today. The total, most-used apps and average for days with activity all use the same period. Pick a bar to see one day. Pick it again or select Week to restore the summary.
 - Screen time settings shows the weekly total, active days and most-used app. Excluded apps stay out of the figures.
 
+### Daily reminders
+
+- In Screen time settings, select a recently used app under Daily reminders. Start at one hour and adjust it from five minutes to four hours, or choose Off to remove the reminder. Each app has its own daily progress.
+- Only time already counted by Screen time counts toward reminders. Apps left out of tracking are paused. The resting Island shows a short notice when a threshold is crossed. Apps keep running. The Island must be enabled.
+
 ## Done
 
 ### 2026-12-23 · Settings, command bar and capture (0.1.2)

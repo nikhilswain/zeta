@@ -1672,7 +1672,12 @@ impl Inner {
                 let active =
                     playing || timing || fetching || mic_muted || !items.is_empty() || reminding;
                 let status = if self.note_until.is_none() {
-                    crate::activity::current(self.runtime.borrow().settings(), !active, now)
+                    crate::activity::current(
+                        self.runtime.borrow().settings(),
+                        !active,
+                        !top.presence.is_open() && !reminding,
+                        now,
+                    )
                 } else {
                     None
                 };

@@ -9,7 +9,21 @@ export struct UsageAppData {
     detail: string,
 }
 
+export struct UsageReminder {
+    key: string,
+    name: string,
+    detail: string,
+    choice: int,
+}
+
 export global ScreenTime {
+    in property <bool> island-on;
+    in property <[string]> app-names;
+    in property <[string]> app-keys;
+    in property <[string]> intervals;
+    in property <[UsageReminder]> reminders;
+    callback add-reminder(string);
+    callback set-reminder(string, int);
     /// "4h 12m today"
     in property <string> total;
     in property <string> note;
@@ -78,6 +92,43 @@ export component ScreenTimePage inherits VerticalLayout {
             icon: "\u{E787}";
             title: ScreenTime.week-total;
             description: ScreenTime.week-note;
+        }
+    }
+
+    Rectangle { height: 16px; }
+    SectionTitle { text: "Daily reminders"; }
+    Rectangle { height: 2px; }
+    CardGroup {
+        SettingCard {
+            icon: "\u{EA8F}";
+            title: "Remind me on the Island";
+            description: !ScreenTime.island-on ? "Turn on the Island to see reminders. Your choices stay saved."
+                : ScreenTime.app-names.length <= 1 ? "Apps used in the last 7 days appear here unless they already have a reminder."
+                : "Choose a recent app to start at 1 hour. Adjust the time below. The app stays open.";
+            ComboBox {
+                width: 200px;
+                model: ScreenTime.app-names;
+                current-index: 0;
+                enabled: ScreenTime.island-on && ScreenTime.app-names.length > 1;
+                accessible-label: "Add a daily reminder for an app";
+                selected => {
+                    if self.current-index > 0 {
+                        ScreenTime.add-reminder(ScreenTime.app-keys[self.current-index]);
+                        self.current-index = 0;
+                    }
+                }
+            }
+        }
+        for reminder in ScreenTime.reminders: SettingCard {
+            title: reminder.name;
+            description: reminder.detail;
+            ComboBox {
+                width: 200px;
+                accessible-label: "Daily reminder for " + reminder.name;
+                model: ScreenTime.intervals;
+                current-index: reminder.choice;
+                selected => { ScreenTime.set-reminder(reminder.key, self.current-index); }
+            }
         }
     }
 

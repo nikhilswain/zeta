@@ -181,8 +181,9 @@ adds go in `OWN` in `tools/windows_scope.py`; then run that script and
 - Week totals combine the last seven local dates. Selecting a bar drills into
   a day. Select it again to return to the full week. The panel lives in
   `crates/ui/ui/island/usage.slint`.
-- Not built: limits and reminders, per-site time. Store
-  apps show under their own program but may have a plain icon.
+- Optional reminders use the same daily totals. Crossing the chosen threshold
+  queues a ten-second notice on the resting Island. No app is blocked.
+  Per-site time is still on the backlog. Store apps can have a plain icon.
 
 ## Known gaps
 

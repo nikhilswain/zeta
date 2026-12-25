@@ -5,6 +5,10 @@
 //! app is playing sound), the lock screen, sleep. The log is `usage.json`
 //! in the data root; it stays there when the feature is removed.
 
+mod reminders;
+
+use reminders::Notice;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,6 +27,7 @@ struct Config {
     idle_ms: u64,
     count_sound: bool,
     skip: Vec<String>,
+    reminders: BTreeMap<String, u32>,
 }
 
 #[derive(Default)]
@@ -31,6 +36,7 @@ struct Shared {
     version: u64,
     log: Log,
     config: Option<Config>,
+    notice: Option<Notice>,
     /// Set by [`clear`]; the thread then deletes the file.
     cleared: bool,
     /// The log has changes the file does not.
@@ -77,11 +83,18 @@ pub fn sync(root: &Path, settings: &Settings, allowed: bool) {
         idle_ms: u64::from(options.idle_minutes.clamp(1, 60)) * 60_000,
         count_sound: options.count_sound,
         skip: options.skip.clone(),
+        reminders: if settings.is_installed(Feature::Notch) && settings.island.enabled {
+            options.reminders.clone()
+        } else {
+            BTreeMap::new()
+        },
     };
     let state = shared();
     if let Ok(mut state) = state.lock()
         && state.config.as_ref() != Some(&config)
     {
+        state.notice = None;
+        state.version += 1;
         state.config = Some(config);
     }
     if worker.as_ref().is_some_and(|w| w.root == root) {
@@ -113,6 +126,7 @@ fn watch(path: &Path, state: &Arc<Mutex<Shared>>, alive: &AtomicBool) {
         .unwrap_or_default();
     if let Ok(mut state) = state.lock() {
         state.log = loaded;
+        state.notice = None;
         state.log.prune(today());
         state.version += 1;
     }
@@ -121,6 +135,7 @@ fn watch(path: &Path, state: &Arc<Mutex<Shared>>, alive: &AtomicBool) {
     let mut names: std::collections::HashMap<String, String> = Default::default();
     let mut saved = Instant::now();
     while alive.load(Ordering::SeqCst) {
+        let mut crossed = false;
         let config = state.lock().ok().and_then(|s| s.config.clone());
         if let Some(config) = config {
             let front = watch.front();
@@ -147,13 +162,20 @@ fn watch(path: &Path, state: &Arc<Mutex<Shared>>, alive: &AtomicBool) {
                     let _ = std::fs::remove_file(path);
                     state.unsaved = false;
                 }
-                if tracker.feed(&mut state.log, sample, &config.skip) {
+                if let Some(change) = tracker.feed(&mut state.log, sample, &config.skip) {
+                    if let Some(&minutes) = config.reminders.get(change.key)
+                        && change.crossed(minutes)
+                    {
+                        let notice = Notice::new(&change.app.name, minutes, Instant::now());
+                        state.notice = Some(notice);
+                        crossed = true;
+                    }
                     state.version += 1;
                     state.unsaved = true;
                 }
             }
         }
-        if saved.elapsed() >= SAVE_EVERY {
+        if crossed || saved.elapsed() >= SAVE_EVERY {
             save(path, state);
             saved = Instant::now();
         }
@@ -189,6 +211,16 @@ fn save(path: &Path, state: &Arc<Mutex<Shared>>) {
     }
 }
 
+pub fn notice(now: Instant) -> Option<String> {
+    let state = shared();
+    let mut state = state.try_lock().ok()?;
+    let message = state.notice.as_mut()?.message(now);
+    if message.is_none() {
+        state.notice = None;
+    }
+    message
+}
+
 /// Changes whenever the log does.
 pub fn version() -> u64 {
     shared().lock().map_or(0, |state| state.version)
@@ -212,6 +244,7 @@ pub fn touch() {
 pub fn clear() {
     if let Ok(mut state) = shared().lock() {
         state.log = Log::default();
+        state.notice = None;
         state.cleared = true;
         state.version += 1;
     }

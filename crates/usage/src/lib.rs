@@ -74,9 +74,26 @@ pub struct Tracker {
     front: Option<String>,
 }
 
+pub struct Progress<'a> {
+    pub key: &'a str,
+    pub app: &'a App,
+    previous: u32,
+}
+
+impl Progress<'_> {
+    pub fn crossed(&self, minutes: u32) -> bool {
+        let threshold = minutes.saturating_mul(60);
+        self.previous < threshold && self.app.secs >= threshold
+    }
+}
+
 impl Tracker {
-    /// Count the time since the last sample; true when the log changed.
-    pub fn feed(&mut self, log: &mut Log, sample: Sample, skip: &[String]) -> bool {
+    pub fn feed<'a>(
+        &'a mut self,
+        log: &'a mut Log,
+        sample: Sample,
+        skip: &[String],
+    ) -> Option<Progress<'a>> {
         let elapsed = self.last.map(|last| sample.now - last);
         self.last = Some(sample.now);
         let counted = sample
@@ -86,7 +103,7 @@ impl Tracker {
             .filter(|(key, ..)| !key.is_empty() && !skip.contains(key));
         let Some((key, path, name)) = counted else {
             self.front = None;
-            return false;
+            return None;
         };
         let switched = self.front.as_deref() != Some(key.as_str());
         let secs = match elapsed {
@@ -94,7 +111,7 @@ impl Tracker {
             _ => 0,
         };
         if secs == 0 && !switched {
-            return false;
+            return None;
         }
         let local = sample.now + i64::from(sample.offset);
         let day = log
@@ -106,6 +123,7 @@ impl Tracker {
         }
         day.hours[(local.rem_euclid(86_400) / 3600) as usize] += secs;
         let app = day.apps.entry(key.clone()).or_default();
+        let previous = app.secs;
         app.secs += secs;
         if switched {
             app.opens += 1;
@@ -117,7 +135,11 @@ impl Tracker {
         if app.name != name {
             app.name = name.into();
         }
-        true
+        Some(Progress {
+            key: self.front.as_deref()?,
+            app,
+            previous,
+        })
     }
 }
 
@@ -307,6 +329,34 @@ mod tests {
     }
 
     #[test]
+    fn a_reminder_fires_only_when_counted_time_crosses_the_daily_threshold() {
+        let mut log = Log::default();
+        let app = |now| at(now, r"C:\a\Code.exe", true);
+        for day in [NOON, NOON + 86_400] {
+            let mut tracker = Tracker::default();
+            for secs in (0..=63).step_by(3) {
+                let update = tracker.feed(&mut log, app(day + secs), &[]).unwrap();
+                assert_eq!(update.key, "code.exe");
+                assert_eq!(update.crossed(1), secs == 60);
+                assert!(!update.crossed(0));
+            }
+            tracker = Tracker::default();
+            assert!(
+                !tracker
+                    .feed(&mut log, app(day + 65), &[])
+                    .unwrap()
+                    .crossed(1)
+            );
+            assert!(
+                !tracker
+                    .feed(&mut log, app(day + 67), &[])
+                    .unwrap()
+                    .crossed(1)
+            );
+        }
+    }
+
+    #[test]
     fn dates_come_out_right() {
         let days = day_number(NOON, 0);
         assert_eq!(day_key(days), "2026-11-24");
@@ -339,11 +389,19 @@ mod tests {
         let skip = ["game.exe".to_string()];
         tracker.feed(&mut log, at(NOON, r"C:\a\Code.exe", true), &skip);
         // Away: nothing until a sample finds somebody there again.
-        assert!(!tracker.feed(&mut log, at(NOON + 2, r"C:\a\Code.exe", false), &skip));
+        assert!(
+            tracker
+                .feed(&mut log, at(NOON + 2, r"C:\a\Code.exe", false), &skip)
+                .is_none()
+        );
         tracker.feed(&mut log, at(NOON + 4, r"C:\a\Code.exe", true), &skip);
         // Asleep for an hour.
         tracker.feed(&mut log, at(NOON + 3604, r"C:\a\Code.exe", true), &skip);
-        assert!(!tracker.feed(&mut log, at(NOON + 3606, r"D:\Game.exe", true), &skip));
+        assert!(
+            tracker
+                .feed(&mut log, at(NOON + 3606, r"D:\Game.exe", true), &skip)
+                .is_none()
+        );
         let today = day_number(NOON, 0);
         assert_eq!(log.total(today), 2);
         assert_eq!(log.rows(today).len(), 1);
@@ -359,7 +417,7 @@ mod tests {
             app: None,
             present: true,
         };
-        assert!(!tracker.feed(&mut log, locked, &[]));
+        assert!(tracker.feed(&mut log, locked, &[]).is_none());
         assert!(log.days.is_empty());
     }
 

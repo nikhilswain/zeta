@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The Screen time page: today's apps, what counts as away, apps left out.
 
+mod reminders;
+
 use std::rc::Rc;
 
 use slint::ComponentHandle;
@@ -18,6 +20,10 @@ pub const IDLE_MINUTES: [u32; 5] = [1, 2, 3, 5, 10];
 pub enum ScreenTimeChange {
     IdleMinutes(u32),
     CountSound(bool),
+    Reminder {
+        key: String,
+        minutes: u32,
+    },
     /// Leave out the app with this key (its row today).
     Skip(String),
     /// Count the app at this place among those left out again.
@@ -118,6 +124,7 @@ impl SettingsUi {
         });
         let h = f.clone();
         g.on_count_again(move |index| h(ScreenTimeChange::CountAgain(index.max(0) as usize)));
+        reminders::connect(self, f.clone());
         g.on_clear(move || f(ScreenTimeChange::Clear));
     }
 }

@@ -5,6 +5,7 @@
 ## Added
 
 - 16:29 — Screen time now summarizes the last seven days in Settings and the Island. Select a day on the chart to see which apps you used that day.
+- 16:38 — Choose a daily reminder for a recent app in Screen time. The Island lets you know when you reach that amount of time without interrupting the app.
 
 ## Changed
 

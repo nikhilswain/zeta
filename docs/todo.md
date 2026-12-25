@@ -5,6 +5,8 @@ they land.
 
 ## Next build
 
+- [x] Add optional daily Screen time reminders for individual apps on the Island.
+
 - [x] Show the last seven days of Screen time, with per-app totals, active-day average and day selection.
 
 - [x] Fix Codex price estimates, local-day boundaries and missing counts on compact Agents cards.
@@ -78,7 +80,6 @@ Small and useful:
       section and a settings page. Zeta's own, not in Vorssaint.
 - [x] Setup lets you choose the install folder; data lives beside the
       program there, and setup can move an install with its data.
-- [ ] A daily Screen time limit per app with a reminder on the Island.
 - [ ] Screen time per website in browsers.
 - [ ] Quick toggles: Wi-Fi, Bluetooth, dark mode, night light.
 - [ ] Switcher: an Alt+Tab-style window picker (the Command bar already finds

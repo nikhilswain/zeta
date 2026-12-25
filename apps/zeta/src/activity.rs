@@ -100,10 +100,22 @@ pub fn level(icon: &'static str, value: f32) {
     with_feed(|feed| feed.control = Some((Instant::now(), indicator)));
 }
 
-pub fn current(settings: &Settings, idle: bool, now: Instant) -> Option<Indicator> {
+pub fn current(
+    settings: &Settings,
+    idle: bool,
+    can_remind: bool,
+    now: Instant,
+) -> Option<Indicator> {
     let prefs = &settings.island;
     if let Some(alert) = batteries::status(&settings.batteries, false) {
         return Some(Indicator::battery(alert));
+    }
+    if can_remind
+        && !settings.screen_time.reminders.is_empty()
+        && settings.is_installed(zeta_core::Feature::ScreenTime)
+        && let Some(text) = crate::screen_time::notice(now)
+    {
+        return Some(Indicator::new("\u{E823}", text));
     }
     if (prefs.show_controls || prefs.show_jobs)
         && let Some(item) = with_feed(|feed| feed.latest(now, prefs.show_controls, prefs.show_jobs))
