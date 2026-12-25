@@ -18,6 +18,9 @@ use zeta_win::start_apps::StartApp;
 
 use crate::launcher::{self, Target, Tool};
 
+mod picker;
+use picker::window_choice;
+
 const MAX_ROWS: usize = 40;
 const MAX_EMOJI: usize = 60;
 
@@ -140,23 +143,6 @@ fn title_case(name: &str) -> String {
 
 /// Shown under the pins before anything is typed.
 const IDLE_WINDOWS: usize = 8;
-
-fn window_choice(w: &OpenWindow) -> Choice {
-    let program = w
-        .path
-        .as_deref()
-        .and_then(|p| Path::new(p).file_stem())
-        .map(|s| s.to_string_lossy().into_owned())
-        .filter(|s| !s.eq_ignore_ascii_case("ApplicationFrameHost"));
-    let detail = match program {
-        Some(program) => format!("Window  \u{b7}  {program}"),
-        None => "Window".into(),
-    };
-    Choice {
-        look: w.path.clone().map_or(Look::Glyph, Look::Cached),
-        ..choice(&w.title, detail, "\u{E737}", Act::Window(w.handle))
-    }
-}
 
 /// Recognise a drive path without probing the disk while the user types.
 /// Explorer's Copy as path adds quotes. Also accept e/folder/file.
@@ -303,7 +289,15 @@ fn refresh(keep: bool) {
             bar.window.set_problem("".into());
         }
         let query = bar.window.get_query();
-        bar.shown = APPS.with(|apps| results(&query, &bar.base, &apps.borrow(), &bar.windows));
+        bar.shown = if bar.window.get_windows_only() {
+            picker::matches(
+                &query,
+                &bar.windows,
+                bar.came_from.map(|hwnd| hwnd.0 as isize),
+            )
+        } else {
+            APPS.with(|apps| results(&query, &bar.base, &apps.borrow(), &bar.windows))
+        };
         bar.model
             .set_vec(bar.shown.iter().map(row).collect::<Vec<_>>());
         let last = bar.shown.len().saturating_sub(1) as i32;
@@ -622,6 +616,7 @@ pub fn smoke(data_root: &Path) -> i32 {
         handle,
         title: title.into(),
         pid: 1,
+        display: Some(handle as usize),
         path: None,
     };
     let windows = vec![

@@ -5,6 +5,8 @@ they land.
 
 ## Next build
 
+- [x] Add a windows-only picker inside the Command bar, including app and display search.
+
 - [x] Add optional daily Screen time reminders for individual apps on the Island.
 
 - [x] Show the last seven days of Screen time, with per-app totals, active-day average and day selection.
@@ -82,8 +84,6 @@ Small and useful:
       program there, and setup can move an install with its data.
 - [ ] Screen time per website in browsers.
 - [ ] Quick toggles: Wi-Fi, Bluetooth, dark mode, night light.
-- [ ] Switcher: an Alt+Tab-style window picker (the Command bar already finds
-      windows by name).
 - [x] Displays: brightness, contrast, picture mode, colour, volume and input for each screen (DDC/CI).
 
 Windows: window maximizer, auto-quit apps with no windows left.

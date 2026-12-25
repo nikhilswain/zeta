@@ -17,6 +17,8 @@ pub struct OpenWindow {
     pub handle: isize,
     pub title: String,
     pub pid: u32,
+    /// One-based, in Monitor focus order, on multi-display desktops.
+    pub display: Option<usize>,
     /// The program behind it, when Windows will say.
     pub path: Option<String>,
 }
@@ -68,6 +70,7 @@ unsafe fn switchable(hwnd: HWND) -> Option<OpenWindow> {
             handle: hwnd.0 as isize,
             title,
             pid,
+            display: None,
             path: None,
         })
     }
@@ -75,10 +78,15 @@ unsafe fn switchable(hwnd: HWND) -> Option<OpenWindow> {
 
 /// Every window worth switching to, front to back, Zeta's own left out.
 pub fn list() -> Vec<OpenWindow> {
+    let ids = crate::monitor_focus::display_ids().unwrap_or_default();
     list_without_paths()
         .into_iter()
         .map(|mut w| {
             w.path = crate::processes::path_of(w.pid);
+            if ids.len() > 1 {
+                let display = crate::monitor_focus::monitor(HWND(w.handle as _));
+                w.display = ids.iter().position(|id| *id == display).map(|n| n + 1);
+            }
             w
         })
         .collect()

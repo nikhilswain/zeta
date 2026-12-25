@@ -25,8 +25,19 @@ pub struct FocusHistory {
     last: HashMap<isize, Target>,
 }
 
-fn monitor(hwnd: HWND) -> isize {
+pub(super) fn monitor(hwnd: HWND) -> isize {
     unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL).0 as isize }
+}
+
+pub(super) fn display_ids() -> Result<Vec<isize>> {
+    let mut displays = monitors()?;
+    displays.sort_by(|a, b| {
+        a.work
+            .x
+            .total_cmp(&b.work.x)
+            .then_with(|| b.work.max_y().total_cmp(&a.work.max_y()))
+    });
+    Ok(displays.iter().map(|m| m.handle).collect())
 }
 
 fn foreground() -> Option<Target> {
@@ -106,14 +117,7 @@ impl FocusHistory {
             return Ok(None);
         }
         self.observe(remember);
-        let mut displays = monitors()?;
-        displays.sort_by(|a, b| {
-            a.work
-                .x
-                .total_cmp(&b.work.x)
-                .then_with(|| b.work.max_y().total_cmp(&a.work.max_y()))
-        });
-        let ids = displays.iter().map(|m| m.handle).collect::<Vec<_>>();
+        let ids = display_ids()?;
         self.last.retain(|id, _| ids.contains(id));
         let windows = open_windows::list_without_paths()
             .into_iter()

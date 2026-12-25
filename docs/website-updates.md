@@ -57,6 +57,11 @@ Keep them out of public downloads and feature counts.
 - In Screen time settings, select a recently used app under Daily reminders. Start at one hour and adjust it from five minutes to four hours, or choose Off to remove the reminder. Each app has its own daily progress.
 - Only time already counted by Screen time counts toward reminders. Apps left out of tracking are paused. The resting Island shows a short notice when a threshold is crossed. Apps keep running. The Island must be enabled.
 
+### Window picker
+
+- Open the Command bar, then choose Windows or press Ctrl+Tab. Search across open windows by title, program name or display number. Display numbering matches Monitor focus on multi-display setups. Ctrl+Tab returns to all results with the query intact.
+- An empty search puts the previous foreground window last. Tab and Shift+Tab cycle, Enter switches, and Esc closes. Windows mode omits web search and app launches. The system Alt+Tab shortcut stays unchanged.
+
 ## Done
 
 ### 2026-12-23 · Settings, command bar and capture (0.1.2)

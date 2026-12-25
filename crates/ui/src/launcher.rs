@@ -140,3 +140,58 @@ mod tests {
         assert!(rank("zzz", &names).is_empty());
     }
 }
+
+#[cfg(test)]
+mod picker_tests {
+    use crate::{BarItemData, CommandBar};
+    use slint::{
+        ComponentHandle, VecModel,
+        platform::{Key, WindowEvent},
+    };
+    use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn windows_only_keeps_the_query_and_wraps_keyboard_selection() {
+        i_slint_backend_testing::init_no_event_loop();
+        let bar = CommandBar::new().unwrap();
+        bar.set_query("notes".into());
+        bar.set_items(Rc::new(VecModel::from(vec![BarItemData::default(); 3])).into());
+        let searches = Rc::new(Cell::new(0));
+        let count = searches.clone();
+        bar.on_searched(move |query| {
+            assert_eq!(query, "notes");
+            count.set(count.get() + 1);
+        });
+        bar.show().unwrap();
+        let down = |key: Key| {
+            bar.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: key.into() })
+        };
+        let up = |key: Key| {
+            bar.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: key.into() })
+        };
+        let tab = || {
+            down(Key::Tab);
+            up(Key::Tab);
+        };
+        let switch = || {
+            down(Key::Control);
+            tab();
+            up(Key::Control);
+        };
+        switch();
+        assert!(bar.get_windows_only());
+        down(Key::Shift);
+        tab();
+        up(Key::Shift);
+        assert_eq!(bar.get_selected(), 2);
+        tab();
+        assert_eq!(bar.get_selected(), 0);
+        switch();
+        assert!(!bar.get_windows_only());
+        assert_eq!(bar.get_query(), "notes");
+        assert_eq!(searches.get(), 2);
+        bar.hide().unwrap();
+    }
+}
