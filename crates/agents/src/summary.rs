@@ -13,6 +13,18 @@ pub struct Totals {
 }
 
 impl Totals {
+    pub fn combined<'a>(periods: impl IntoIterator<Item = &'a Self>) -> Self {
+        periods
+            .into_iter()
+            .fold(Self::default(), |mut total, item| {
+                total.tokens += item.tokens;
+                total.requests += item.requests;
+                total.cost += item.cost;
+                total.unpriced |= item.unpriced;
+                total
+            })
+    }
+
     fn add(&mut self, tokens: &Tokens, requests: u32, cost: Option<f64>) {
         self.tokens += tokens.total();
         self.requests += requests;
@@ -51,6 +63,7 @@ pub struct Live {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Summary {
+    pub local_day: i64,
     pub providers: Vec<ProviderSummary>,
     pub live: Vec<Live>,
     /// The projects with the most cost in the last 7 days.
@@ -60,7 +73,10 @@ pub struct Summary {
 pub(super) fn summarize(book: &Book, now: i64, offset: i64, prices: &Prices) -> Summary {
     let day_of = |unix: i64| (unix + offset).div_euclid(86_400);
     let today = day_of(now);
-    let mut summary = Summary::default();
+    let mut summary = Summary {
+        local_day: today,
+        ..Summary::default()
+    };
     let mut projects: BTreeMap<String, f64> = BTreeMap::new();
     for provider in Provider::ALL {
         let mut s = ProviderSummary {
@@ -153,13 +169,11 @@ fn current_block(hours: &BTreeMap<i64, Totals>, now: i64) -> Option<Block> {
     if now >= end {
         return None;
     }
-    let mut totals = Totals::default();
-    for (_, t) in hours.range(start..start + BLOCK_HOURS) {
-        totals.tokens += t.tokens;
-        totals.requests += t.requests;
-        totals.cost += t.cost;
-        totals.unpriced |= t.unpriced;
-    }
+    let totals = Totals::combined(
+        hours
+            .range(start..start + BLOCK_HOURS)
+            .map(|(_, totals)| totals),
+    );
     Some(Block {
         start: start * 3600,
         end,

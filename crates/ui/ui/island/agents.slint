@@ -1,0 +1,224 @@
+import { Icon } from "../controls.slint";
+
+export struct AgentDayData {
+    label: string,
+    requests: string,
+    tokens: string,
+    price: string,
+}
+
+/// One coding agent on the Agents tab.
+export struct AgentCardData {
+    name: string,
+    model: string,
+    cost: string,
+    detail: string,
+    /// The last 7 days, 0..1, today last.
+    bars: [float],
+    limit: string,
+    /// 0..1, or below 0 for none.
+    limit-fill: float,
+    live: bool,
+    compact: bool,
+    history: [AgentDayData],
+}
+
+component AgentCard inherits Rectangle {
+    in property <AgentCardData> card;
+    border-radius: 14px;
+    background: open.has-hover ? #ffffff20 : #ffffff12;
+    accessible-role: button;
+    accessible-label: root.card.name + ", show seven days";
+    accessible-action-default => { root.selected(); }
+    callback selected();
+    open := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.selected(); }
+    }
+    Icon {
+        x: parent.width - 20px;
+        y: 12px;
+        width: 10px;
+        height: 14px;
+        text: "\u{E76C}";
+        font-size: 10px;
+        color: #ffffffaa;
+    }
+    Text {
+        x: 12px;
+        y: 10px;
+        width: parent.width - (root.card.live ? 47px : 36px);
+        text: root.card.name;
+        font-size: parent.width < 125px ? 11px : 13px;
+        font-weight: 600;
+        color: white;
+        overflow: elide;
+    }
+    if root.card.live: Rectangle {
+        x: parent.width - 34px;
+        y: 15px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: #30d158;
+    }
+    Text {
+        x: 12px;
+        y: 30px;
+        width: parent.width - 24px;
+        text: root.card.model == "" ? "Today" : root.card.compact ? root.card.model : "Today · " + root.card.model;
+        font-size: 11px;
+        color: #ffffff80;
+        overflow: elide;
+    }
+    Text {
+        x: 12px;
+        y: root.card.compact ? 43px : 46px;
+        width: parent.width * (root.card.compact ? 0.66 : 0.60) - 14px;
+        text: root.card.cost;
+        font-size: parent.width < 125px ? 15px : root.card.compact ? 19px : 24px;
+        font-weight: 700;
+        color: white;
+        overflow: elide;
+    }
+    Text {
+        x: 12px;
+        y: root.card.compact ? 67px : 78px;
+        width: parent.width - 24px;
+        height: root.card.compact ? 32px : 18px;
+        text: root.card.detail;
+        font-size: 11px;
+        color: #ffffffcf;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: top;
+    }
+    // The week, a bar a day, today brightest.
+    for bar[i] in root.card.bars: Rectangle {
+        property <float> share: root.card.compact ? 0.34 : 0.4;
+        property <length> slot: (root.width * self.share - 12px) / 7;
+        x: root.width * (1 - self.share) + i * self.slot;
+        width: self.slot - (root.card.compact ? 1.5px : 3px);
+        height: max(2px, (root.card.compact ? 21px : 30px) * bar);
+        y: (root.card.compact ? 63px : 74px) - self.height;
+        border-radius: 2px;
+        background: i == 6 ? #64d2ff : #64d2ff66;
+    }
+    Text {
+        x: 12px;
+        y: 104px;
+        width: parent.width - 24px;
+        text: root.card.limit;
+        font-size: 11px;
+        color: root.card.limit-fill >= 0.8 ? #ff9f0a : #ffffffb0;
+        overflow: elide;
+    }
+    if root.card.limit-fill >= 0: Rectangle {
+        x: 12px;
+        y: 122px;
+        width: parent.width - 24px;
+        height: 4px;
+        border-radius: 2px;
+        background: #ffffff1f;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.card.limit-fill;
+            height: parent.height;
+            border-radius: 2px;
+            background: root.card.limit-fill >= 0.8 ? #ff9f0a : #64d2ff;
+        }
+    }
+}
+
+component HistoryRow inherits Rectangle {
+    in property <AgentDayData> data;
+    in property <bool> header;
+    in property <bool> total;
+    property <color> ink: root.header ? #ffffffaa : root.total ? white : #ffffffdb;
+    for column[i] in [root.data.label, root.data.requests, root.data.tokens, root.data.price]: Text {
+        x: i == 0 ? (root.header ? 24px : 8px) : (i == 1 ? 0.25 : i == 2 ? 0.45 : 0.73) * root.width;
+        width: (i == 0 ? 0.25 : i == 1 ? 0.45 : i == 2 ? 0.73 : 1.0) * root.width - self.x - 8px;
+        text: column;
+        overflow: elide;
+        horizontal-alignment: i == 0 ? left : right;
+        vertical-alignment: center;
+        font-size: root.header && i == 0 ? 12px : 11px;
+        color: root.header && i == 0 ? white : root.ink;
+        font-weight: root.total || root.header ? 600 : 400;
+    }
+}
+
+component History inherits Rectangle {
+    in property <AgentCardData> card;
+    callback back();
+    HistoryRow {
+        x: 0;
+        y: 0;
+        height: 22px;
+        header: true;
+        data: { label: root.card.name, requests: "Requests", tokens: "Tokens", price: "API estimate" };
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width * 0.25;
+        height: 22px;
+        border-radius: 5px;
+        background: back-touch.has-hover ? #ffffff1a : transparent;
+        accessible-role: button;
+        accessible-label: "Back to all agents";
+        accessible-action-default => { root.back(); }
+        Icon {
+            x: 4px;
+            width: 14px;
+            text: "\u{E76B}";
+            font-size: 11px;
+            color: white;
+        }
+        back-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.back(); }
+        }
+    }
+    for day[i] in root.card.history: HistoryRow {
+        y: 24px + i * 17px;
+        height: i == 7 ? 21px : 17px;
+        data: day;
+        total: i == 7;
+        background: i == 0 ? #64d2ff22 : self.total ? #ffffff15 : transparent;
+        border-radius: 4px;
+    }
+}
+
+export component AgentsPanel inherits Rectangle {
+    in property <[AgentCardData]> cards;
+    in property <string> footer;
+    property <int> picked: -1;
+    property <string> name;
+    property <bool> showing: root.picked >= 0 && root.picked < root.cards.length && root.cards[root.picked].name == root.name;
+    if !root.showing: VerticalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 10px;
+            for card[i] in root.cards: AgentCard {
+                card: card;
+                height: 134px;
+                selected => {
+                    root.name = card.name;
+                    root.picked = i;
+                }
+            }
+        }
+        Text {
+            text: "Today at API rates" + (root.footer == "" ? "" : "  ·  " + root.footer);
+            font-size: 11px;
+            color: #ffffff99;
+            overflow: elide;
+            horizontal-alignment: center;
+        }
+    }
+    if root.showing: History {
+        card: root.cards[root.picked];
+        back => { root.picked = -1; }
+    }
+}

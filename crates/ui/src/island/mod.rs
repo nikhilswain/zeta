@@ -985,6 +985,17 @@ impl IslandUi {
                 cost: c.cost.into(),
                 detail: c.detail.into(),
                 bars: slint::ModelRc::new(slint::VecModel::from(c.bars)),
+                history: slint::ModelRc::new(slint::VecModel::from(
+                    c.history
+                        .into_iter()
+                        .map(|row| crate::AgentDayData {
+                            label: row.label.into(),
+                            requests: row.requests.into(),
+                            tokens: row.tokens.into(),
+                            price: row.price.into(),
+                        })
+                        .collect::<Vec<_>>(),
+                )),
                 limit: c.limit.into(),
                 limit_fill: c.limit_fill,
                 live: c.live,

@@ -5352,6 +5352,7 @@ fn smoke_agents() -> zeta_agents::Summary {
     opencode.days = [0.4, 1.1, 0.0, 0.9, 0.2, 1.5, 0.31].map(day);
     opencode.today = opencode.days[6];
     Summary {
+        local_day: crate::screen_time::today(),
         providers: vec![claude, codex, copilot, opencode],
         live: vec![Live {
             provider: Provider::Claude,

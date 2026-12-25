@@ -62,6 +62,11 @@ Keep them out of public downloads and feature counts.
 - Open the Command bar, then choose Windows or press Ctrl+Tab. Search across open windows by title, program name or display number. Display numbering matches Monitor focus on multi-display setups. Ctrl+Tab returns to all results with the query intact.
 - An empty search puts the previous foreground window last. Tab and Shift+Tab cycle, Enter switches, and Esc closes. Windows mode omits web search and app launches. The system Alt+Tab shortcut stays unchanged.
 
+### Agents history
+
+- Select an agent in the Island for the last seven local dates, newest first. Each row shows request counts, token counts and the API estimate for that provider. The last row sums the week. The back arrow returns to all agents.
+- Days without activity show a dash for the estimate. If any price is unavailable, the affected day and weekly total show “No rate” while counts remain available.
+
 ## Done
 
 ### 2026-12-23 · Settings, command bar and capture (0.1.2)

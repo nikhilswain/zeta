@@ -5,6 +5,8 @@ they land.
 
 ## Next build
 
+- [x] Open an agent card for seven daily rows with exact request and token counts and a weekly API estimate.
+
 - [x] Add a windows-only picker inside the Command bar, including app and display search.
 
 - [x] Add optional daily Screen time reminders for individual apps on the Island.

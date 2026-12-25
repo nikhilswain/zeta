@@ -12,6 +12,7 @@ pub struct AgentCardView {
     pub detail: String,
     /// The last 7 days, 0..=1, today last.
     pub bars: Vec<f32>,
+    pub history: Vec<HistoryRow>,
     pub limit: String,
     /// 0..=1, or negative for none.
     pub limit_fill: f32,
@@ -94,9 +95,54 @@ fn estimate(totals: &Totals) -> String {
     }
 }
 
-fn card(p: &ProviderSummary, live: bool, now: i64, compact: bool) -> AgentCardView {
+#[derive(Debug, Clone, PartialEq)]
+pub struct HistoryRow {
+    pub label: String,
+    pub requests: String,
+    pub tokens: String,
+    pub price: String,
+}
+
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut text = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i != 0 && (digits.len() - i).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(ch);
+    }
+    text
+}
+
+fn history(days: &[Totals; 7], today: i64, week: &Totals) -> Vec<HistoryRow> {
+    let row = |label, usage: &Totals| HistoryRow {
+        label,
+        requests: grouped(u64::from(usage.requests)),
+        tokens: grouped(usage.tokens),
+        price: if usage.unpriced {
+            "No rate".into()
+        } else if usage.tokens == 0 && usage.cost == 0.0 {
+            "—".into()
+        } else if usage.cost >= 1000.0 {
+            let cents = (usage.cost * 100.0).round() as u64;
+            format!("${}.{:02}", grouped(cents / 100), cents % 100)
+        } else {
+            dollars(usage.cost)
+        },
+    };
+    days.iter()
+        .rev()
+        .enumerate()
+        .map(|(back, totals)| row(super::usage::day_title(today - back as i64, today), totals))
+        .chain(std::iter::once(row("7 days".into(), week)))
+        .collect()
+}
+
+fn card(p: &ProviderSummary, live: bool, now: i64, compact: bool, today: i64) -> AgentCardView {
+    let week = Totals::combined(&p.days);
     let costs: Vec<f64> = p.days.iter().map(|d| d.cost).collect();
-    let scale: Vec<f64> = if !p.days.iter().any(|d| d.unpriced) && costs.iter().any(|c| *c > 0.0) {
+    let scale: Vec<f64> = if !week.unpriced && costs.iter().any(|c| *c > 0.0) {
         costs
     } else {
         p.days.iter().map(|d| d.tokens as f64).collect()
@@ -140,17 +186,17 @@ fn card(p: &ProviderSummary, live: bool, now: i64, compact: bool) -> AgentCardVi
     } else if p.provider == Provider::Claude {
         ("No window open".to_string(), -1.0)
     } else {
-        let week = p
-            .days
-            .iter()
-            .fold((0u64, 0.0), |(t, c), d| (t + d.tokens, c + d.cost));
         (
-            if p.days.iter().any(|d| d.unpriced) {
-                format!("7d · {} tokens", tokens(week.0))
+            if week.unpriced {
+                format!("7d · {} tokens", tokens(week.tokens))
             } else if compact {
-                format!("7d · {}", dollars(week.1))
+                format!("7d · {}", dollars(week.cost))
             } else {
-                format!("7 days · {} · {} tokens", dollars(week.1), tokens(week.0))
+                format!(
+                    "7 days · {} · {} tokens",
+                    dollars(week.cost),
+                    tokens(week.tokens)
+                )
             },
             -1.0,
         )
@@ -181,6 +227,7 @@ fn card(p: &ProviderSummary, live: bool, now: i64, compact: bool) -> AgentCardVi
         cost: estimate(&p.today),
         detail,
         bars,
+        history: history(&p.days, today, &week),
         limit,
         limit_fill,
         live,
@@ -201,6 +248,7 @@ pub fn cards(summary: &Summary, now: i64) -> Vec<AgentCardView> {
                 summary.live.iter().any(|l| l.provider == p.provider),
                 now,
                 compact,
+                summary.local_day,
             )
         })
         .collect()
@@ -259,6 +307,32 @@ mod tests {
     }
 
     #[test]
+    fn daily_rows_keep_exact_counts_and_flag_incomplete_weeks() {
+        let mut days = [Totals::default(); 7];
+        days[6] = Totals {
+            requests: 1000,
+            tokens: 12_345_678,
+            cost: 1200.45,
+            unpriced: false,
+        };
+        days[5] = Totals {
+            requests: 2,
+            tokens: 10,
+            unpriced: true,
+            ..Totals::default()
+        };
+        let rows = history(&days, 20_000, &Totals::combined(&days));
+        assert_eq!(rows[0].label, "Today");
+        assert_eq!(rows[0].price, "$1,200.45");
+        assert_eq!(rows[1].label, "Yesterday");
+        assert_eq!(rows[1].price, "No rate");
+        assert_eq!(rows[2].price, "—");
+        assert_eq!(rows[7].tokens, "12,345,688");
+        assert_eq!(rows[7].requests, "1,002");
+        assert_eq!(rows[7].price, "No rate");
+    }
+
+    #[test]
     fn compact_cards_keep_counts_even_if_a_model_is_unpriced() {
         let mut p = ProviderSummary {
             provider: Provider::Codex,
@@ -272,13 +346,13 @@ mod tests {
             unpriced: false,
         };
         p.days[6] = p.today;
-        let view = card(&p, true, 0, true);
+        let view = card(&p, true, 0, true, 0);
         assert_eq!(view.detail, "12.5M tokens\n123 requests");
         assert_eq!(view.cost, "$23.46");
         p.today.unpriced = true;
         p.days[6] = p.today;
         p.days[5].cost = 120.0;
-        let view = card(&p, true, 0, true);
+        let view = card(&p, true, 0, true, 0);
         assert_eq!(view.cost, "No rate");
         assert_eq!(view.bars[6], 1.0);
         assert!(!view.limit.contains('$'));
@@ -323,6 +397,7 @@ mod tests {
             ..ProviderSummary::default()
         };
         let summary = Summary {
+            local_day: 0,
             providers: vec![claude, codex, ProviderSummary::default()],
             live: vec![Live {
                 provider: Provider::Claude,

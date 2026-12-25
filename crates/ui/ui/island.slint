@@ -2,6 +2,7 @@
 // rendered image (crates/ui/src/island/goo.rs); this file lays content over it.
 
 import { Icon, Motion, TipTouch, TipLayer } from "controls.slint";
+import { AgentCardData, AgentsPanel } from "island/agents.slint";
 import { UsageRowData, UsageDayData, UsagePanel } from "island/usage.slint";
 import { WorkspaceGrid, ViewSwitch } from "workspace/workspace.slint";
 import { NoteMenu, NewMenu, MoreMenu, TaskMenu, UndoToast, TrashRowData } from "workspace/menu.slint";
@@ -737,111 +738,6 @@ component ClipRow inherits Rectangle {
         icon: "\u{E74D}";
         label: "Delete " + root.entry.label;
         clicked => { root.remove(); }
-    }
-}
-
-/// One coding agent on the Agents tab.
-export struct AgentCardData {
-    name: string,
-    model: string,
-    cost: string,
-    detail: string,
-    /// The last 7 days, 0..1, today last.
-    bars: [float],
-    limit: string,
-    /// 0..1, or below 0 for none.
-    limit-fill: float,
-    live: bool,
-    compact: bool,
-}
-
-component AgentCard inherits Rectangle {
-    in property <AgentCardData> card;
-    border-radius: 14px;
-    background: #ffffff12;
-    Text {
-        x: 12px;
-        y: 10px;
-        width: parent.width - 24px - 14px;
-        text: root.card.name;
-        font-size: 13px;
-        font-weight: 600;
-        color: white;
-        overflow: elide;
-    }
-    if root.card.live: Rectangle {
-        x: parent.width - 12px - 8px;
-        y: 15px;
-        width: 8px;
-        height: 8px;
-        border-radius: 4px;
-        background: #30d158;
-    }
-    Text {
-        x: 12px;
-        y: 30px;
-        width: parent.width - 24px;
-        text: root.card.model == "" ? "Today" : root.card.compact ? root.card.model : "Today · " + root.card.model;
-        font-size: 11px;
-        color: #ffffff80;
-        overflow: elide;
-    }
-    Text {
-        x: 12px;
-        y: root.card.compact ? 43px : 46px;
-        width: parent.width * (root.card.compact ? 0.66 : 0.60) - 14px;
-        text: root.card.cost;
-        font-size: parent.width < 125px ? 15px : root.card.compact ? 19px : 24px;
-        font-weight: 700;
-        color: white;
-        overflow: elide;
-    }
-    Text {
-        x: 12px;
-        y: root.card.compact ? 67px : 78px;
-        width: parent.width - 24px;
-        height: root.card.compact ? 32px : 18px;
-        text: root.card.detail;
-        font-size: 11px;
-        color: #ffffffcf;
-        wrap: word-wrap;
-        overflow: elide;
-        vertical-alignment: top;
-    }
-    // The week, a bar a day, today brightest.
-    for bar[i] in root.card.bars: Rectangle {
-        property <float> share: root.card.compact ? 0.34 : 0.4;
-        property <length> slot: (root.width * self.share - 12px) / 7;
-        x: root.width * (1 - self.share) + i * self.slot;
-        width: self.slot - (root.card.compact ? 1.5px : 3px);
-        height: max(2px, (root.card.compact ? 21px : 30px) * bar);
-        y: (root.card.compact ? 63px : 74px) - self.height;
-        border-radius: 2px;
-        background: i == 6 ? #64d2ff : #64d2ff66;
-    }
-    Text {
-        x: 12px;
-        y: 104px;
-        width: parent.width - 24px;
-        text: root.card.limit;
-        font-size: 11px;
-        color: root.card.limit-fill >= 0.8 ? #ff9f0a : #ffffffb0;
-        overflow: elide;
-    }
-    if root.card.limit-fill >= 0: Rectangle {
-        x: 12px;
-        y: 122px;
-        width: parent.width - 24px;
-        height: 4px;
-        border-radius: 2px;
-        background: #ffffff1f;
-        Rectangle {
-            x: 0;
-            width: parent.width * root.card.limit-fill;
-            height: parent.height;
-            border-radius: 2px;
-            background: root.card.limit-fill >= 0.8 ? #ff9f0a : #64d2ff;
-        }
     }
 }
 
@@ -2636,26 +2532,13 @@ export component Island inherits Window {
             horizontal-alignment: center;
             vertical-alignment: center;
         }
-        if root.tab == 8 && root.agents-on && root.agents-state == 1: VerticalLayout {
+        if root.tab == 8 && root.agents-on && root.agents-state == 1: AgentsPanel {
             x: 12px;
             y: 48px;
             width: parent.width - 24px;
             height: parent.height - 48px - 10px;
-            spacing: 8px;
-            HorizontalLayout {
-                spacing: 10px;
-                for card in root.agent-cards: AgentCard {
-                    card: card;
-                    height: 134px;
-                }
-            }
-            Text {
-                text: "Today at API rates" + (root.agents-footer == "" ? "" : "  ·  " + root.agents-footer);
-                font-size: 11px;
-                color: #ffffff99;
-                overflow: elide;
-                horizontal-alignment: center;
-            }
+            cards: root.agent-cards;
+            footer: root.agents-footer;
         }
 
         if root.tab == 10 && root.usage-on: UsagePanel {
