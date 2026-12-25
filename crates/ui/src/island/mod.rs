@@ -499,7 +499,7 @@ struct UsageState {
     log: RefCell<zeta_usage::Log>,
     today: std::cell::Cell<i64>,
     /// How many days before today the week has picked.
-    back: std::cell::Cell<i64>,
+    back: std::cell::Cell<Option<i64>>,
     /// Each program's icon and bar colour, looked up once.
     icons: RefCell<std::collections::HashMap<String, Drawn>>,
     lookup: RefCell<Option<IconLookup>>,
@@ -508,7 +508,11 @@ struct UsageState {
 impl UsageState {
     fn fill(&self, window: &crate::Island) {
         let today = self.today.get();
-        let view = usage::view(&self.log.borrow(), today, today - self.back.get());
+        let log = self.log.borrow();
+        let view = match (window.get_usage_view(), self.back.get()) {
+            (1, None) => usage::weekly(&log, today),
+            (_, back) => usage::view(&log, today, today - back.unwrap_or(0)),
+        };
         let rows: Vec<crate::UsageRowData> = view
             .apps
             .iter()
@@ -556,6 +560,7 @@ impl UsageState {
                 picked: day.picked,
             })
             .collect();
+        window.set_usage_overview(window.get_usage_view() == 1 && self.back.get().is_none());
         window.set_usage_title(view.title.into());
         window.set_usage_total(view.total.into());
         window.set_usage_note(view.note.into());
@@ -587,18 +592,19 @@ impl IslandUi {
         {
             let (state, weak) = (usage.clone(), window.as_weak());
             window.on_usage_pick(move |index| {
-                state.back.set((6 - i64::from(index)).clamp(0, 6));
+                let back = (6 - i64::from(index)).clamp(0, 6);
+                state
+                    .back
+                    .set((state.back.get() != Some(back)).then_some(back));
                 if let Some(window) = weak.upgrade() {
                     state.fill(&window);
                 }
             });
             let (state, weak) = (usage.clone(), window.as_weak());
             window.on_usage_viewed(move |view| {
-                // Day is always today; Week remembers the day picked.
-                if view == 0 {
-                    state.back.set(0);
-                }
+                state.back.set(None);
                 if let Some(window) = weak.upgrade() {
+                    window.set_usage_view(view);
                     state.fill(&window);
                 }
             });
@@ -946,7 +952,7 @@ impl IslandUi {
     /// Show the usage log as it is now; `today` is the local day number.
     pub fn set_usage(&self, log: &zeta_usage::Log, today: i64) {
         if self.usage.today.replace(today) != today {
-            self.usage.back.set(0);
+            self.usage.back.set(None);
         }
         self.usage.log.borrow_mut().clone_from(log);
         self.usage.fill(&self.window);
@@ -955,8 +961,10 @@ impl IslandUi {
     /// Turn the Screen time tab to its week with one day picked (0 is six
     /// days ago, 6 today).
     pub fn show_usage_week(&self, index: i32) {
-        self.window.set_usage_view(1);
-        self.window.invoke_usage_pick(index);
+        self.window.invoke_usage_viewed(1);
+        if (0..7).contains(&index) {
+            self.window.invoke_usage_pick(index);
+        }
     }
 
     /// `None` while the logs are first read.
@@ -2197,6 +2205,28 @@ mod tests {
         window.dispatch_event(WindowEvent::PointerMoved { position });
         window.dispatch_event(WindowEvent::PointerPressed { position, button });
         window.dispatch_event(WindowEvent::PointerReleased { position, button });
+    }
+
+    #[test]
+    fn screen_time_switches_between_week_and_day_and_resets_at_midnight() {
+        let ui = open_panel_at(music::panel_height(music::Tab::ScreenTime, 0, 0));
+        ui.set_usage_on(true);
+        ui.set_tab(music::Tab::ScreenTime);
+        let log = zeta_usage::Log::default();
+        ui.set_usage(&log, 100);
+        ui.window.invoke_usage_viewed(1);
+        assert_eq!(ui.window.get_usage_title(), "Last 7 days");
+        ui.window.invoke_usage_pick(5);
+        assert_eq!(ui.window.get_usage_title(), "Yesterday");
+        ui.set_usage(&log, 100);
+        assert_eq!(ui.window.get_usage_title(), "Yesterday");
+        ui.window.invoke_usage_pick(5);
+        assert_eq!(ui.window.get_usage_title(), "Last 7 days");
+        ui.window.invoke_usage_pick(4);
+        ui.set_usage(&log, 101);
+        assert_eq!(ui.window.get_usage_title(), "Last 7 days");
+        ui.window.invoke_usage_viewed(0);
+        assert_eq!(ui.window.get_usage_title(), "Today");
     }
 
     #[test]

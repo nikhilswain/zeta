@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The Screen time section's words and bars, from the usage log.
 
-use zeta_usage::{Log, civil, weekday};
+use zeta_usage::{Log, Row, civil, weekday};
 
 const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTHS: [&str; 12] = [
@@ -14,7 +14,7 @@ pub struct AppView {
     pub name: String,
     pub path: String,
     pub time: String,
-    /// Against the day's most used app, 0..1.
+    /// Relative to the most used app in the selected period, 0..1.
     pub share: f32,
 }
 
@@ -83,7 +83,6 @@ pub fn view(log: &Log, today: i64, picked: i64) -> UsageView {
     let total = log.total(picked);
     let rows = log.rows(picked);
     let hours = log.hours(picked);
-    let top = rows.first().map_or(1, |row| row.secs.max(1));
     let note = if total == 0 {
         if picked == today {
             "Time shows up as you use your apps".into()
@@ -107,33 +106,58 @@ pub fn view(log: &Log, today: i64, picked: i64) -> UsageView {
             _ => format!("{apps} \u{b7} most at {}", hour_name(busiest)),
         }
     };
-    let week = log.week(today);
-    let longest = week.iter().map(|d| d.1).max().unwrap_or(0).max(3600);
     UsageView {
         title: day_title(picked, today),
-        total: if total == 0 { "0m".into() } else { span(total) },
+        total: span(total),
         note,
         hours: hours.map(|secs| (secs as f32 / 3600.0).min(1.0)),
-        week: week
-            .iter()
-            .map(|(day, secs)| DayBar {
-                label: DAYS[weekday(*day)][..1].into(),
-                time: span(*secs),
-                fill: *secs as f32 / longest as f32,
-                picked: *day == picked,
-            })
-            .collect(),
-        apps: rows
-            .into_iter()
-            .map(|row| AppView {
-                time: span(row.secs),
-                share: row.secs as f32 / top as f32,
-                key: row.key,
-                name: row.name,
-                path: row.path,
-            })
-            .collect(),
+        week: bars(log.week(today), Some(picked)),
+        apps: app_views(rows),
     }
+}
+
+pub fn weekly(log: &Log, today: i64) -> UsageView {
+    let week = log.week(today);
+    let total = week.iter().map(|(_, secs)| *secs).sum::<u32>();
+    let days = week.iter().filter(|(_, secs)| *secs > 0).count() as u32;
+    let note = match days {
+        0 => "No time recorded".into(),
+        1 => "1 active day".into(),
+        _ => format!("{days} active days · {} avg", span(total / days)),
+    };
+    UsageView {
+        title: "Last 7 days".into(),
+        total: span(total),
+        note,
+        hours: [0.0; 24],
+        week: bars(week, None),
+        apps: app_views(log.week_rows(today)),
+    }
+}
+
+fn bars(week: [(i64, u32); 7], picked: Option<i64>) -> Vec<DayBar> {
+    let longest = week.iter().map(|d| d.1).max().unwrap_or(0).max(3600);
+    week.into_iter()
+        .map(|(day, secs)| DayBar {
+            label: DAYS[weekday(day)][..1].into(),
+            time: span(secs),
+            fill: secs as f32 / longest as f32,
+            picked: Some(day) == picked,
+        })
+        .collect()
+}
+
+fn app_views(rows: Vec<Row>) -> Vec<AppView> {
+    let top = rows.first().map_or(1, |row| row.secs.max(1));
+    rows.into_iter()
+        .map(|row| AppView {
+            time: span(row.secs),
+            share: row.secs as f32 / top as f32,
+            key: row.key,
+            name: row.name,
+            path: row.path,
+        })
+        .collect()
 }
 
 /// A colour for an app's bar, from its icon: the average of its coloured
@@ -197,6 +221,20 @@ mod tests {
             }
         }
         log
+    }
+
+    #[test]
+    fn weekly_combines_apps_and_averages_only_active_days() {
+        let week = weekly(&log(), TODAY);
+        assert_eq!(week.total, "9h 50m");
+        assert_eq!(week.note, "3 active days · 3h 16m avg");
+        assert!(week.week.iter().all(|d| !d.picked));
+        assert_eq!(week.apps[0].name, "Arc");
+        assert_eq!(week.apps[0].time, "7h 45m");
+        assert_eq!(week.apps[0].share, 1.0);
+        let empty = weekly(&Log::default(), TODAY);
+        assert_eq!(empty.total, "0m");
+        assert!(empty.apps.is_empty());
     }
 
     #[test]

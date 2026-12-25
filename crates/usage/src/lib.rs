@@ -158,7 +158,7 @@ pub fn civil(days: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-/// One app's row in a day's list.
+/// One app's totals for a day or week.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub key: String,
@@ -177,21 +177,34 @@ impl Log {
         self.day(days).map_or(0, Day::total)
     }
 
-    /// A day's apps, the most used first.
-    pub fn rows(&self, days: i64) -> Vec<Row> {
-        let mut rows: Vec<Row> = self
-            .day(days)
-            .into_iter()
-            .flat_map(|day| &day.apps)
-            .filter(|(_, app)| app.secs > 0)
-            .map(|(key, app)| Row {
-                key: key.clone(),
-                name: app.name.clone(),
-                path: app.path.clone(),
-                secs: app.secs,
-                opens: app.opens,
-            })
-            .collect();
+    pub fn rows(&self, day: i64) -> Vec<Row> {
+        self.ranked(day, day)
+    }
+
+    pub fn week_rows(&self, today: i64) -> Vec<Row> {
+        self.ranked(today - 6, today)
+    }
+
+    fn ranked(&self, first: i64, last: i64) -> Vec<Row> {
+        let mut apps = BTreeMap::new();
+        // Use the newest name and icon path even if an update changed them.
+        for day in (first..=last).rev().filter_map(|d| self.day(d)) {
+            for (key, app) in &day.apps {
+                if app.secs == 0 {
+                    continue;
+                }
+                let row = apps.entry(key).or_insert_with(|| Row {
+                    key: key.clone(),
+                    name: app.name.clone(),
+                    path: app.path.clone(),
+                    secs: 0,
+                    opens: 0,
+                });
+                row.secs += app.secs;
+                row.opens += app.opens;
+            }
+        }
+        let mut rows: Vec<Row> = apps.into_values().collect();
         rows.sort_by(|a, b| b.secs.cmp(&a.secs).then_with(|| a.name.cmp(&b.name)));
         rows
     }
@@ -253,6 +266,44 @@ mod tests {
             app: Some((path, "App")),
             present,
         }
+    }
+
+    #[test]
+    fn week_groups_by_executable_and_uses_the_last_seven_local_dates() {
+        let mut log = Log::default();
+        let today = 20_000;
+        for (back, name, secs) in [
+            (7, "Outside", 100),
+            (6, "Old", 90),
+            (0, "New", 120),
+            (-1, "Future", 500),
+        ] {
+            log.days
+                .entry(day_key(today - back))
+                .or_default()
+                .apps
+                .insert(
+                    "app.exe".into(),
+                    App {
+                        name: name.into(),
+                        path: format!("{name}/app.exe"),
+                        secs,
+                        opens: 1,
+                    },
+                );
+        }
+        assert_eq!(
+            log.week_rows(today),
+            [Row {
+                key: "app.exe".into(),
+                name: "New".into(),
+                path: "New/app.exe".into(),
+                secs: 210,
+                opens: 2
+            }]
+        );
+        log.forget("app.exe");
+        assert!(log.week_rows(today).is_empty());
     }
 
     #[test]

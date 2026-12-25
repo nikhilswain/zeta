@@ -47,6 +47,11 @@ Keep them out of public downloads and feature counts.
 - The Island shows today's token and request counts on compact cards too. API estimates cover GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol, with cached tokens and long requests priced separately at standard rates. A subscription bill can differ.
 - An unknown rate shows “No rate” and the chart uses tokens. Local day totals also account for half-hour and quarter-hour time zones.
 
+### Screen time
+
+- Week in the Island shows the last seven local dates including today. The total, most-used apps and average for days with activity all use the same period. Pick a bar to see one day. Pick it again or select Week to restore the summary.
+- Screen time settings shows the weekly total, active days and most-used app. Excluded apps stay out of the figures.
+
 ## Done
 
 ### 2026-12-23 · Settings, command bar and capture (0.1.2)

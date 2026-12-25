@@ -1,0 +1,265 @@
+import { Motion } from "../controls.slint";
+
+/// One app on the Screen time tab.
+export struct UsageRowData {
+    name: string,
+    /// Shown when the app has no icon.
+    initial: string,
+    time: string,
+    /// Relative to the most used app, 0..1.
+    share: float,
+    icon: image,
+    has-icon: bool,
+    tint: color,
+}
+
+/// One day of the Screen time tab's week.
+export struct UsageDayData {
+    label: string,
+    time: string,
+    fill: float,
+    picked: bool,
+}
+
+component UsageRow inherits Rectangle {
+    in property <UsageRowData> app;
+    height: 34px;
+    border-radius: 8px;
+    background: touch.has-hover ? #ffffff14 : transparent;
+    animate background { duration: Motion.fast; }
+    if root.app.has-icon: Image {
+        x: 6px;
+        y: 6px;
+        width: 22px;
+        height: 22px;
+        source: root.app.icon;
+        image-fit: contain;
+    }
+    if !root.app.has-icon: Rectangle {
+        x: 6px;
+        y: 6px;
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        background: root.app.tint.with-alpha(0.3);
+        Text {
+            text: root.app.initial;
+            font-size: 11px;
+            font-weight: 600;
+            color: white;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        x: 36px;
+        y: 4px;
+        width: parent.width - 36px - 72px;
+        text: root.app.name;
+        font-size: 12px;
+        color: white;
+        overflow: elide;
+    }
+    Text {
+        x: parent.width - 8px - 64px;
+        y: 4px;
+        width: 64px;
+        text: root.app.time;
+        font-size: 12px;
+        font-weight: 600;
+        color: #ffffffd9;
+        horizontal-alignment: right;
+    }
+    Rectangle {
+        x: 36px;
+        y: 25px;
+        width: parent.width - 36px - 8px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: #ffffff14;
+        Rectangle {
+            x: 0;
+            width: max(3px, parent.width * root.app.share);
+            height: parent.height;
+            border-radius: 1.5px;
+            background: root.app.tint;
+            animate width { duration: Motion.normal; easing: ease-out; }
+        }
+    }
+    touch := TouchArea { }
+}
+
+/// Day or Week, on the Screen time tab.
+component UsageSwitch inherits Rectangle {
+    in property <int> view;
+    callback choose(int);
+    width: 92px;
+    height: 22px;
+    border-radius: 11px;
+    background: #ffffff14;
+    Rectangle {
+        x: root.view == 0 ? 2px : 46px;
+        y: 2px;
+        width: 44px;
+        height: 18px;
+        border-radius: 9px;
+        background: #ffffff2e;
+        animate x { duration: Motion.fast; easing: ease-out; }
+    }
+    for name[i] in ["Day", "Week"]: Rectangle {
+        x: 2px + i * 44px;
+        width: 44px;
+        accessible-role: button;
+        accessible-label: name;
+        accessible-action-default => { root.choose(i); }
+        Text {
+            text: name;
+            font-size: 11px;
+            font-weight: root.view == i ? 600 : 400;
+            color: root.view == i ? white : #ffffff99;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            clicked => { root.choose(i); }
+        }
+    }
+}
+
+/// The Screen time tab's bars: the day's hours, or the week's days.
+component UsageChart inherits Rectangle {
+    in property <int> view;
+    in property <[float]> hours;
+    in property <[UsageDayData]> week;
+    callback pick(int);
+    property <length> bars: self.height - 16px;
+    in property <bool> overview;
+    if root.view == 0: Rectangle {
+        for fill[i] in root.hours: Rectangle {
+            property <length> slot: root.width / 24;
+            x: i * self.slot + 1px;
+            width: self.slot - 2px;
+            height: fill > 0 ? max(3px, root.bars * fill) : 2px;
+            y: root.bars - self.height;
+            border-radius: 2px;
+            background: fill > 0 ? #7d7aff : #ffffff1f;
+        }
+        for mark[i] in ["12 AM", "6 AM", "12 PM", "6 PM"]: Text {
+            x: i * root.width / 4;
+            y: root.bars + 4px;
+            text: mark;
+            font-size: 10px;
+            color: #ffffff66;
+        }
+    }
+    if root.view == 1: Rectangle {
+        for day[i] in root.week: Rectangle {
+            property <length> slot: root.width / 7;
+            x: i * self.slot;
+            width: self.slot;
+            accessible-role: button;
+            accessible-label: day.picked ? "Back to the last seven days" : day.label + " " + day.time;
+            accessible-action-default => { root.pick(i); }
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                width: min(parent.width - 8px, 22px);
+                height: day.fill > 0 ? max(3px, root.bars * day.fill) : 2px;
+                y: root.bars - self.height;
+                border-radius: 4px;
+                background: day.fill <= 0 ? #ffffff1f : day.picked ? #7d7aff : week-touch.has-hover ? #aeaaff : root.overview ? #7d7aff : #7d7aff59;
+                animate background { duration: Motion.fast; }
+            }
+            Text {
+                y: root.bars + 4px;
+                width: parent.width;
+                text: day.label;
+                font-size: 10px;
+                font-weight: day.picked ? 600 : 400;
+                color: day.picked ? white : #ffffffa0;
+                horizontal-alignment: center;
+            }
+            week-touch := TouchArea {
+                clicked => { root.pick(i); }
+            }
+        }
+    }
+}
+
+export component UsagePanel inherits Rectangle {
+    in property <int> view;
+    in property <string> title;
+    in property <string> total;
+    in property <bool> overview;
+    in property <string> note;
+    in property <[float]> hours;
+    in property <[UsageDayData]> week;
+    in property <[UsageRowData]> rows;
+    callback pick(int);
+    callback choose(int);
+
+    property <length> side: self.width * 0.42;
+    Text {
+        x: 4px;
+        y: 3px;
+        width: parent.side - 4px - 100px;
+        text: root.title;
+        font-size: 11px;
+        color: #ffffff99;
+        overflow: elide;
+    }
+    UsageSwitch {
+        x: parent.side - 8px - self.width;
+        y: 0;
+        view: root.view;
+        choose(i) => { root.choose(i); }
+    }
+    Text {
+        x: 4px;
+        y: 22px;
+        text: root.total;
+        font-size: 30px;
+        font-weight: 700;
+        color: white;
+    }
+    Text {
+        x: 4px;
+        y: 62px;
+        width: parent.side - 12px;
+        text: root.note;
+        font-size: 11px;
+        color: #ffffffb0;
+        overflow: elide;
+    }
+    UsageChart {
+        x: 4px;
+        y: 88px;
+        width: parent.side - 12px;
+        height: parent.height - 88px;
+        view: root.view;
+        hours: root.hours;
+        overview: root.overview;
+        week: root.week;
+        pick(i) => { root.pick(i); }
+    }
+    if root.rows.length == 0: Text {
+        x: parent.side + 4px;
+        width: parent.width - parent.side - 4px;
+        text: "No apps yet";
+        font-size: 13px;
+        color: #ffffff99;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Flickable {
+        x: parent.side + 4px;
+        y: 0;
+        width: parent.width - parent.side - 4px;
+        height: parent.height;
+        content-height: root.rows.length * 36px;
+        for row[i] in root.rows: UsageRow {
+            y: i * 36px;
+            width: parent.width;
+            app: row;
+        }
+    }
+}

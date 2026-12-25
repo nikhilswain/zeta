@@ -178,7 +178,10 @@ adds go in `OWN` in `tools/windows_scope.py`; then run that script and
   seconds and saves `usage.json`; `zeta --screen-time` prints what it sees.
 - Island section: `crates/ui/src/island/usage.rs` and the Screen time part
   of `island.slint`. Page: `pages/screen-time.slint`.
-- Not built: limits and reminders, per-site time, a weekly summary. Store
+- Week totals combine the last seven local dates. Selecting a bar drills into
+  a day. Select it again to return to the full week. The panel lives in
+  `crates/ui/ui/island/usage.slint`.
+- Not built: limits and reminders, per-site time. Store
   apps show under their own program but may have a plain icon.
 
 ## Known gaps

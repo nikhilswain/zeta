@@ -2,6 +2,10 @@
 
 <!-- One file per day. Append only; never rewrite an earlier day. Written by tools/changelog.py. -->
 
+## Added
+
+- 16:29 — Screen time now summarizes the last seven days in Settings and the Island. Select a day on the chart to see which apps you used that day.
+
 ## Changed
 
 - 16:09 — The Island reopens the last section you chose, including after restarting Zeta. A file drop can still bring up Shelf temporarily.

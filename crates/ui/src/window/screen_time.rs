@@ -63,6 +63,13 @@ impl SettingsUi {
         let view = usage::view(log, today, today);
         g.set_total(format!("{} today", view.total).into());
         g.set_note(view.note.into());
+        let week = usage::weekly(log, today);
+        g.set_week_total(format!("{} in the last 7 days", week.total).into());
+        let note = match week.apps.first() {
+            Some(app) => format!("{} · Most used was {} ({})", week.note, app.name, app.time),
+            None => week.note,
+        };
+        g.set_week_note(note.into());
         let rows = app_rows(log, today);
         *self.usage_keys.borrow_mut() = rows.iter().map(|row| row.0.clone()).collect();
         g.set_apps(model(

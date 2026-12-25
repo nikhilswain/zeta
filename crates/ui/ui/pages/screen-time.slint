@@ -13,6 +13,8 @@ export global ScreenTime {
     /// "4h 12m today"
     in property <string> total;
     in property <string> note;
+    in property <string> week-total;
+    in property <string> week-note;
     /// Today's apps, the most used first.
     in property <[UsageAppData]> apps;
     /// The apps left out, by name.
@@ -66,10 +68,17 @@ export component ScreenTimePage inherits VerticalLayout {
             }
         }
     }
-    SettingCard {
-        icon: "\u{E823}";
-        title: ScreenTime.total;
-        description: ScreenTime.note;
+    CardGroup {
+        SettingCard {
+            icon: "\u{E823}";
+            title: ScreenTime.total;
+            description: ScreenTime.note;
+        }
+        SettingCard {
+            icon: "\u{E787}";
+            title: ScreenTime.week-total;
+            description: ScreenTime.week-note;
+        }
     }
 
     if ScreenTime.apps.length > 0: Rectangle { height: 16px; }
