@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The Agents tab's words and bars, from a usage summary.
 
-use zeta_agents::{Provider, ProviderSummary, Summary};
+use zeta_agents::{Provider, ProviderSummary, Summary, Totals};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AgentCardView {
@@ -38,7 +38,9 @@ fn trim(value: f64, unit: &str) -> String {
 }
 
 pub fn dollars(value: f64) -> String {
-    if value < 1000.0 {
+    if value > 0.0 && value < 0.005 {
+        "<$0.01".into()
+    } else if value < 1000.0 {
         format!("${value:.2}")
     } else {
         let whole = value.round() as u64;
@@ -84,9 +86,17 @@ pub fn until(seconds: i64) -> String {
     }
 }
 
+fn estimate(totals: &Totals) -> String {
+    if totals.unpriced {
+        "No rate".into()
+    } else {
+        dollars(totals.cost)
+    }
+}
+
 fn card(p: &ProviderSummary, live: bool, now: i64, compact: bool) -> AgentCardView {
     let costs: Vec<f64> = p.days.iter().map(|d| d.cost).collect();
-    let scale: Vec<f64> = if costs.iter().any(|c| *c > 0.0) {
+    let scale: Vec<f64> = if !p.days.iter().any(|d| d.unpriced) && costs.iter().any(|c| *c > 0.0) {
         costs
     } else {
         p.days.iter().map(|d| d.tokens as f64).collect()
@@ -121,7 +131,7 @@ fn card(p: &ProviderSummary, live: bool, now: i64, compact: bool) -> AgentCardVi
             } else {
                 format!(
                     "5-hour window · {} so far · ≈{} left",
-                    dollars(b.totals.cost),
+                    estimate(&b.totals),
                     until(b.end - now)
                 )
             },
@@ -135,30 +145,27 @@ fn card(p: &ProviderSummary, live: bool, now: i64, compact: bool) -> AgentCardVi
             .iter()
             .fold((0u64, 0.0), |(t, c), d| (t + d.tokens, c + d.cost));
         (
-            if compact {
-                format!("Week · {}", dollars(week.1))
+            if p.days.iter().any(|d| d.unpriced) {
+                format!("7d · {} tokens", tokens(week.0))
+            } else if compact {
+                format!("7d · {}", dollars(week.1))
             } else {
-                format!(
-                    "This week · {} · {} tokens",
-                    dollars(week.1),
-                    tokens(week.0)
-                )
+                format!("7 days · {} · {} tokens", dollars(week.1), tokens(week.0))
             },
             -1.0,
         )
     };
-    let detail = if p.today.requests == 0 {
-        if compact {
-            "API value"
-        } else {
-            "Nothing yet today"
-        }
-        .to_string()
-    } else if compact {
-        "API value".to_string()
+    let detail = if p.today.requests == 0 && p.today.tokens == 0 {
+        "No use today".to_owned()
     } else {
+        let join = if compact { "\n" } else { " · " };
+        let unit = if p.today.requests == 1 {
+            "request"
+        } else {
+            "requests"
+        };
         format!(
-            "{} tokens · {} requests",
+            "{} tokens{join}{} {unit}",
             tokens(p.today.tokens),
             p.today.requests
         )
@@ -171,7 +178,7 @@ fn card(p: &ProviderSummary, live: bool, now: i64, compact: bool) -> AgentCardVi
         }
         .to_string(),
         model: model_name(&p.top_model),
-        cost: dollars(p.today.cost),
+        cost: estimate(&p.today),
         detail,
         bars,
         limit,
@@ -233,7 +240,7 @@ pub fn any_found(summary: &Summary) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zeta_agents::{Block, Limit, Live, Totals};
+    use zeta_agents::{Block, Limit, Live};
 
     #[test]
     fn numbers_read_well() {
@@ -252,6 +259,32 @@ mod tests {
     }
 
     #[test]
+    fn compact_cards_keep_counts_even_if_a_model_is_unpriced() {
+        let mut p = ProviderSummary {
+            provider: Provider::Codex,
+            found: true,
+            ..Default::default()
+        };
+        p.today = Totals {
+            tokens: 12_500_000,
+            requests: 123,
+            cost: 23.456,
+            unpriced: false,
+        };
+        p.days[6] = p.today;
+        let view = card(&p, true, 0, true);
+        assert_eq!(view.detail, "12.5M tokens\n123 requests");
+        assert_eq!(view.cost, "$23.46");
+        p.today.unpriced = true;
+        p.days[6] = p.today;
+        p.days[5].cost = 120.0;
+        let view = card(&p, true, 0, true);
+        assert_eq!(view.cost, "No rate");
+        assert_eq!(view.bars[6], 1.0);
+        assert!(!view.limit.contains('$'));
+    }
+
+    #[test]
     fn cards_show_found_agents_with_their_limits() {
         let now = 1_000_000;
         let mut claude = ProviderSummary {
@@ -265,6 +298,7 @@ mod tests {
                     tokens: 1,
                     requests: 1,
                     cost: 28.0,
+                    ..Totals::default()
                 },
             }),
             ..ProviderSummary::default()
@@ -273,6 +307,7 @@ mod tests {
             tokens: 2_000_000,
             requests: 12,
             cost: 68.15,
+            ..Totals::default()
         };
         claude.days[6] = claude.today;
         claude.days[5].cost = 136.3;
@@ -307,7 +342,7 @@ mod tests {
         assert_eq!(cards[0].limit, "5-hour window · $28.00 so far · ≈4 h left");
         assert!((cards[0].limit_fill - 0.2).abs() < 1e-6);
         assert_eq!(cards[1].limit, "Weekly limit 42% used · resets in 2 days");
-        assert_eq!(cards[1].detail, "Nothing yet today");
+        assert_eq!(cards[1].detail, "No use today");
         assert_eq!(footer(&summary), "Working now: Claude Code in zeta");
         let quiet = Summary {
             live: vec![],

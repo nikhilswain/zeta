@@ -5,6 +5,8 @@ they land.
 
 ## Next build
 
+- [x] Fix Codex price estimates, local-day boundaries and missing counts on compact Agents cards.
+
 - [x] Remember the last Island section selected from the grid, tabs or pinned buttons across restarts.
 
 - [x] Use the Island grid and surrounding buttons by default. Keep saved menu and button choices.

@@ -5,3 +5,4 @@
 ## Changed
 
 - 16:09 — The Island reopens the last section you chose, including after restarting Zeta. A file drop can still bring up Shelf temporarily.
+- 16:18 — Agents shows Codex usage and updated API estimates, including on compact cards. Unpriced models keep their token counts and show No rate instead of a zero cost.

@@ -13,7 +13,7 @@ mod opencode;
 mod prices;
 
 use std::collections::BTreeMap;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -575,6 +575,11 @@ pub fn copilot_line(state: &mut CopilotState, line: &str) -> Vec<Usage> {
 pub struct Bucket {
     /// Unix hour (UTC).
     pub hour: i64,
+    /// A local midnight can split a UTC hour. Old caches lack this field.
+    #[serde(default)]
+    quarter: Option<u8>,
+    #[serde(default)]
+    long_context: bool,
     pub model: String,
     pub project: String,
     pub tokens: Tokens,
@@ -610,6 +615,18 @@ pub struct FileBook {
 }
 
 impl FileBook {
+    fn upgrade_recent(&mut self, now: i64) {
+        // Only the visible week needs a one-off reread for precision and pricing.
+        if self.last_at >= now - 8 * 86_400
+            && self.buckets.last().is_some_and(|b| b.quarter.is_none())
+        {
+            *self = Self {
+                provider: self.provider,
+                ..Self::default()
+            };
+        }
+    }
+
     pub(crate) fn add(&mut self, usage: Usage, oldest: i64) {
         if usage.at > self.last_at {
             self.last_at = usage.at;
@@ -619,11 +636,17 @@ impl FileBook {
             return;
         }
         let hour = usage.at.div_euclid(3600);
-        match self
-            .buckets
-            .iter_mut()
-            .find(|b| b.hour == hour && b.model == usage.model && b.project == usage.project)
-        {
+        let quarter = Some((usage.at.rem_euclid(3600) / 900) as u8);
+        let long_context = Prices::standard()
+            .find(self.provider, &usage.model)
+            .is_some_and(|price| price.is_long(&usage.tokens));
+        match self.buckets.iter_mut().rev().find(|b| {
+            b.hour == hour
+                && b.quarter == quarter
+                && b.long_context == long_context
+                && b.model == usage.model
+                && b.project == usage.project
+        }) {
             Some(bucket) => {
                 bucket.tokens.add(&usage.tokens);
                 bucket.requests += usage.requests;
@@ -631,6 +654,8 @@ impl FileBook {
             }
             None => self.buckets.push(Bucket {
                 hour,
+                quarter,
+                long_context,
                 model: usage.model,
                 project: usage.project,
                 tokens: usage.tokens,
@@ -652,14 +677,17 @@ impl FileBook {
             };
         }
         file.seek(SeekFrom::Start(self.offset))?;
-        let mut bytes = Vec::with_capacity((len - self.offset) as usize);
-        file.read_to_end(&mut bytes)?;
-        let whole = match bytes.iter().rposition(|b| *b == b'\n') {
-            Some(i) => i + 1,
-            None => return Ok(()),
-        };
+        let mut reader = BufReader::with_capacity(64 * 1024, file);
         let oldest = now - KEEP_DAYS * 86_400;
-        for line in bytes[..whole].split(|b| *b == b'\n') {
+        let mut bytes = Vec::new();
+        loop {
+            bytes.clear();
+            reader.read_until(b'\n', &mut bytes)?;
+            if !bytes.ends_with(b"\n") {
+                break;
+            }
+            self.offset += bytes.len() as u64;
+            let line = &bytes[..];
             let Ok(line) = std::str::from_utf8(line) else {
                 continue;
             };
@@ -692,7 +720,6 @@ impl FileBook {
                 Provider::OpenCode => {}
             }
         }
-        self.offset += whole as u64;
         self.buckets.retain(|b| b.hour * 3600 >= oldest);
         Ok(())
     }
@@ -801,6 +828,7 @@ impl Book {
                     provider: *provider,
                     ..FileBook::default()
                 });
+                book.upgrade_recent(now);
                 if book.modified == modified && book.size == len {
                     continue;
                 }
@@ -834,6 +862,7 @@ impl Book {
                 provider: Provider::OpenCode,
                 ..FileBook::default()
             });
+        book.upgrade_recent(now);
         if book.modified == modified && book.size == size {
             return false;
         }
@@ -850,160 +879,12 @@ impl Book {
     }
 
     pub fn summary(&self, now: i64, offset: i64, prices: &Prices) -> Summary {
-        summarize(self, now, offset, prices)
+        summary::summarize(self, now, offset, prices)
     }
 }
 
-// ---- What the island shows ----
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Totals {
-    pub tokens: u64,
-    pub requests: u32,
-    pub cost: f64,
-}
-
-impl Totals {
-    fn add(&mut self, tokens: &Tokens, requests: u32, cost: f64) {
-        self.tokens += tokens.total();
-        self.requests += requests;
-        self.cost += cost;
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Block {
-    pub start: i64,
-    pub end: i64,
-    pub totals: Totals,
-}
-
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ProviderSummary {
-    pub provider: Provider,
-    /// Any log of it was found.
-    pub found: bool,
-    pub today: Totals,
-    /// The last 7 days, oldest first; today last.
-    pub days: [Totals; 7],
-    pub top_model: String,
-    /// Claude's current 5-hour window, from the logs.
-    pub block: Option<Block>,
-    pub limits: Vec<Limit>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Live {
-    pub provider: Provider,
-    pub project: String,
-    pub last_at: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Summary {
-    pub providers: Vec<ProviderSummary>,
-    pub live: Vec<Live>,
-    /// The projects with the most cost in the last 7 days.
-    pub projects: Vec<(String, f64)>,
-}
-
-fn summarize(book: &Book, now: i64, offset: i64, prices: &Prices) -> Summary {
-    let day_of = |unix: i64| (unix + offset).div_euclid(86_400);
-    let today = day_of(now);
-    let mut summary = Summary::default();
-    let mut projects: BTreeMap<String, f64> = BTreeMap::new();
-    for provider in Provider::ALL {
-        let mut s = ProviderSummary {
-            provider,
-            ..ProviderSummary::default()
-        };
-        let mut models: BTreeMap<&str, f64> = BTreeMap::new();
-        let mut hours: BTreeMap<i64, Totals> = BTreeMap::new();
-        let mut limits: Option<(i64, &Vec<Limit>)> = None;
-        for file in book.files.values().filter(|f| f.provider == provider) {
-            s.found = true;
-            if !file.limits.is_empty() && limits.is_none_or(|(at, _)| file.last_at > at) {
-                limits = Some((file.last_at, &file.limits));
-            }
-            for b in &file.buckets {
-                // What the agent recorded wins; else the list price.
-                let cost = if b.reported > 0.0 {
-                    b.reported
-                } else {
-                    prices.cost(provider, &b.model, &b.tokens).unwrap_or(0.0)
-                };
-                let age = today - day_of(b.hour * 3600);
-                if (0..7).contains(&age) {
-                    s.days[6 - age as usize].add(&b.tokens, b.requests, cost);
-                    *projects.entry(b.project.clone()).or_default() += cost;
-                }
-                if age == 0 {
-                    s.today.add(&b.tokens, b.requests, cost);
-                    *models.entry(&b.model).or_default() += cost.max(1e-9);
-                }
-                hours
-                    .entry(b.hour)
-                    .or_default()
-                    .add(&b.tokens, b.requests, cost);
-            }
-            if now - file.modified <= LIVE_SECS && now - file.last_at <= LIVE_SECS {
-                summary.live.push(Live {
-                    provider,
-                    project: file.project.clone(),
-                    last_at: file.last_at,
-                });
-            }
-        }
-        s.top_model = models
-            .iter()
-            .max_by(|a, b| a.1.total_cmp(b.1))
-            .map(|(m, _)| m.to_string())
-            .unwrap_or_default();
-        if provider == Provider::Claude {
-            s.block = current_block(&hours, now);
-        }
-        if let Some((_, list)) = limits {
-            s.limits = list.iter().filter(|l| l.resets_at > now).cloned().collect();
-        }
-        summary.providers.push(s);
-    }
-    let mut ranked: Vec<(String, f64)> = projects
-        .into_iter()
-        .filter(|(name, cost)| !name.is_empty() && *cost > 0.0)
-        .collect();
-    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
-    ranked.truncate(5);
-    summary.projects = ranked;
-    summary.live.sort_by_key(|l| std::cmp::Reverse(l.last_at));
-    summary
-}
-
-/// The 5-hour window now under way: windows start at the hour of the first
-/// request after the last one ended.
-fn current_block(hours: &BTreeMap<i64, Totals>, now: i64) -> Option<Block> {
-    let mut start: Option<i64> = None;
-    for &hour in hours.keys() {
-        if start.is_none_or(|s| hour >= s + BLOCK_HOURS) {
-            start = Some(hour);
-        }
-    }
-    let start = start?;
-    let end = (start + BLOCK_HOURS) * 3600;
-    if now >= end {
-        return None;
-    }
-    let mut totals = Totals::default();
-    for (_, t) in hours.range(start..start + BLOCK_HOURS) {
-        totals.tokens += t.tokens;
-        totals.requests += t.requests;
-        totals.cost += t.cost;
-    }
-    Some(Block {
-        start: start * 3600,
-        end,
-        totals,
-    })
-}
+mod summary;
+pub use summary::{Block, Live, ProviderSummary, Summary, Totals};
 
 #[cfg(test)]
 mod tests {
@@ -1109,6 +990,9 @@ mod tests {
         assert_eq!(file.buckets.len(), 1);
         assert_eq!(file.buckets[0].requests, 1, "a repeat is counted once");
         assert_eq!(book.refresh(&roots, now), 0, "nothing new");
+        book.files.values_mut().next().unwrap().buckets[0].quarter = None;
+        assert_eq!(book.refresh(&roots, now), 1, "upgrade the old hourly cache");
+        assert_eq!(book.refresh(&roots, now), 0, "only once");
 
         let second = CLAUDE
             .replace("msg_1", "msg_2")
@@ -1120,7 +1004,7 @@ mod tests {
         )
         .unwrap();
         book.refresh(&roots, now);
-        assert_eq!(book.files.values().next().unwrap().buckets[0].requests, 2);
+        assert_eq!(book.files.values().next().unwrap().buckets.len(), 2);
 
         let summary = book.summary(now, 0, &Prices::bundled());
         let claude = &summary.providers[0];
@@ -1167,23 +1051,5 @@ mod tests {
             prices.find(Provider::Copilot, "claude-opus-5.5").is_some(),
             "Copilot dots map to Claude ids"
         );
-    }
-
-    #[test]
-    fn blocks_follow_five_hour_windows() {
-        let mut hours = BTreeMap::new();
-        let t = |cost| Totals {
-            tokens: 1,
-            requests: 1,
-            cost,
-        };
-        hours.insert(100, t(1.0));
-        hours.insert(103, t(1.0));
-        hours.insert(106, t(2.0));
-        hours.insert(107, t(3.0));
-        let block = current_block(&hours, 108 * 3600).unwrap();
-        assert_eq!((block.start, block.end), (106 * 3600, 111 * 3600));
-        assert_eq!(block.totals.cost, 5.0);
-        assert!(current_block(&hours, 111 * 3600).is_none());
     }
 }

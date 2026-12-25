@@ -20,6 +20,15 @@ pub struct Price {
     /// 1-hour cache writes (Claude); the 5-minute price when absent.
     #[serde(default)]
     pub cache_write_long: Option<f64>,
+    long_context: Option<LongContext>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LongContext {
+    above: u64,
+    input_multiplier: f64,
+    output_multiplier: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -40,6 +49,11 @@ pub struct Prices {
 }
 
 impl Prices {
+    pub(crate) fn standard() -> &'static Self {
+        static TABLE: std::sync::OnceLock<Prices> = std::sync::OnceLock::new();
+        TABLE.get_or_init(Self::bundled)
+    }
+
     pub fn bundled() -> Self {
         Self::parse(include_str!("agent-prices.json")).unwrap_or(Prices {
             claude: Vec::new(),
@@ -75,32 +89,76 @@ impl Prices {
         lists.iter().find_map(|list| {
             list.iter().find(|p| p.id == model).or_else(|| {
                 list.iter()
-                    .filter(|p| model.starts_with(&p.id))
+                    .filter(|p| model.strip_prefix(&p.id).is_some_and(dated_variant))
                     .max_by_key(|p| p.id.len())
             })
         })
     }
 
-    /// US dollars at list price; `None` for a model the table lacks.
+    /// Standard USD list price for a single request.
     pub fn cost(&self, provider: Provider, model: &str, tokens: &Tokens) -> Option<f64> {
-        let p = self.find(provider, model)?;
-        let per = |n: u64, price: f64| n as f64 * price / 1_000_000.0;
-        Some(
-            per(tokens.input, p.input)
-                + per(tokens.output, p.output)
-                + per(tokens.cache_read, p.cache_read)
-                + per(tokens.cache_write, p.cache_write)
-                + per(
-                    tokens.cache_write_long,
-                    p.cache_write_long.unwrap_or(p.cache_write),
-                ),
-        )
+        let price = self.find(provider, model)?;
+        Some(price.quote(tokens, price.is_long(tokens)))
+    }
+}
+
+fn dated_variant(suffix: &str) -> bool {
+    let Some(date) = suffix.strip_prefix('-') else {
+        return false;
+    };
+    let digits = date.replace('-', "");
+    (digits.len() == 8 || digits.len() == 4) && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+impl Price {
+    pub(crate) fn is_long(&self, tokens: &Tokens) -> bool {
+        self.long_context
+            .as_ref()
+            .is_some_and(|rule| tokens.total() - tokens.output > rule.above)
+    }
+
+    pub(crate) fn quote(&self, tokens: &Tokens, long: bool) -> f64 {
+        let (input, output) = self
+            .long_context
+            .as_ref()
+            .filter(|_| long)
+            .map_or((1.0, 1.0), |rule| {
+                (rule.input_multiplier, rule.output_multiplier)
+            });
+        let prompt = tokens.input as f64 * self.input
+            + tokens.cache_read as f64 * self.cache_read
+            + tokens.cache_write as f64 * self.cache_write
+            + tokens.cache_write_long as f64 * self.cache_write_long.unwrap_or(self.cache_write);
+        (prompt * input + tokens.output as f64 * self.output * output) / 1_000_000.0
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn astra_prices_include_cached_prompt_tokens_in_the_context_threshold() {
+        let prices = Prices::bundled();
+        let cost = |input| {
+            prices
+                .cost(
+                    Provider::Codex,
+                    "gpt-6.3-astra-2026-12-24",
+                    &Tokens {
+                        input,
+                        cache_read: 270_000,
+                        output: 500,
+                        ..Tokens::default()
+                    },
+                )
+                .unwrap()
+        };
+        assert!((cost(2000) - 0.144).abs() < 1e-9);
+        assert!((cost(2001) - 0.278016).abs() < 1e-9);
+        assert!(prices.find(Provider::Codex, "gpt-5.99").is_none());
+        assert!(prices.find(Provider::Codex, "gpt-6.3-astra-mini").is_none());
+    }
 
     #[test]
     fn the_bundled_table_prices_known_models() {

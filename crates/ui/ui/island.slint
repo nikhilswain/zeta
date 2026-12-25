@@ -785,30 +785,27 @@ component AgentCard inherits Rectangle {
         color: #ffffff80;
         overflow: elide;
     }
-    cost := Text {
+    Text {
         x: 12px;
-        y: 46px;
+        y: root.card.compact ? 43px : 46px;
+        width: parent.width * (root.card.compact ? 0.66 : 0.60) - 14px;
         text: root.card.cost;
-        font-size: root.card.compact ? 20px : 24px;
+        font-size: parent.width < 125px ? 15px : root.card.compact ? 19px : 24px;
         font-weight: 700;
         color: white;
-    }
-    // What the tokens would cost at API prices, not what a plan charges.
-    if !root.card.compact: Text {
-        x: 12px + cost.preferred-width + 6px;
-        y: 46px + cost.preferred-height - self.preferred-height - 4px;
-        text: "API value";
-        font-size: 10px;
-        color: #ffffff80;
+        overflow: elide;
     }
     Text {
         x: 12px;
-        y: 78px;
+        y: root.card.compact ? 67px : 78px;
         width: parent.width - 24px;
+        height: root.card.compact ? 32px : 18px;
         text: root.card.detail;
         font-size: 11px;
-        color: #ffffffb0;
+        color: #ffffffcf;
+        wrap: word-wrap;
         overflow: elide;
+        vertical-alignment: top;
     }
     // The week, a bar a day, today brightest.
     for bar[i] in root.card.bars: Rectangle {
@@ -816,8 +813,8 @@ component AgentCard inherits Rectangle {
         property <length> slot: (root.width * self.share - 12px) / 7;
         x: root.width * (1 - self.share) + i * self.slot;
         width: self.slot - 3px;
-        height: max(2px, 30px * bar);
-        y: 74px - self.height;
+        height: max(2px, (root.card.compact ? 21px : 30px) * bar);
+        y: (root.card.compact ? 63px : 74px) - self.height;
         border-radius: 2px;
         background: i == 6 ? #64d2ff : #64d2ff66;
     }
@@ -2834,7 +2831,7 @@ export component Island inherits Window {
                 }
             }
             Text {
-                text: root.agents-footer;
+                text: "Today at API rates" + (root.agents-footer == "" ? "" : "  ·  " + root.agents-footer);
                 font-size: 11px;
                 color: #ffffff99;
                 overflow: elide;

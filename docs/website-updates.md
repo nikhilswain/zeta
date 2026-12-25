@@ -42,6 +42,11 @@ Keep them out of public downloads and feature counts.
 
 - Selecting a section from Explore, the header or a pinned button makes it the one Zeta reopens. File drops, reminders and other temporary views keep the previous choice. Hidden or unavailable sections stay out of view.
 
+### Agents
+
+- The Island shows today's token and request counts on compact cards too. API estimates cover GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol, with cached tokens and long requests priced separately at standard rates. A subscription bill can differ.
+- An unknown rate shows “No rate” and the chart uses tokens. Local day totals also account for half-hour and quarter-hour time zones.
+
 ## Done
 
 ### 2026-12-23 · Settings, command bar and capture (0.1.2)

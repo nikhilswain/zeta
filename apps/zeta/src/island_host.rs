@@ -5285,6 +5285,7 @@ fn smoke_agents() -> zeta_agents::Summary {
         tokens: (cost * 2.0e6) as u64,
         requests: (cost * 9.0) as u32,
         cost,
+        ..Totals::default()
     };
     let mut claude = ProviderSummary {
         provider: Provider::Claude,
