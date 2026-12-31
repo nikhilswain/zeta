@@ -3,7 +3,11 @@
 What is left, in order. Tick items off and move them to the changelog when
 they land.
 
-## Next build
+## 0.1.3
+
+- [x] Set configurable Ctrl+Space+Left, Right and Up for monitors 1, 2 and 3. Preserve custom shortcuts on upgrade.
+
+- [x] Make Monitor focus, Battery tracker and Window picker independently installable in Features. Keep existing preferences and count each tool once (43 total).
 
 - [x] Open an agent card for seven daily rows with exact request and token counts and a weekly API estimate.
 
@@ -21,7 +25,7 @@ they land.
 
 - [x] Update the regular installation in place for local testing. Create a clean test copy only on request.
 
-- [x] Monitor focus in Window layout, with optional Smart focus for editable fields across apps.
+- [x] Monitor focus under Windows, with optional Smart focus for editable fields across apps.
 - [ ] Try the monitor shortcut across two displays with a chat, a browser search page, a code editor, a multi-field form and a modal dialog. Check that existing selections and caret positions survive the round trip.
 
 - [x] Batteries under Monitor. Show laptop power transitions, supported device levels, low alerts and a pinned battery on the island.

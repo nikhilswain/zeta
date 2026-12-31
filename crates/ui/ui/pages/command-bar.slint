@@ -5,6 +5,8 @@ import { SettingCard, CardGroup, ShortcutField } from "../controls.slint";
 import { PinsSection } from "pins.slint";
 
 export global Commands {
+    in property <bool> bar: true;
+    in property <bool> picker: true;
     in property <string> key;
     in-out property <string> key-error;
     callback set-key(string);
@@ -20,7 +22,7 @@ export component CommandBarPage inherits VerticalLayout {
     CardGroup {
         SettingCard {
             icon: "\u{E721}";
-            title: "Open the command bar";
+            title: Commands.bar ? "Open the command bar" : "Open the window picker";
             description: Commands.key-error != "" ? Commands.key-error : "Press it anywhere, or Ctrl+Alt+O; Esc closes the bar. Click the shortcut to change it";
             ShortcutField {
                 keys: Commands.key;
@@ -35,11 +37,19 @@ export component CommandBarPage inherits VerticalLayout {
 
     Rectangle { height: 16px; }
 
-    PinsSection { }
+    if Commands.bar: PinsSection { }
 
-    Rectangle { height: 16px; }
+    if Commands.picker && Commands.bar: Rectangle { height: 16px; }
+    if Commands.picker: CardGroup {
+        SettingCard {
+            icon: "\u{E737}";
+            title: "Window picker";
+            description: (Commands.bar ? "Choose Windows or press Ctrl+Tab. " : "") + "Filter by title, app or display, like Display 2. Tab cycles through windows and Enter switches.";
+        }
+    }
+    if Commands.bar: Rectangle { height: 16px; }
 
-    CardGroup {
+    if Commands.bar: CardGroup {
         SettingCard {
             icon: "\u{E8FD}";
             title: "What you can type";
@@ -52,10 +62,6 @@ export component CommandBarPage inherits VerticalLayout {
         Example {
             title: "A file or folder";
             description: "Paste a path such as E:\\Work\\report.pdf and press Enter";
-        }
-        Example {
-            title: "Window picker";
-            description: "Choose Windows or press Ctrl+Tab. Filter by title, app or display, like Display 2. Tab cycles through the open windows and Enter switches to one.";
         }
         Example {
             title: "A sum";

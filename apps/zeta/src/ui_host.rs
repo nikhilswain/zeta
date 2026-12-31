@@ -2012,7 +2012,11 @@ fn refresh(ui: &SettingsUi, runtime: &Runtime) {
     if runtime.settings().is_installed(Feature::ScreenOCR) {
         ui.set_screen_text_languages(crate::text_grab::languages());
     }
-    if runtime.settings().is_installed(Feature::CommandBar) {
+    if crate::command_bar::available(runtime.settings()) {
+        ui.set_command_tools(
+            runtime.settings().is_installed(Feature::CommandBar),
+            runtime.settings().is_installed(Feature::WindowPicker),
+        );
         let taken = runtime
             .unavailable_hotkeys()
             .contains(&crate::COMMAND_BAR_HOTKEY);
@@ -2483,8 +2487,13 @@ impl StatusSource for Runtime {
                 }
                 _ => "Your PC sleeps as usual".into(),
             },
-            PageId::WindowLayout if settings.window_layout.focus.enabled => {
-                "Window shortcuts · Monitor focus".into()
+            PageId::MonitorFocus => {
+                let focus = &settings.window_layout.focus;
+                if focus.enabled {
+                    format!("{} to switch screens", focus.key)
+                } else {
+                    "Off".into()
+                }
             }
             PageId::WindowLayout => {
                 format!(
@@ -2510,7 +2519,13 @@ impl StatusSource for Runtime {
             PageId::Processes => "Search running processes and end them".into(),
             PageId::Cleaner => "Find and delete what your tools can make again".into(),
             PageId::Uninstaller => "Everything installed, and a way to remove each".into(),
-            PageId::CommandBar => "Open apps, paths and windows, calculate or find emoji".into(),
+            PageId::CommandBar if !settings.is_installed(Feature::CommandBar) => {
+                "Find a window by title, app or display".into()
+            }
+            PageId::CommandBar if settings.is_installed(Feature::WindowPicker) => {
+                "Open apps and paths or press Ctrl+Tab to switch windows".into()
+            }
+            PageId::CommandBar => "Open apps and paths, calculate or find emoji".into(),
             PageId::ScreenText => "Copy text or a QR code from anything on screen".into(),
             PageId::Screenshot => "Capture part of the screen, mark it up, copy or save it".into(),
             PageId::Recorder => "Record part of the screen to a video".into(),

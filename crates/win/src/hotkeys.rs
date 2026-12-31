@@ -5,6 +5,8 @@
 //! queue, so the tray message pump delivers them. `MOD_NOREPEAT` is always set:
 //! holding a key must not machine-gun placements.
 
+mod space_arrows;
+
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
@@ -59,7 +61,7 @@ pub const KEY_P: u32 = 0x50;
 pub const KEY_O: u32 = 0x4F;
 pub const KEY_T: u32 = 0x54;
 
-/// "Ctrl+Alt+Space" as (modifiers, virtual key). A letter, digit, Space or
+/// "Ctrl+Alt+Space" as (modifiers, virtual key). An arrow, letter, digit, Space or
 /// F1..F24 with at least one modifier; anything else is `None`.
 pub fn parse_chord(text: &str) -> Option<(u32, u32)> {
     let mut modifiers = 0;
@@ -73,6 +75,10 @@ pub fn parse_chord(text: &str) -> Option<(u32, u32)> {
             "win" => modifiers |= WIN,
             _ if key.is_some() => return None,
             "space" => key = Some(KEY_SPACE),
+            "left" => key = Some(KEY_LEFT),
+            "right" => key = Some(KEY_RIGHT),
+            "up" => key = Some(KEY_UP),
+            "down" => key = Some(KEY_DOWN),
             _ => {
                 let chars: Vec<char> = part.chars().collect();
                 key = Some(match chars.as_slice() {
@@ -98,6 +104,7 @@ pub fn parse_chord(text: &str) -> Option<(u32, u32)> {
 pub struct Hotkeys {
     registered: Vec<u32>,
     window: Option<HWND>,
+    arrows: Option<(crate::keys::HookThread, usize)>,
 }
 
 impl Hotkeys {
@@ -112,6 +119,7 @@ impl Hotkeys {
         Self {
             registered: Vec::new(),
             window: Some(window),
+            arrows: None,
         }
     }
 
@@ -127,17 +135,29 @@ impl Hotkeys {
         Ok(())
     }
 
+    pub fn register_space_arrows(&mut self, ids: [Option<u32>; 4]) -> Result<()> {
+        let window = self
+            .window
+            .ok_or(Error::Unavailable("monitor shortcut window"))?;
+        self.arrows = Some((
+            space_arrows::start(window, ids)?,
+            ids.iter().flatten().count(),
+        ));
+        Ok(())
+    }
+
     pub fn len(&self) -> usize {
-        self.registered.len()
+        self.registered.len() + self.arrows.as_ref().map_or(0, |(_, count)| *count)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.registered.is_empty()
+        self.registered.is_empty() && self.arrows.is_none()
     }
 
     /// Release every chord now, allowing feature availability to be applied
     /// without restarting the tray host.
     pub fn unregister_all(&mut self) {
+        self.arrows = None;
         for id in self.registered.drain(..) {
             // SAFETY: unregistering ids this object registered.
             unsafe {
@@ -163,6 +183,12 @@ mod tests {
         assert_eq!(parse_chord("shift + ctrl + k"), Some((CTRL | SHIFT, 0x4B)));
         assert_eq!(parse_chord("Alt+F9"), Some((ALT, 0x78)));
         assert_eq!(parse_chord("Ctrl+7"), Some((CTRL, 0x37)));
+        assert_eq!(
+            parse_chord("Ctrl+Shift+Left"),
+            Some((CTRL | SHIFT, KEY_LEFT))
+        );
+        assert_eq!(parse_chord("Alt+Right"), Some((ALT, KEY_RIGHT)));
+        assert_eq!(parse_chord("Left"), None);
         assert_eq!(parse_chord("Space"), None);
         assert_eq!(parse_chord("Ctrl+"), None);
         assert_eq!(parse_chord("Ctrl+A+B"), None);

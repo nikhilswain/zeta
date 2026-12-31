@@ -25,6 +25,7 @@ pub fn update(p: &mut BatterySettings, change: BatteryChange) {
 pub fn view(s: &Settings) -> BatteryView {
     let prefs = &s.batteries;
     BatteryView {
+        installed: s.is_installed(Feature::BatteryTracker),
         pc: s.is_installed(Feature::MonitorPower),
         accessories: s.is_installed(Feature::ConnectedDevices),
         enabled: prefs.enabled,
@@ -83,7 +84,9 @@ thread_local! {static STATE:RefCell<State>=RefCell::new(State::default());}
 pub fn tick(settings: &Settings) {
     let devices = settings.is_installed(Feature::ConnectedDevices);
     let power = settings.is_installed(Feature::MonitorPower);
-    let offers = settings.is_installed(Feature::Notch) && settings.island.enabled;
+    let offers = settings.is_installed(Feature::BatteryTracker)
+        && settings.is_installed(Feature::Notch)
+        && settings.island.enabled;
     let prefs = &settings.batteries;
     STATE.with_borrow_mut(|state| {
         if !devices {

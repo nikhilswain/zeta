@@ -19,8 +19,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
-    KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
-    UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
+    HOOKPROC, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, PostThreadMessageW, SetWindowsHookExW,
+    TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
 };
 
 use crate::{Error, Result};
@@ -39,17 +39,38 @@ static LAST_WINDOW: AtomicIsize = AtomicIsize::new(0);
 
 /// The hook, on a thread of its own; removed when dropped.
 pub struct KeyHook {
+    _hook: HookThread,
+}
+
+#[derive(Debug)]
+pub(crate) struct HookThread {
     thread_id: u32,
     thread: Option<JoinHandle<()>>,
 }
 
 impl KeyHook {
     pub fn start(sink: mpsc::Sender<Typing>) -> Result<Self> {
+        let hook = HookThread::start(Some(hook_proc), || {})?;
         *SINK.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
+        Ok(Self { _hook: hook })
+    }
+}
+
+impl Drop for KeyHook {
+    fn drop(&mut self) {
+        *SINK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+impl HookThread {
+    pub(crate) fn start(proc: HOOKPROC, init: impl FnOnce() + Send + 'static) -> Result<Self> {
         let (ready, started) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("zeta-keys".into())
-            .spawn(move || run_hook(ready))
+            .spawn(move || {
+                init();
+                run_hook(ready, proc)
+            })
             .map_err(|_| Error::Unavailable("key hook thread"))?;
         match started.recv() {
             Ok(Ok(thread_id)) => Ok(Self {
@@ -65,7 +86,7 @@ impl KeyHook {
     }
 }
 
-impl Drop for KeyHook {
+impl Drop for HookThread {
     fn drop(&mut self) {
         // SAFETY: posting to the hook thread's queue; it unhooks on WM_QUIT.
         unsafe {
@@ -74,11 +95,10 @@ impl Drop for KeyHook {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
-        *SINK.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
-fn run_hook(ready: mpsc::Sender<Result<u32>>) {
+fn run_hook(ready: mpsc::Sender<Result<u32>>, proc: HOOKPROC) {
     // SAFETY: the module handle only satisfies the hook registration.
     let module = match unsafe { GetModuleHandleW(None) } {
         Ok(module) => module,
@@ -91,7 +111,7 @@ fn run_hook(ready: mpsc::Sender<Result<u32>>) {
     let hook = unsafe {
         SetWindowsHookExW(
             WH_KEYBOARD_LL,
-            Some(hook_proc),
+            proc,
             windows::Win32::Foundation::HINSTANCE(module.0),
             0,
         )
@@ -145,7 +165,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-fn held(key: VIRTUAL_KEY) -> bool {
+pub(crate) fn held(key: VIRTUAL_KEY) -> bool {
     // SAFETY: plain read.
     unsafe { GetAsyncKeyState(i32::from(key.0)) as u16 & 0x8000 != 0 }
 }
@@ -218,7 +238,7 @@ fn classify(vk: u32, scan: u32) -> Vec<Typing> {
     events
 }
 
-fn key_input(vk: VIRTUAL_KEY, unit: u16, up: bool) -> INPUT {
+pub(crate) fn key_input(vk: VIRTUAL_KEY, unit: u16, up: bool) -> INPUT {
     let mut flags = if up {
         KEYEVENTF_KEYUP
     } else {

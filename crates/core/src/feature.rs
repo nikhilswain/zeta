@@ -32,8 +32,8 @@ mod tests {
 
     #[test]
     fn catalog_is_upstream_plus_our_own() {
-        assert_eq!(COUNT, 80);
-        assert_eq!(Feature::ALL.len(), 80);
+        assert_eq!(COUNT, 83);
+        assert_eq!(Feature::ALL.len(), 83);
     }
 
     #[test]
@@ -56,15 +56,15 @@ mod tests {
     #[test]
     fn group_distribution_matches_the_hub() {
         let expected = [
-            (FeatureGroup::WindowsDock, 7),
+            (FeatureGroup::WindowsDock, 8),
             (FeatureGroup::MouseKeyboard, 15),
             (FeatureGroup::ClipboardFiles, 7),
             (FeatureGroup::Sound, 5),
             (FeatureGroup::EnergyDisplay, 4),
-            (FeatureGroup::Tools, 17),
+            (FeatureGroup::Tools, 18),
             (FeatureGroup::Developer, 4),
             (FeatureGroup::DynamicIsland, 13),
-            (FeatureGroup::Monitor, 8),
+            (FeatureGroup::Monitor, 9),
         ];
         for (group, count) in expected {
             let actual = Feature::ALL.iter().filter(|f| f.group() == group).count();
@@ -95,7 +95,7 @@ mod tests {
             crate::catalog()
                 .filter(|info| info.group == FeatureGroup::Monitor)
                 .count(),
-            8
+            9
         );
     }
 }

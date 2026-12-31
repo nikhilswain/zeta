@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 #[derive(Clone, PartialEq)]
 pub struct BatteryView {
+    pub installed: bool,
     pub pc: bool,
     pub accessories: bool,
     pub enabled: bool,
@@ -32,7 +33,7 @@ impl SettingsUi {
             return;
         }
         let b = self.window.global::<Batteries>();
-        b.set_available(view.pc || view.accessories);
+        b.set_available(view.installed);
         b.set_pc(view.pc);
         b.set_accessories(view.accessories);
         b.set_enabled(view.enabled);

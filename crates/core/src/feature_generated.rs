@@ -4,7 +4,7 @@
 // Feature ids are the upstream `AppFeature` raw values. They are persisted in
 // user settings and must never be renamed.
 
-pub const COUNT: usize = 80;
+pub const COUNT: usize = 83;
 
 /// Every feature the hub can install or uninstall.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -89,6 +89,9 @@ pub enum Feature {
     ConnectedDevices,
     FanControl,
     ScreenTime,
+    MonitorFocus,
+    BatteryTracker,
+    WindowPicker,
 }
 
 impl Feature {
@@ -173,6 +176,9 @@ impl Feature {
         Feature::ConnectedDevices,
         Feature::FanControl,
         Feature::ScreenTime,
+        Feature::MonitorFocus,
+        Feature::BatteryTracker,
+        Feature::WindowPicker,
     ];
 
     /// Upstream `AppFeature.rawValue`; stable on disk.
@@ -258,6 +264,9 @@ impl Feature {
             Feature::ConnectedDevices => "connectedDevices",
             Feature::FanControl => "fanControl",
             Feature::ScreenTime => "screenTime",
+            Feature::MonitorFocus => "monitorFocus",
+            Feature::BatteryTracker => "batteryTracker",
+            Feature::WindowPicker => "windowPicker",
         }
     }
 
@@ -343,6 +352,9 @@ impl Feature {
             Feature::ConnectedDevices => FeatureGroup::Monitor,
             Feature::FanControl => FeatureGroup::Monitor,
             Feature::ScreenTime => FeatureGroup::Tools,
+            Feature::MonitorFocus => FeatureGroup::WindowsDock,
+            Feature::BatteryTracker => FeatureGroup::Monitor,
+            Feature::WindowPicker => FeatureGroup::Tools,
         }
     }
 

@@ -107,7 +107,8 @@ pub fn current(
     now: Instant,
 ) -> Option<Indicator> {
     let prefs = &settings.island;
-    if let Some(alert) = batteries::status(&settings.batteries, false) {
+    let tracking = settings.is_installed(zeta_core::Feature::BatteryTracker);
+    if tracking && let Some(alert) = batteries::status(&settings.batteries, false) {
         return Some(Indicator::battery(alert));
     }
     if can_remind
@@ -130,7 +131,7 @@ pub fn current(
             elapsed,
         ));
     }
-    if idle {
+    if idle && tracking {
         batteries::status(&settings.batteries, true).map(Indicator::battery)
     } else {
         None

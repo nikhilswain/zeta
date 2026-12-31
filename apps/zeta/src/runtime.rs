@@ -220,20 +220,11 @@ impl<S: Services> Runtime<S> {
             subscribers: Vec::new(),
         };
         runtime.reconcile();
-        let layout = runtime.settings.is_installed(Feature::WindowLayout);
-        let expected = usize::from(layout) * bindings::BINDINGS.len()
-            + usize::from(runtime.settings.is_installed(Feature::UrlCleaner));
         out!(
-            "hotkeys: {} of {} registered",
+            "hotkeys: {} active, {} unavailable",
             runtime.services.hotkey_count(),
-            expected
+            runtime.unavailable_hotkeys.len()
         );
-        if layout && runtime.services.hotkey_count() < bindings::BINDINGS.len() {
-            out!(
-                "  {} chord(s) are owned by another program; the rest work normally.",
-                bindings::BINDINGS.len() - runtime.services.hotkey_count()
-            );
-        }
         runtime
     }
 
@@ -354,7 +345,13 @@ impl<S: Services> Runtime<S> {
             .filter(|f| !s.is_installed(*f))
             .filter(|f| match f {
                 Feature::KeepAwake => s.keep_awake != defaults.keep_awake,
-                Feature::WindowLayout => s.window_layout != defaults.window_layout,
+                Feature::MonitorFocus => s.window_layout.focus != defaults.window_layout.focus,
+                Feature::BatteryTracker => s.batteries != defaults.batteries,
+                Feature::WindowLayout => {
+                    let mut layout = s.window_layout.clone();
+                    layout.focus = Default::default();
+                    layout != defaults.window_layout
+                }
                 Feature::UrlCleaner => s.url_cleaner != defaults.url_cleaner,
                 Feature::ClipboardHistory => self.history_path().exists(),
                 Feature::ScrollInverter => s.scroll.invert_vertical || s.scroll.invert_horizontal,
@@ -1034,6 +1031,46 @@ mod tests {
 
     fn start(store: Store, state: &Rc<RefCell<FakeState>>) -> Runtime<Fake> {
         Runtime::with_services(store, Fake(state.clone()))
+    }
+
+    #[test]
+    fn split_tools_keep_their_settings_without_reinstalling_after_restart() {
+        let store = sandbox("separate-tools");
+        let state = Rc::new(RefCell::new(FakeState::default()));
+        let mut runtime = start(store.clone(), &state);
+        runtime.update(|s| {
+            s.window_layout.focus.enabled = true;
+            s.window_layout.focus.display_keys[1] = "Ctrl+F8".into();
+            s.batteries.enabled = true;
+        });
+        runtime.remove(Feature::WindowLayout);
+        runtime.remove(Feature::CommandBar);
+        assert!(runtime.settings().is_installed(Feature::MonitorFocus));
+        assert!(crate::command_bar::available(runtime.settings()));
+        for tool in [
+            Feature::MonitorFocus,
+            Feature::BatteryTracker,
+            Feature::WindowPicker,
+        ] {
+            runtime.remove(tool);
+        }
+        drop(runtime);
+        let mut runtime = start(store, &state);
+        assert!(!crate::command_bar::available(runtime.settings()));
+        assert!(!crate::batteries::view(runtime.settings()).installed);
+        assert!(runtime.settings().is_installed(Feature::ConnectedDevices));
+        assert!(runtime.settings_kept().contains(&Feature::MonitorFocus));
+        runtime.install(Feature::MonitorFocus);
+        runtime.install(Feature::BatteryTracker);
+        runtime.install(Feature::CommandBar);
+        assert!(runtime.settings().batteries.enabled);
+        assert!(runtime.settings().window_layout.focus.enabled);
+        assert_eq!(
+            runtime.settings().window_layout.focus.display_keys[1],
+            "Ctrl+F8"
+        );
+        assert!(crate::command_bar::available(runtime.settings()));
+        assert!(!runtime.settings().is_installed(Feature::WindowPicker));
     }
 
     #[test]

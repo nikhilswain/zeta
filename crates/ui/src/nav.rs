@@ -50,6 +50,7 @@ impl Page {
 pub enum PageId {
     KeepAwake,
     WindowLayout,
+    MonitorFocus,
     Clipboard,
     CleanUrl,
     Scrolling,
@@ -71,9 +72,10 @@ pub enum PageId {
 }
 
 impl PageId {
-    pub const ALL: [PageId; 20] = [
+    pub const ALL: [PageId; 21] = [
         PageId::KeepAwake,
         PageId::WindowLayout,
+        PageId::MonitorFocus,
         PageId::Clipboard,
         PageId::CleanUrl,
         PageId::Scrolling,
@@ -97,6 +99,7 @@ impl PageId {
     pub fn key(self) -> &'static str {
         match self {
             PageId::KeepAwake => "keep-awake",
+            PageId::MonitorFocus => "monitor-focus",
             PageId::WindowLayout => "window-layout",
             PageId::Clipboard => "clipboard",
             PageId::CleanUrl => "clean-url",
@@ -122,6 +125,7 @@ impl PageId {
     pub fn title(self) -> &'static str {
         match self {
             PageId::KeepAwake => "Keep awake",
+            PageId::MonitorFocus => "Monitor focus",
             PageId::WindowLayout => "Window layout",
             PageId::Clipboard => "Clipboard history",
             PageId::CleanUrl => "Clean URLs",
@@ -148,6 +152,7 @@ impl PageId {
     fn anchor(self) -> Feature {
         match self {
             PageId::KeepAwake => Feature::KeepAwake,
+            PageId::MonitorFocus => Feature::MonitorFocus,
             PageId::WindowLayout => Feature::WindowLayout,
             PageId::Clipboard => Feature::ClipboardHistory,
             PageId::CleanUrl => Feature::UrlCleaner,
@@ -175,6 +180,7 @@ impl PageId {
 pub fn page_id(f: Feature) -> Option<PageId> {
     match f {
         Feature::KeepAwake => Some(PageId::KeepAwake),
+        Feature::MonitorFocus => Some(PageId::MonitorFocus),
         Feature::WindowLayout => Some(PageId::WindowLayout),
         Feature::ClipboardHistory | Feature::PastePlain => Some(PageId::Clipboard),
         Feature::UrlCleaner => Some(PageId::CleanUrl),
@@ -185,7 +191,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         Feature::Scratchpad => Some(PageId::Scratchpad),
         Feature::ColorPicker => Some(PageId::ColorPicker),
         Feature::TextSnippets => Some(PageId::Snippets),
-        Feature::CommandBar => Some(PageId::CommandBar),
+        Feature::CommandBar | Feature::WindowPicker => Some(PageId::CommandBar),
         Feature::ScreenOCR => Some(PageId::ScreenText),
         Feature::Screenshot => Some(PageId::Screenshot),
         Feature::ScreenRecorder => Some(PageId::Recorder),
@@ -211,6 +217,7 @@ pub fn page_id(f: Feature) -> Option<PageId> {
         | Feature::MonitorMemory
         | Feature::MonitorNetwork
         | Feature::MonitorDisk
+        | Feature::BatteryTracker
         | Feature::MonitorPower
         | Feature::ConnectedDevices => Some(PageId::Island),
         _ => None,

@@ -2,6 +2,16 @@
 
 Each bullet stays on one line: Home shows them as they are.
 
+## 0.1.3
+
+- Features now lists 43 tools. Install or remove Monitor focus, Battery tracker and Window picker separately.
+- In Windows > Monitor focus, enable individual shortcuts and hold Ctrl+Space with Left or Right to focus display 1 or 2. The Up arrow selects display 3. You can change the keys.
+- Check your PC and supported Bluetooth battery levels in System, pin a device or choose low-battery alerts.
+- In the Command bar, press Ctrl+Tab to find an open window by title, app or display. Tab cycles through results and Enter switches.
+- The Island remembers your last section. You can also show recording time, Cleaner progress, app updates, volume and brightness.
+- Open an Agents card for seven days of token counts, requests and API estimates. Codex pricing and local day totals are corrected.
+- See a week of Screen time, select a day for details and set optional daily reminders for individual apps.
+
 ## 0.1.2
 
 - Home and Mouse & keyboard show which scrolling tools are on, including Scroll without a wheel.

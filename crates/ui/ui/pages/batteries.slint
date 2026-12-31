@@ -22,11 +22,14 @@ export component BatteryOptions inherits VerticalLayout {
     if Batteries.available: CardGroup {
         SettingCard {
             icon: "\u{E83F}";
-            title: "Batteries on the island";
-            description: "Show charge in System and brief alerts on the resting island. Only devices that report a level appear.";
+            title: "Battery tracker";
+            description: Batteries.pc || Batteries.accessories
+                ? "Show charge in System and brief alerts on the resting island. Only devices that report a level appear."
+                : "Turn on Battery or USB and Bluetooth below to choose a source.";
             OnOffSwitch {
                 checked: Batteries.enabled;
-                label: "Batteries on the island";
+                label: "Battery tracker";
+                enabled: Batteries.pc || Batteries.accessories;
                 toggled(on) => { Batteries.toggle(on); }
             }
         }

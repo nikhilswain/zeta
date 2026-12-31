@@ -51,22 +51,26 @@ pub fn default_index() -> Vec<SearchEntry> {
     for id in PageId::ALL {
         index.push(entry(Page::Feature(id), id.title(), None, &[]));
     }
-    let settings: [(PageId, &[&str]); 5] = [
+    index.push(entry(
+        Page::Group(FeatureGroup::Monitor),
+        "Monitor",
+        Some("Battery tracker"),
+        &["battery alerts", "batteries"],
+    ));
+    let settings: [(PageId, &[&str]); 7] = [
         (
             PageId::KeepAwake,
             &["Keep display on", "Stop after", "Battery floor"],
         ),
         (
             PageId::WindowLayout,
-            &[
-                "Window gap",
-                "Screen gap",
-                "Margin",
-                "Repeat cycles",
-                "Monitor focus",
-                "Smart focus",
-            ],
+            &["Window gap", "Screen gap", "Margin", "Repeat cycles"],
         ),
+        (
+            PageId::MonitorFocus,
+            &["Smart focus", "Shortcuts for individual monitors"],
+        ),
+        (PageId::CommandBar, &["Window picker"]),
         (
             PageId::CleanUrl,
             &[
@@ -153,10 +157,10 @@ mod tests {
     }
 
     #[test]
-    fn both_focus_settings_open_window_layout() {
+    fn both_focus_settings_open_monitor_focus() {
         for term in ["smart focus", "monitor focus"] {
             let hits = search(&default_index(), term);
-            assert_eq!(hits[0].page, Page::Feature(PageId::WindowLayout));
+            assert_eq!(hits[0].page, Page::Feature(PageId::MonitorFocus));
         }
     }
 

@@ -9,7 +9,7 @@ const IDS: [u32; 4] = [26, 27, 28, 29];
 
 fn active(settings: &Settings) -> Option<&FocusSettings> {
     let focus = &settings.window_layout.focus;
-    (settings.is_installed(Feature::WindowLayout) && focus.enabled).then_some(focus)
+    (settings.is_installed(Feature::MonitorFocus) && focus.enabled).then_some(focus)
 }
 
 fn chords(focus: &FocusSettings) -> [&str; 4] {
@@ -21,13 +21,35 @@ pub fn register(hotkeys: &mut Hotkeys, settings: &Settings, unavailable: &mut Ve
     let Some(focus) = active(settings) else {
         return;
     };
+    let mut arrows = [None; 4];
     for (id, key) in IDS
         .into_iter()
         .zip(chords(focus))
         .take(if focus.direct { 4 } else { 1 })
     {
-        crate::register_chord(hotkeys, id, key, "monitor focus", unavailable);
+        if let Some(index) = space_arrow(key) {
+            if arrows[index].is_some() {
+                unavailable.push(id);
+            } else {
+                arrows[index] = Some(id);
+            }
+        } else {
+            crate::register_chord(hotkeys, id, key, "monitor focus", unavailable);
+        }
     }
+    if arrows.iter().any(Option::is_some)
+        && let Err(err) = hotkeys.register_space_arrows(arrows)
+    {
+        elog!("monitor shortcuts: {err}");
+        unavailable.extend(arrows.into_iter().flatten());
+    }
+}
+
+fn space_arrow(key: &str) -> Option<usize> {
+    let arrow = key.strip_prefix("Ctrl+Space+")?;
+    ["Left", "Right", "Up", "Down"]
+        .iter()
+        .position(|name| *name == arrow)
 }
 
 pub fn observe(history: &mut FocusHistory, settings: &Settings) {
@@ -94,15 +116,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn no_shortcuts_until_layout_and_focus_are_enabled() {
+    fn shortcuts_need_monitor_focus_but_not_window_layout() {
         let mut s = Settings::default();
         assert!(active(&s).is_none());
         let (mut installed, _) = s.availability();
-        installed.uninstall(Feature::WindowLayout);
+        installed.uninstall(Feature::MonitorFocus);
         s.set_availability(&installed);
         s.window_layout.focus.enabled = true;
         assert!(active(&s).is_none());
-        installed.install(Feature::WindowLayout);
+        installed.uninstall(Feature::WindowLayout);
+        installed.install(Feature::MonitorFocus);
         s.set_availability(&installed);
         assert!(!active(&s).unwrap().smart);
         update(&mut s.window_layout.focus, FocusChange::Smart(true));

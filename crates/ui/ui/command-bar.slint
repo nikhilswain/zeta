@@ -28,6 +28,7 @@ export component CommandBar inherits Window {
     in property <[BarItemData]> items;
     in-out property <int> selected;
     in-out property <string> query;
+    in property <bool> can-switch: true;
     in-out property <bool> windows-only;
     callback searched(string);
     // The row, and whether Ctrl was held (copy instead of paste).
@@ -80,7 +81,7 @@ export component CommandBar inherits Window {
             if event.text == Key.UpArrow { root.step(-1); return accept; }
             if event.text == Key.PageDown { root.step(6); return accept; }
             if event.text == Key.PageUp { root.step(-6); return accept; }
-            if event.text == Key.Tab && event.modifiers.control { root.switch-scope(); return accept; }
+            if root.can-switch && event.text == Key.Tab && event.modifiers.control { root.switch-scope(); return accept; }
             if event.text == Key.Tab { root.step(event.modifiers.shift ? -1 : 1); return accept; }
             reject
         }
@@ -121,14 +122,14 @@ export component CommandBar inherits Window {
                             x: 0;
                             width: parent.width;
                             visible: search.text == "";
-                            text: root.windows-only ? "Search by title, app or display" : "Search apps and windows, paste a path or type a sum";
+                            text: root.windows-only ? "Search by title, app or display" : root.can-switch ? "Search apps and windows, paste a path or type a sum" : "Search apps, paste a path or type a sum";
                             font-size: 16px;
                             color: Tone.secondary-text;
                             vertical-alignment: center;
                             overflow: elide;
                         }
                     }
-                    Rectangle {
+                    if root.can-switch: Rectangle {
                         width: 104px;
                         Rectangle {
                             height: 30px;
@@ -245,7 +246,7 @@ export component CommandBar inherits Window {
                     width: parent.width;
                     y: 90px;
                     overflow: elide;
-                    text: root.windows-only ? (root.query == "" ? "No other windows are open" : "No matching window. Press Ctrl+Tab to search everything.")
+                    text: root.windows-only ? (root.query == "" ? "No other windows are open" : root.can-switch ? "No matching window. Press Ctrl+Tab to search everything." : "No matching window.")
                         : root.query == "" ? "Pin apps, folders and sites on the Command bar page in Settings." : "Nothing matches \"" + root.query + "\".";
                     color: Tone.secondary-text;
                     horizontal-alignment: center;
@@ -262,9 +263,9 @@ export component CommandBar inherits Window {
                     Text {
                         horizontal-stretch: 1;
                         text: root.problem != "" ? root.problem
-                            : root.windows-only ? "Ctrl+Tab  Search everything"
+                            : root.windows-only ? (root.can-switch ? "Ctrl+Tab  Search everything" : "Filter by app, title or display")
                             : root.query.starts-with(":") ? "Ctrl+Enter to copy emoji"
-                            : root.query == "" ? "Ctrl+Tab  Windows only" : "Try 10 km to mi, 12 * 7 or :fire";
+                            : root.can-switch && root.query == "" ? "Ctrl+Tab  Windows only" : "Try 10 km to mi, 12 * 7 or :fire";
                         color: root.problem != "" ? Tone.caution : Tone.secondary-text;
                         font-size: 12px;
                         vertical-alignment: center;

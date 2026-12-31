@@ -26,8 +26,9 @@ component FocusBinding inherits SettingCard {
     property <FocusKey> data: MonitorFocus.keys[index];
     nested: true;
     title: index == 0 ? "Next monitor" : "Monitor " + index;
-    description: data.taken ? "Shortcut unavailable. Pick another combination." : index == 0 ? "Skip empty screens and wrap back to the first" : "";
+    description: data.taken ? "Shortcut unavailable. Pick another combination." : index == 0 ? "Skip empty screens and wrap back to the first" : index == 1 ? "Leftmost display" : index == 2 ? "Second display from the left" : "Third display";
     ShortcutField {
+        space-arrows: true;
         label: root.title;
         keys: root.data.chord;
         picked(key) => { MonitorFocus.pick(root.index,key); }
@@ -36,13 +37,6 @@ component FocusBinding inherits SettingCard {
 
 export component FocusSection inherits VerticalLayout {
     spacing: 4px;
-    Text {
-        text: "Monitor focus";
-        font-size: 14px;
-        font-weight: 600;
-        color: Palette.foreground;
-    }
-    Rectangle { height: 2px; }
     CardGroup {
         SettingCard {
             icon: "\u{E7F4}";
@@ -68,7 +62,7 @@ export component FocusSection inherits VerticalLayout {
         if MonitorFocus.on: SettingCard {
             nested: true;
             title: "Shortcuts for individual monitors";
-            description: "First three screens, from left to right and then top to bottom";
+            description: "Hold Ctrl and Space, then press an arrow. Tap Ctrl+Space alone to send it on release. Click any shortcut to change it.";
             OnOffSwitch {
                 checked: MonitorFocus.direct;
                 label: "Shortcuts for individual monitors";

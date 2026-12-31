@@ -27,6 +27,10 @@ fn key_name(text: &str) -> Option<String> {
     }
     match c {
         ' ' => Some("Space".into()),
+        '\u{F700}' => Some("Up".into()),
+        '\u{F701}' => Some("Down".into()),
+        '\u{F702}' => Some("Left".into()),
+        '\u{F703}' => Some("Right".into()),
         // Ctrl+letter can arrive as its control character.
         '\u{1}'..='\u{1a}' => Some(char::from(b'A' + c as u8 - 1).to_string()),
         c if c.is_ascii_alphanumeric() => Some(c.to_ascii_uppercase().to_string()),
@@ -56,6 +60,7 @@ mod tests {
             in property <string> keys: "Alt+Space";
             callback picked(string);
             ShortcutField {
+                space-arrows: true;
                 x: 10px;
                 y: 8px;
                 keys: root.keys;
@@ -126,6 +131,30 @@ mod tests {
         up(Key::Escape.into());
         assert_eq!(keys.borrow().len(), 1);
         assert_eq!(*paused.borrow(), [true, false, true, false]);
+
+        click();
+        down(Key::Control.into());
+        down(Key::Shift.into());
+        down(Key::LeftArrow.into());
+        up(Key::LeftArrow.into());
+        up(Key::Shift.into());
+        up(Key::Control.into());
+        assert_eq!(keys.borrow().last().unwrap(), "Ctrl+Shift+Left");
+
+        click();
+        down(Key::Control.into());
+        down(" ".into());
+        down(Key::RightArrow.into());
+        up(Key::RightArrow.into());
+        up(" ".into());
+        up(Key::Control.into());
+        assert_eq!(keys.borrow().last().unwrap(), "Ctrl+Space+Right");
+        click();
+        down(Key::Control.into());
+        down(" ".into());
+        up(" ".into());
+        up(Key::Control.into());
+        assert_eq!(keys.borrow().last().unwrap(), "Ctrl+Space");
     }
 
     #[test]

@@ -7,7 +7,7 @@ import { FeaturesPage, Features, FeatureRowData, FeatureGroupData } from "pages/
 import { GeneralPage, General, PanelOption } from "pages/general.slint";
 import { KeepAwakePage, Awake } from "pages/keep-awake.slint";
 import { Batteries } from "pages/batteries.slint";
-import { MonitorFocus, FocusKey } from "pages/monitor-focus.slint";
+import { MonitorFocus, FocusKey, FocusSection } from "pages/monitor-focus.slint";
 import { WindowLayoutPage, WindowLayout, ShortcutData } from "pages/window-layout.slint";
 import { ClipboardPage, Clips, ClipRowData } from "pages/clipboard.slint";
 import { ScrollingPage, Wheel } from "pages/scrolling.slint";
@@ -64,6 +64,7 @@ export component SettingsWindow inherits Window {
         if Nav.current == "features": FeaturesPage { }
         if Nav.current == "general": GeneralPage { }
         if Nav.current == "keep-awake": KeepAwakePage { }
+        if Nav.current == "monitor-focus": FocusSection { }
         if Nav.current == "window-layout": WindowLayoutPage { }
         if Nav.current == "clipboard": ClipboardPage { }
         if Nav.current == "clean-url": CleanUrlPage { }
@@ -87,7 +88,7 @@ export component SettingsWindow inherits Window {
         if Nav.current == "monitor": MonitorPage { }
         // Every other key is a sidebar group (windowsDock, mouseKeyboard, ...).
         if Nav.current != "home" && Nav.current != "features" && Nav.current != "general"
-            && Nav.current != "keep-awake" && Nav.current != "window-layout"
+            && Nav.current != "keep-awake" && Nav.current != "window-layout" && Nav.current != "monitor-focus"
             && Nav.current != "clipboard" && Nav.current != "clean-url"
             && Nav.current != "scrolling" && Nav.current != "island" && Nav.current != "ports" && Nav.current != "processes" && Nav.current != "cleaner" && Nav.current != "uninstaller" && Nav.current != "scratchpad"
             && Nav.current != "color-picker" && Nav.current != "snippets" && Nav.current != "command-bar" && Nav.current != "screen-text" && Nav.current != "screenshot" && Nav.current != "recorder" && Nav.current != "app-updates" && Nav.current != "displays" && Nav.current != "screen-time"

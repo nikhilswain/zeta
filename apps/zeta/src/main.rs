@@ -1556,7 +1556,7 @@ fn configure_hotkeys(hotkeys: &mut zeta_win::hotkeys::Hotkeys, settings: &Settin
         elog!("hotkey Ctrl+Alt+T unavailable: {err}");
         unavailable.push(TEXT_GRAB_HOTKEY);
     }
-    if settings.is_installed(Feature::CommandBar) {
+    if command_bar::available(settings) {
         let key = &settings.command_bar.key;
         register_chord(
             hotkeys,
@@ -1628,7 +1628,7 @@ fn open_settings(page: Option<&str>) -> i32 {
 }
 
 /// Pages `--ui-smoke` photographs, in order.
-const SMOKE_PAGES: [&str; 34] = [
+const SMOKE_PAGES: [&str; 35] = [
     "home",
     "windowsDock",
     "mouseKeyboard",
@@ -1638,6 +1638,7 @@ const SMOKE_PAGES: [&str; 34] = [
     "general",
     "keep-awake",
     "window-layout",
+    "monitor-focus",
     "clipboard",
     "clean-url",
     "scrolling",
@@ -1962,7 +1963,7 @@ fn tray_main(open_page: Option<&str>, smoke: bool) -> i32 {
                         if id == COMMAND_BAR_HOTKEY || id == COMMAND_BAR_O_HOTKEY =>
                     {
                         let settings = runtime.borrow().settings().clone();
-                        if settings.is_installed(Feature::CommandBar) {
+                        if command_bar::available(&settings) {
                             let dark = ui_host::is_dark(settings.appearance);
                             command_bar::toggle(&settings, dark, launch.clone());
                         }

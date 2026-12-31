@@ -84,6 +84,9 @@ fn row_for(
 pub fn title_of(f: Feature) -> String {
     match f {
         Feature::KeepAwake => "Keep awake".into(),
+        Feature::MonitorFocus => "Monitor focus".into(),
+        Feature::BatteryTracker => "Battery tracker".into(),
+        Feature::WindowPicker => "Window picker".into(),
         Feature::WindowLayout => "Window layout".into(),
         Feature::ClipboardHistory => "Clipboard history".into(),
         Feature::UrlCleaner => "Clean URLs".into(),
@@ -158,6 +161,11 @@ pub fn title_of(f: Feature) -> String {
 pub(crate) fn blurb_of(f: Feature) -> &'static str {
     match f {
         Feature::KeepAwake => "Stop the PC from sleeping, for a set time or until you turn it off.",
+        Feature::MonitorFocus => {
+            "Move keyboard focus to another display without moving the pointer."
+        }
+        Feature::BatteryTracker => "Pin a battery level and get low charge alerts on the Island.",
+        Feature::WindowPicker => "Find an open window by app, title or display and switch to it.",
         Feature::WindowLayout => "Snap windows to halves, thirds and corners with shortcuts.",
         Feature::ClipboardHistory => "Remember what you copy and paste it again later.",
         Feature::UrlCleaner => "Strip tracking parameters from copied links.",

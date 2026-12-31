@@ -118,6 +118,12 @@ optional system audio and microphone input. The recording timer can pause
 and resume. The installer updated 0.1.1 in place and kept the settings file
 unchanged.
 
+0.1.3 includes 43 tools. Monitor focus, Battery tracker and Window picker
+have their own installation choices. Settings schema 4 inherits each choice
+from the related features on upgrade. Windows > Monitor focus uses Ctrl+Space
+with Left, Right or Up for direct shortcuts and keeps custom bindings.
+A standalone Ctrl+Space tap reaches the original window on release.
+
 Still open from `docs/todo.md`:
 
 - Code signing, so SmartScreen does not warn. Released unsigned by the
@@ -190,8 +196,7 @@ adds go in `OWN` in `tools/windows_scope.py`; then run that script and
 - Island: width is adjustable, height is not. The button chooser does not
   dim actions that are unavailable. Sections other than System were not
   re-checked at wider widths.
-- Monitor focus, Batteries and Island activity are on main after 0.1.2.
-  Two-display switching worked with test windows. Verify Smart focus
+- Monitor focus worked across two displays with test windows. Verify Smart focus
   in live apps before claiming support for any specific editor or site.
 - Setup is not code-signed.
 - "Later" features are listed in `docs/todo.md`.

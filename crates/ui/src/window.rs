@@ -160,6 +160,11 @@ impl SettingsUi {
                 state.hits = search::search(&state.index, &query)
                     .into_iter()
                     .filter(|hit| page_visible(&hit.page, &installed))
+                    .filter(|hit| match hit.setting.as_deref() {
+                        Some("Window picker") => installed.contains(&Feature::WindowPicker),
+                        Some("Battery tracker") => installed.contains(&Feature::BatteryTracker),
+                        _ => true,
+                    })
                     .collect();
                 let rows: Vec<SearchRow> = state
                     .hits
@@ -821,6 +826,12 @@ impl SettingsUi {
         self.window
             .global::<crate::ScreenText>()
             .set_languages(languages.into());
+    }
+
+    pub fn set_command_tools(&self, bar: bool, picker: bool) {
+        let controls = self.window.global::<crate::Commands>();
+        controls.set_bar(bar);
+        controls.set_picker(picker);
     }
 
     pub fn set_command_bar_key(&self, key: &str, error: &str) {
@@ -2140,6 +2151,7 @@ pub fn group_icon(group: FeatureGroup) -> &'static str {
 pub fn page_icon(page: PageId) -> &'static str {
     match page {
         PageId::KeepAwake => "\u{E708}",
+        PageId::MonitorFocus => "\u{E7F4}",
         PageId::WindowLayout => "\u{F0E2}",
         PageId::Clipboard => "\u{E77F}",
         PageId::CleanUrl => "\u{E71B}",

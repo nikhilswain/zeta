@@ -1,22 +1,22 @@
 {
   "source": "upstream/Sources/Vorssaint/Core/FeatureCatalog.swift",
   "counts": {
-    "total": 80,
+    "total": 83,
     "verdict": {
       "adapt": 36,
       "drop": 12,
-      "native": 32
+      "native": 35
     },
     "tier": {
       "drop": 12,
       "later": 22,
       "now": 13,
-      "week1": 33
+      "week1": 36
     },
     "effort": {
       "-": 12,
       "L": 8,
-      "M": 32,
+      "M": 35,
       "S": 27,
       "XL": 1
     }
@@ -901,6 +901,39 @@
       "windowsApi": "GetForegroundWindow + QueryFullProcessImageNameW + GetLastInputInfo, sampled",
       "crate": "windows",
       "note": "Not in upstream. Which app was in front for how long, kept per day on this PC."
+    },
+    {
+      "feature": "monitorFocus",
+      "group": "windowsDock",
+      "groupTitle": "Windows and Dock",
+      "verdict": "native",
+      "tier": "week1",
+      "effort": "M",
+      "windowsApi": "MonitorFromWindow, SetForegroundWindow and optional UI Automation",
+      "crate": "windows",
+      "note": "Switch keyboard focus between displays without moving the pointer."
+    },
+    {
+      "feature": "batteryTracker",
+      "group": "monitor",
+      "groupTitle": "Monitor",
+      "verdict": "native",
+      "tier": "week1",
+      "effort": "M",
+      "windowsApi": "GetSystemPowerStatus and device battery properties",
+      "crate": "windows",
+      "note": "Show supported battery levels and charge alerts on the Island."
+    },
+    {
+      "feature": "windowPicker",
+      "group": "tools",
+      "groupTitle": "Everyday tools",
+      "verdict": "native",
+      "tier": "week1",
+      "effort": "M",
+      "windowsApi": "EnumWindows, MonitorFromWindow and SetForegroundWindow",
+      "crate": "windows",
+      "note": "Find open windows by title, program or display and switch to one."
     }
   ]
 }

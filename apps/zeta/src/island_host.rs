@@ -1820,8 +1820,8 @@ impl Inner {
             return;
         };
         let prefs = &runtime.settings().batteries;
-        let accessories =
-            prefs.enabled && runtime.settings().is_installed(Feature::ConnectedDevices);
+        let tracking = prefs.enabled && runtime.settings().is_installed(Feature::BatteryTracker);
+        let accessories = tracking && runtime.settings().is_installed(Feature::ConnectedDevices);
         top.ui
             .set_system_on(monitor.is_some() || (accessories && crate::batteries::has_levels()));
         if monitor.is_none() && !accessories {
@@ -1845,7 +1845,7 @@ impl Inner {
             .as_ref()
             .map_or_else(|| (1, Default::default()), |m| m.now());
         let mut input = monitor::input(&snapshot, wanted);
-        if prefs.enabled {
+        if tracking {
             input.batteries = crate::batteries::rows(prefs);
         }
         if let Some(detail) = detail {

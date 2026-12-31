@@ -425,13 +425,28 @@ fn window_icons(windows: &[OpenWindow]) {
     });
 }
 
+pub fn available(settings: &Settings) -> bool {
+    settings.is_installed(Feature::CommandBar) || settings.is_installed(Feature::WindowPicker)
+}
+
 fn build(
-    base: Base,
+    settings: &Settings,
     windows: Vec<OpenWindow>,
     dark: bool,
     act: Rc<dyn Fn(Act)>,
 ) -> Result<(), slint::PlatformError> {
     let window = CommandBar::new()?;
+    let apps = settings.is_installed(Feature::CommandBar);
+    window.set_can_switch(apps && settings.is_installed(Feature::WindowPicker));
+    window.set_windows_only(!apps);
+    let base = if apps {
+        base(settings)
+    } else {
+        Base {
+            pinned: vec![],
+            pages: vec![],
+        }
+    };
     window.set_dark(dark);
     let model = Rc::new(VecModel::<BarItemData>::default());
     window.set_items(model.clone().into());
@@ -516,13 +531,19 @@ pub fn toggle(settings: &Settings, dark: bool, launch: Rc<dyn Fn(Target)>) {
     }
     let came_from = zeta_win::fluent::foreground_window();
     let act: Rc<dyn Fn(Act)> = Rc::new(move |act| perform(act, &launch));
-    let windows = zeta_win::open_windows::list();
+    let windows = if settings.is_installed(Feature::WindowPicker) {
+        zeta_win::open_windows::list()
+    } else {
+        Vec::new()
+    };
     window_icons(&windows);
-    if let Err(err) = build(base(settings), windows, dark, act) {
+    if let Err(err) = build(settings, windows, dark, act) {
         elog!("command bar: {err}");
         return;
     }
-    load_apps();
+    if settings.is_installed(Feature::CommandBar) {
+        load_apps();
+    }
     BAR.with(|bar| {
         let mut bar = bar.borrow_mut();
         let Some(bar) = bar.as_mut() else { return };
@@ -626,7 +647,7 @@ pub fn smoke(data_root: &Path) -> i32 {
         ),
         window(2, "Pull requests \u{b7} GitHub \u{2014} Mozilla Firefox"),
     ];
-    if let Err(err) = build(base(&settings), windows, false, act) {
+    if let Err(err) = build(&settings, windows, false, act) {
         elog!("command-bar-smoke: {err}");
         return 1;
     }

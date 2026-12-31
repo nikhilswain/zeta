@@ -177,6 +177,8 @@ export global Shortcuts {
 /// Click, then press the keys: shows what is held as it goes. Esc cancels.
 export component ShortcutField inherits Rectangle {
     in property <string> keys;
+    in property <bool> space-arrows: false;
+    property <bool> space-held;
     in property <bool> enabled: true;
     in property <string> label;
     callback picked(string);
@@ -212,6 +214,7 @@ export component ShortcutField inherits Rectangle {
     }
     function stop() {
         root.listening = false;
+        root.space-held = false;
         root.held = "";
         Shortcuts.recording(false);
     }
@@ -260,6 +263,21 @@ export component ShortcutField inherits Rectangle {
                 root.waited = false;
                 return accept;
             }
+            if root.space-arrows && root.mods(event.modifiers) == "Ctrl+" && event.text == " " {
+                root.space-held = true;
+                root.held = "Ctrl+Space+";
+                root.refused = false;
+                return accept;
+            }
+            if root.space-held {
+                let arrow = event.text == Key.LeftArrow ? "Left" : event.text == Key.RightArrow ? "Right"
+                    : event.text == Key.UpArrow ? "Up" : event.text == Key.DownArrow ? "Down" : "";
+                if arrow != "" && root.mods(event.modifiers) == "Ctrl+" {
+                    root.stop();
+                    root.picked("Ctrl+Space+" + arrow);
+                }
+                return accept;
+            }
             let chord = Shortcuts.chord(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
             if chord == "" {
                 root.refused = true;
@@ -272,6 +290,11 @@ export component ShortcutField inherits Rectangle {
         key-released(event) => {
             if !root.listening {
                 return reject;
+            }
+            if root.space-held && (event.text == " " || !event.modifiers.control) {
+                root.stop();
+                root.picked("Ctrl+Space");
+                return accept;
             }
             root.held = root.mods(event.modifiers);
             root.waited = false;

@@ -24,53 +24,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use zeta_core::{Availability, Feature};
 
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 /// Features that have a real Windows runtime in this build. This is also the
 /// clean-install set: catalog entries without an implementation must never
 /// appear installed merely because they belong to an upstream preset.
-pub const IMPLEMENTED_FEATURES: [Feature; 40] = [
-    Feature::KeepAwake,
-    Feature::WindowLayout,
-    Feature::ClipboardHistory,
-    Feature::UrlCleaner,
-    Feature::ScrollInverter,
-    Feature::ScrollHorizontal,
-    Feature::SmoothScroll,
-    Feature::LinearScroll,
-    Feature::Shelf,
-    Feature::Notch,
-    Feature::NotchTimer,
-    Feature::NotchLyrics,
-    Feature::SoundOutputSwitcher,
-    Feature::Mixer,
-    Feature::MicMute,
-    Feature::MonitorCPU,
-    Feature::MonitorGPU,
-    Feature::MonitorMemory,
-    Feature::MonitorNetwork,
-    Feature::MonitorDisk,
-    Feature::MonitorPower,
-    Feature::PastePlain,
-    Feature::NotchDownloads,
-    Feature::PortManager,
-    Feature::KillProcess,
-    Feature::Cleaner,
-    Feature::Uninstaller,
-    Feature::CommandBar,
-    Feature::ScreenOCR,
-    Feature::Screenshot,
-    Feature::ScreenRecorder,
-    Feature::AppUpdates,
-    Feature::ConnectedDevices,
-    Feature::Brightness,
-    Feature::Scratchpad,
-    Feature::ColorPicker,
-    Feature::TextSnippets,
-    Feature::MouseNavigation,
-    Feature::NotchAgents,
-    Feature::ScreenTime,
-];
+pub use zeta_core::IMPLEMENTED as IMPLEMENTED_FEATURES;
 
 /// The whole persisted state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -706,8 +665,6 @@ impl Settings {
                 }
             }
         }
-        self.schema_version = SCHEMA_VERSION;
-        // A feature folded into another one carries its install over.
         for feature in Feature::ALL {
             let Some(into) = zeta_core::merged_into(feature) else {
                 continue;
@@ -719,6 +676,19 @@ impl Settings {
                 }
             }
         }
+        if loaded_schema < 4 {
+            self.window_layout.focus.upgrade_shortcuts();
+            let mut inherit = |parent, child: Feature| {
+                if self.is_installed(parent) && !self.is_installed(child) {
+                    self.availability.push(child.id().into());
+                }
+            };
+            inherit(Feature::WindowLayout, Feature::MonitorFocus);
+            inherit(Feature::CommandBar, Feature::WindowPicker);
+            inherit(Feature::MonitorPower, Feature::BatteryTracker);
+            inherit(Feature::ConnectedDevices, Feature::BatteryTracker);
+        }
+        self.schema_version = SCHEMA_VERSION;
         // Clearing old notes moved from the scratchpad to the Workspace,
         // where it offers 30 or 90 days.
         let days = std::mem::take(&mut self.scratchpad.retention_days);
@@ -995,6 +965,35 @@ mod tests {
         };
         without.sanitize();
         assert!(!without.is_installed(Feature::NotchLyrics));
+    }
+
+    #[test]
+    fn upgrades_inherit_related_tools_once_and_respect_removals() {
+        let mut s = Settings {
+            schema_version: 3,
+            availability: vec!["windowLayout".into(), "connectedDevices".into()],
+            ..Settings::default()
+        };
+        s.sanitize();
+        assert!(s.is_installed(Feature::MonitorFocus));
+        assert!(s.is_installed(Feature::BatteryTracker));
+        assert!(!s.is_installed(Feature::WindowPicker));
+        s.availability.retain(|id| id != "monitorFocus");
+        s.sanitize();
+        assert!(!s.is_installed(Feature::MonitorFocus));
+        let mut full = Settings {
+            schema_version: 3,
+            ..Settings::default()
+        };
+        full.availability.retain(|id| {
+            !matches!(
+                id.as_str(),
+                "monitorFocus" | "batteryTracker" | "windowPicker"
+            )
+        });
+        full.sanitize();
+        assert_eq!(full.availability.len(), 43);
+        assert!(full.is_installed(Feature::WindowPicker));
     }
 
     #[test]

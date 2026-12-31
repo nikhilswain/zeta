@@ -9,24 +9,27 @@ features, product claims only from `src/content/features/*.md`, name only in
 `site.config.ts`, and run `npm run build` (the SEO check) before pushing.
 
 The site's feature count and the demo's `IMPLEMENTED` list should match the
-app's `IMPLEMENTED` in `crates/core/src/lib.rs`. As of 2026-12-11 the site shows
-**40**: the site's list minus `quickLauncher`, plus `screenRecorder`,
-`appUpdates`, `connectedDevices`, `brightness` (shown as Displays) and
-`screenTime`.
+app's `IMPLEMENTED` in `crates/core/src/lib.rs`. The 0.1.3 catalog
+has **43** tools. Count unique IDs in available feature pages when building
+the homepage and social image.
 
 ## To do
 
 The local update and clean-profile test commands are developer tools.
 Keep them out of public downloads and feature counts.
 
+### Feature catalog
+
+- Count 43 tools. Add monitorFocus under Windows, batteryTracker under Monitor and windowPicker under Everyday tools. Each can be installed or removed separately. When only Window picker is installed, the Command bar shortcut opens the window list directly.
+
 ### Monitor focus
 
-- Window layout can switch the keyboard to another display without moving the mouse. Off until enabled. Ctrl+Alt+F cycles nonempty displays. Optional direct shortcuts for the first three screens use Ctrl+Alt+Shift+1 through 3. All four shortcuts are configurable.
+- Windows > Monitor focus can switch the keyboard to another display without moving the mouse. Off until enabled. Ctrl+Alt+F cycles nonempty displays. Optional direct shortcuts for the first three screens use Ctrl+Space with Left, Right and Up respectively. A standalone Ctrl+Space tap passes through on release in the original window. All four shortcuts are configurable.
 - Choose last active or frontmost window and exclude executables. Optional Smart focus works across apps that expose editable fields through Windows accessibility. It keeps the current typing position, can pick a single field or a main editor alongside search, and leaves focus alone when the choice is unclear. It never types or sends anything.
 
 ### Batteries
 
-- Settings > Monitor > Batteries on the island is opt-in. Use Battery for PC power and Connected devices for accessories. The System tab shows a Batteries card when readings are available. Open it for individual levels. A pinned battery appears on the resting island when other activity permits.
+- Settings > Monitor > Battery tracker is opt-in. Use Battery for PC power and Connected devices for accessories. The System tab shows a Batteries card when readings are available. Open it for individual levels. A pinned battery appears on the resting island when other activity permits.
 - Optional alerts cover PC power and charging changes, device connections with a reported level, and low charge (10%, 20%, 30% or Off). The devices list shows Bluetooth connection state and reported battery levels where available. No universal accessory charging or time-to-full claim.
 
 ### Island layout

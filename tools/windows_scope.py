@@ -565,6 +565,24 @@ VERDICTS = {
         "Windows. Out of scope for a user-mode app.",
     ),
     # --- Zeta's own ----------------------------------------------------------
+    "monitorFocus": (
+        "native", "week1", "M",
+        "MonitorFromWindow, SetForegroundWindow and optional UI Automation",
+        "windows",
+        "Switch keyboard focus between displays without moving the pointer.",
+    ),
+    "batteryTracker": (
+        "native", "week1", "M",
+        "GetSystemPowerStatus and device battery properties",
+        "windows",
+        "Show supported battery levels and charge alerts on the Island.",
+    ),
+    "windowPicker": (
+        "native", "week1", "M",
+        "EnumWindows, MonitorFromWindow and SetForegroundWindow",
+        "windows",
+        "Find open windows by title, program or display and switch to one.",
+    ),
     "screenTime": (
         "native", "week1", "M",
         "GetForegroundWindow + QueryFullProcessImageNameW + GetLastInputInfo, sampled",
@@ -577,6 +595,9 @@ VERDICTS = {
 # upstream ones, so the upstream order never shifts.
 OWN = [
     ("screenTime", "tools"),
+    ("monitorFocus", "windowsDock"),
+    ("batteryTracker", "monitor"),
+    ("windowPicker", "tools"),
 ]
 
 
