@@ -18,59 +18,66 @@ the homepage and social image.
 The local update and clean-profile test commands are developer tools.
 Keep them out of public downloads and feature counts.
 
-### Feature catalog
+## Done
 
-- Count 43 tools. Add monitorFocus under Windows, batteryTracker under Monitor and windowPicker under Everyday tools. Each can be installed or removed separately. When only Window picker is installed, the Command bar shortcut opens the window list directly.
+### 2027-01-01 · Monitor shortcuts, battery alerts and window search (0.1.3)
 
-### Monitor focus
+Site commit `84c8489` updates the downloads, version feed, changelog, feature
+pages and Settings demo. The new social preview draws the System panel and
+an accessory battery reading. The tool count comes from the catalog at build
+time. The demo and installed app both list the same 43 tool IDs.
+
+#### Feature catalog
+
+- The 43 tools include Monitor focus under Windows, Battery tracker under Monitor and Window picker under Everyday tools. Each can be installed or removed separately. When only Window picker is installed, the Command bar shortcut opens the window list directly.
+
+#### Monitor focus
 
 - Windows > Monitor focus can switch the keyboard to another display without moving the mouse. Off until enabled. Ctrl+Alt+F cycles nonempty displays. Optional direct shortcuts for the first three screens use Ctrl+Space with Left, Right and Up respectively. A standalone Ctrl+Space tap passes through on release in the original window. All four shortcuts are configurable.
 - Choose last active or frontmost window and exclude executables. Optional Smart focus works across apps that expose editable fields through Windows accessibility. It keeps the current typing position, can pick a single field or a main editor alongside search, and leaves focus alone when the choice is unclear. It never types or sends anything.
 
-### Batteries
+#### Batteries
 
 - Settings > Monitor > Battery tracker is opt-in. Use Battery for PC power and Connected devices for accessories. The System tab shows a Batteries card when readings are available. Open it for individual levels. A pinned battery appears on the resting island when other activity permits.
 - Optional alerts cover PC power and charging changes, device connections with a reported level, and low charge (10%, 20%, 30% or Off). The devices list shows Bluetooth connection state and reported battery levels where available. No universal accessory charging or time-to-full claim.
 
-### Island layout
+#### Island layout
 
 - New profiles start with Grid and Buttons around the island enabled. Explore opens a grid of sections. The defaults put Explore and Timer on the left, Settings and Mixer on the right, and Music below when space allows. Existing profiles keep their saved options.
 
-### Island activity
+#### Island activity
 
 - Three independent switches in Island settings show recording time and pause state, Cleaner and app update activity, or the volume and brightness set through Zeta's tray and Displays. Each starts off.
 - Cleaner shows the current item number and the total. A scan or app update displays its status without guessing how much time remains. The drop and upright pill show a compact percentage or icon.
 
-### Remembered Island section
+#### Remembered Island section
 
 - Selecting a section from Explore, the header or a pinned button makes it the one Zeta reopens. File drops, reminders and other temporary views keep the previous choice. Hidden or unavailable sections stay out of view.
 
-### Agents
+#### Agents
 
 - The Island shows today's token and request counts on compact cards too. API estimates cover GPT-6.3 Astra, GPT-6.2 Astra and GPT-6.2 Sol, with cached tokens and long requests priced separately at standard rates. A subscription bill can differ.
 - An unknown rate shows “No rate” and the chart uses tokens. Local day totals also account for half-hour and quarter-hour time zones.
 
-### Screen time
+#### Screen time
 
 - Week in the Island shows the last seven local dates including today. The total, most-used apps and average for days with activity all use the same period. Pick a bar to see one day. Pick it again or select Week to restore the summary.
 - Screen time settings shows the weekly total, active days and most-used app. Excluded apps stay out of the figures.
 
-### Daily reminders
+#### Daily reminders
 
 - In Screen time settings, select a recently used app under Daily reminders. Start at one hour and adjust it from five minutes to four hours, or choose Off to remove the reminder. Each app has its own daily progress.
 - Only time already counted by Screen time counts toward reminders. Apps left out of tracking are paused. The resting Island shows a short notice when a threshold is crossed. Apps keep running. The Island must be enabled.
 
-### Window picker
+#### Window picker
 
 - Open the Command bar, then choose Windows or press Ctrl+Tab. Search across open windows by title, program name or display number. Display numbering matches Monitor focus on multi-display setups. Ctrl+Tab returns to all results with the query intact.
 - An empty search puts the previous foreground window last. Tab and Shift+Tab cycle, Enter switches, and Esc closes. Windows mode omits web search and app launches. The system Alt+Tab shortcut stays unchanged.
 
-### Agents history
+#### Agents history
 
 - Select an agent in the Island for the last seven local dates, newest first. Each row shows request counts, token counts and the API estimate for that provider. The last row sums the week. The back arrow returns to all agents.
 - Days without activity show a dash for the estimate. If any price is unavailable, the affected day and weekly total show “No rate” while counts remain available.
-
-## Done
 
 ### 2026-12-23 · Settings, command bar and capture (0.1.2)
 

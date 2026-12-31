@@ -31,6 +31,8 @@ they land.
 - [x] Batteries under Monitor. Show laptop power transitions, supported device levels, low alerts and a pinned battery on the island.
 - [x] Island indicators for recording time and pause, Cleaner and app updates, tray volume and display brightness.
 
+- [x] 0.1.3 installed in place and published on GitHub and the site (2027-01-01). Verified the downloads, update feed and social image.
+
 ## 0.1.2
 
 - [x] Show active scrolling tools on Home and Mouse & keyboard and review shared page summaries.

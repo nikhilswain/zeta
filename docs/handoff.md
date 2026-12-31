@@ -1,6 +1,6 @@
 # Handoff
 
-Where Zeta stands on 2026-12-23, what is left, and how to carry on in a new
+Where Zeta stands on 2027-01-01, what is left, and how to carry on in a new
 session. Update this file when the picture changes.
 
 ## Read first
@@ -118,11 +118,12 @@ optional system audio and microphone input. The recording timer can pause
 and resume. The installer updated 0.1.1 in place and kept the settings file
 unchanged.
 
-0.1.3 includes 43 tools. Monitor focus, Battery tracker and Window picker
+0.1.3 shipped on 2027-01-01 as `v0.1.3` with 43 tools. Monitor focus, Battery tracker and Window picker
 have their own installation choices. Settings schema 4 inherits each choice
 from the related features on upgrade. Windows > Monitor focus uses Ctrl+Space
 with Left, Right or Up for direct shortcuts and keeps custom bindings.
 A standalone Ctrl+Space tap reaches the original window on release.
+The public downloads matched the local packages and the update check passed.
 
 Still open from `docs/todo.md`:
 
